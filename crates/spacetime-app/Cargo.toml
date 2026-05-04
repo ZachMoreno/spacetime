@@ -1,6 +1,17 @@
 [package]
 name = "spacetime-app"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 
+[lib]
+name = "spacetime_app"
+
+[[bin]]
+name = "spacetime-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
 [dependencies]
+tauri = { version = "2", features = [] }
