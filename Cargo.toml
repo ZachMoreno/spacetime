@@ -8,7 +8,7 @@ members = [
     "crates/spacetime-encode",
     "crates/spacetime-mix",
     "crates/spacetime-storage",
-    "crates/wormhole",
+    "crates/spacetime-wormhole",
     "xtask",
 ]
 
