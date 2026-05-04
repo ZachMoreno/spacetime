@@ -1,6 +1,21 @@
-[package]
-name = "spacetime"
+[workspace]
+resolver = "2"
+
+members = [
+    "crates/spacetime-app",
+    "crates/spacetime-core",
+    "crates/spacetime-capture",
+    "crates/spacetime-encode",
+    "crates/spacetime-mix",
+    "crates/spacetime-storage",
+    "crates/wormhole",
+    "xtask",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+authors = ["Zachariah Moreno"]
+license = "Apache-2.0"
 
-[dependencies]
+[workspace.dependencies]
