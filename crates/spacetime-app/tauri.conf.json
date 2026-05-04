@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Spacetime",
+  "version": "0.1.0",
+  "identifier": "com.spacetime.app",
+  "build": {
+    "beforeDevCommand": "npm run dev --prefix ../src-ui",
+    "beforeBuildCommand": "npm run build --prefix ../src-ui",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../src-ui/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Spacetime",
+        "width": 1280,
+        "height": 800,
+        "resizable": true,
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": []
+  }
+}
