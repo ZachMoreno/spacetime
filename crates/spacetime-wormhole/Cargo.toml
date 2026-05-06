@@ -1,6 +1,10 @@
 [package]
 name = "spacetime-wormhole"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 
 [dependencies]
+livekit = { version = "0.7" }
+tokio = { version = "1", features = ["sync", "rt"] }
+serde = { version = "1", features = ["derive"] }
+log = "0.4"
