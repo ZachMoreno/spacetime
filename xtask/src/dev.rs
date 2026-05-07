@@ -172,11 +172,27 @@ fn write_livekit_config() {
         .expect("failed to write livekit dev config");
 }
 
+// On macOS, Docker Desktop runs in a VM so --network host exposes the VM's
+// localhost, not the Mac's. Map ports explicitly instead.
+#[cfg(target_os = "macos")]
+const DOCKER_NET_ARGS: &[&str] = &[
+    "-p", "7880:7880",
+    "-p", "7881:7881",
+    "-p", "7882:7882",
+];
+#[cfg(not(target_os = "macos"))]
+const DOCKER_NET_ARGS: &[&str] = &["--network", "host"];
+
 fn start_livekit() {
     write_livekit_config();
 
+    #[cfg(target_os = "macos")]
+    let net = "-p 7880:7880 -p 7881:7881 -p 7882:7882";
+    #[cfg(not(target_os = "macos"))]
+    let net = "--network host";
+
     let cmd = format!(
-        "docker run --rm --name {CONTAINER} --network host \
+        "docker run --rm --name {CONTAINER} {net} \
          -v {LIVEKIT_CONFIG_PATH}:/etc/livekit.yaml \
          {LIVEKIT_IMAGE} --config /etc/livekit.yaml; \
          echo; echo 'LiveKit stopped — press enter to close.'; read"
@@ -187,15 +203,12 @@ fn start_livekit() {
     }
 
     // fallback: detached
+    let vol = format!("{LIVEKIT_CONFIG_PATH}:/etc/livekit.yaml");
+    let mut args = vec!["run", "-d", "--rm", "--name", CONTAINER];
+    args.extend_from_slice(DOCKER_NET_ARGS);
+    args.extend_from_slice(&["-v", &vol, LIVEKIT_IMAGE, "--config", "/etc/livekit.yaml"]);
     Command::new("docker")
-        .args([
-            "run", "-d", "--rm",
-            "--name", CONTAINER,
-            "--network", "host",
-            "-v", &format!("{LIVEKIT_CONFIG_PATH}:/etc/livekit.yaml"),
-            LIVEKIT_IMAGE,
-            "--config", "/etc/livekit.yaml",
-        ])
+        .args(&args)
         .status()
         .expect("docker not found");
 }
