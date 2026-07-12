@@ -90,7 +90,14 @@ pub async fn start_recording(
     }
 
     let mic = CpalSource::default_input().map_err(|e| e.to_string())?;
-    let sources: Vec<Box<dyn Source>> = vec![Box::new(mic)];
+    let mut sources: Vec<Box<dyn Source>> = vec![Box::new(mic)];
+
+    // Camera is best-effort: record audio-only if there's no usable camera.
+    match spacetime_encode::EncodedCameraSource::default_camera() {
+        Ok(cam) => sources.push(Box::new(cam)),
+        Err(e) => log::info!("no camera, recording audio only: {e}"),
+    }
+
     let recorder = Recorder::start(cfg, sources)
         .await
         .map_err(|e| e.to_string())?;
