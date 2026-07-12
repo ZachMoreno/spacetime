@@ -1,3 +1,6 @@
+mod recording;
+use recording::RecordingState;
+
 use spacetime_wormhole::{EventSink, RoomManager, SpacetimeEvent};
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
@@ -87,7 +90,16 @@ pub fn run() {
         .manage(AppState {
             room: Mutex::new(None),
         })
-        .invoke_handler(tauri::generate_handler![connect_room, disconnect_room, sync_room_state])
+        .manage(RecordingState::default())
+        .invoke_handler(tauri::generate_handler![
+            connect_room,
+            disconnect_room,
+            sync_room_state,
+            recording::blob_listen,
+            recording::stop_listening,
+            recording::start_recording,
+            recording::stop_recording,
+        ])
         .setup(|app| {
             let window = app.get_webview_window("main").unwrap();
 

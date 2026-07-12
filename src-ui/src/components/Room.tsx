@@ -1,9 +1,46 @@
 import type { ParticipantInfo } from '../hooks/useRoom'
+import { useRecording } from '../hooks/useRecording'
 
 interface RoomProps {
   participants: ParticipantInfo[]
   localIdentity: string
   onDisconnect: () => void
+}
+
+function RecordButton() {
+  const { state, summary, error, start, stop } = useRecording()
+  const recording = state === 'recording'
+
+  return (
+    <div className="flex items-center gap-3">
+      {summary && !recording && (
+        <span className="text-xs opacity-60" style={{ color: 'var(--text)' }}>
+          {(summary.total_bytes / 1024).toFixed(0)} KB · {summary.tracks} track
+          {summary.tracks !== 1 ? 's' : ''}
+        </span>
+      )}
+      {error && (
+        <span className="text-xs" style={{ color: '#ef4444' }}>
+          {error}
+        </span>
+      )}
+      <button
+        onClick={() => (recording ? stop() : start())}
+        disabled={state === 'stopping'}
+        className="flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity"
+        style={{
+          background: recording ? '#ef4444' : 'var(--accent-bg)',
+          color: recording ? '#fff' : 'var(--accent)',
+        }}
+      >
+        <span
+          className="inline-block w-2.5 h-2.5 rounded-full"
+          style={{ background: recording ? '#fff' : '#ef4444' }}
+        />
+        {recording ? 'Stop' : state === 'stopping' ? 'Saving…' : 'Record'}
+      </button>
+    </div>
+  )
 }
 
 function ParticipantTile({ participant }: { participant: ParticipantInfo }) {
@@ -51,13 +88,16 @@ export function Room({ participants, onDisconnect }: RoomProps) {
         <span className="text-sm font-medium" style={{ color: 'var(--text-h)' }}>
           {participants.length} participant{participants.length !== 1 ? 's' : ''}
         </span>
-        <button
-          onClick={onDisconnect}
-          className="px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity"
-          style={{ background: '#ef4444', color: '#fff' }}
-        >
-          Leave
-        </button>
+        <div className="flex items-center gap-3">
+          <RecordButton />
+          <button
+            onClick={onDisconnect}
+            className="px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity"
+            style={{ background: '#ef4444', color: '#fff' }}
+          >
+            Leave
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 p-4">
