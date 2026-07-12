@@ -3,4 +3,21 @@ name = "spacetime-encode"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = []
+# H.264 -> fragmented-MP4 encoding via FFmpeg (rsmpeg). Needs FFmpeg dev
+# libraries at build time (probed with pkg-config).
+ffmpeg = ["dep:rsmpeg"]
+# A camera Source that captures with nokhwa and encodes with FFmpeg.
+camera = ["ffmpeg", "dep:nokhwa"]
+
 [dependencies]
+spacetime-core = { path = "../spacetime-core" }
+spacetime-capture = { path = "../spacetime-capture" }
+log = "0.4"
+thiserror = "2"
+rsmpeg = { version = "0.15", default-features = false, features = [
+    "ffmpeg6",
+    "link_system_ffmpeg",
+], optional = true }
+nokhwa = { version = "0.10", features = ["input-native"], optional = true }
