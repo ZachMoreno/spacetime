@@ -7,7 +7,7 @@
 //! I/O is what makes the recording lifecycle unit-testable.
 
 use crate::chunker::Chunk;
-use crate::manifest::{SessionManifest, TrackId, TrackManifest};
+use crate::manifest::{SessionManifest, TrackManifest};
 use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,7 +138,7 @@ impl RecordingSession {
 mod tests {
     use super::*;
     use crate::chunker::Chunker;
-    use crate::manifest::{AudioParams, SampleFormat};
+    use crate::manifest::{AudioParams, SampleFormat, TrackId};
 
     fn audio_track(id: TrackId) -> TrackManifest {
         TrackManifest::audio(
