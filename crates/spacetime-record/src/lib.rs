@@ -167,13 +167,13 @@ impl Recorder {
             // Finalize local files: flush every track, mux audio into WAV.
             for (tid, seg) in segfiles.iter_mut() {
                 seg.flush()?;
-                if track_kinds.get(tid) == Some(&TrackKind::Audio) {
-                    if let Some(params) = manifest.track(tid).and_then(|t| t.audio.as_ref()) {
-                        let pcm_path = out_dir.join("tracks").join(format!("{}.pcm", track_stem(tid)));
-                        let wav_path = out_dir.join("tracks").join(format!("{}.wav", track_stem(tid)));
-                        let pcm = std::fs::read(&pcm_path)?;
-                        wav::write_wav_from_pcm(&wav_path, params, &pcm)?;
-                    }
+                if track_kinds.get(tid) == Some(&TrackKind::Audio)
+                    && let Some(params) = manifest.track(tid).and_then(|t| t.audio.as_ref())
+                {
+                    let pcm_path = out_dir.join("tracks").join(format!("{}.pcm", track_stem(tid)));
+                    let wav_path = out_dir.join("tracks").join(format!("{}.wav", track_stem(tid)));
+                    let pcm = std::fs::read(&pcm_path)?;
+                    wav::write_wav_from_pcm(&wav_path, params, &pcm)?;
                 }
             }
 
