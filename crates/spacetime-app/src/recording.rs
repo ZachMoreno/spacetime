@@ -53,7 +53,7 @@ pub async fn blob_listen(
     let collector = Collector::bind(PathBuf::from(&out_dir))
         .await
         .map_err(|e| e.to_string())?;
-    let addr = collector.addr().map_err(|e| e.to_string())?;
+    let addr = collector.addr().await.map_err(|e| e.to_string())?;
     let ticket = serde_json::to_string(&addr).map_err(|e| e.to_string())?;
     *guard = Some(collector.serve());
     Ok(ticket)
@@ -90,9 +90,12 @@ pub async fn start_recording(
     }
 
     let mic = CpalSource::default_input().map_err(|e| e.to_string())?;
+    #[allow(unused_mut)]
     let mut sources: Vec<Box<dyn Source>> = vec![Box::new(mic)];
 
-    // Camera is best-effort: record audio-only if there's no usable camera.
+    // Camera (video feature) is best-effort: record audio-only if there's no
+    // usable camera or the build is audio-only.
+    #[cfg(feature = "video")]
     match spacetime_encode::EncodedCameraSource::default_camera() {
         Ok(cam) => sources.push(Box::new(cam)),
         Err(e) => log::info!("no camera, recording audio only: {e}"),

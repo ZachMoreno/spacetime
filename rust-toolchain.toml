@@ -1,0 +1,4 @@
+[toolchain]
+# Edition 2024 + `if let` chains, and iroh's MSRV of 1.91.
+channel = "1.91.0"
+components = ["rustfmt", "clippy"]

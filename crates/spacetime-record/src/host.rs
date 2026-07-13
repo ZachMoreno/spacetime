@@ -42,11 +42,19 @@ pub struct Collector {
 }
 
 impl Collector {
-    /// Bind a host collector that writes into `out_dir`.
+    /// Bind a host collector (relay + discovery) that writes into `out_dir`.
     pub async fn bind(out_dir: impl Into<PathBuf>) -> Result<Self> {
+        Self::with_node(out_dir, BlobNode::bind().await?)
+    }
+
+    /// Bind an offline host collector (loopback/LAN, no relay) — for tests.
+    pub async fn bind_local(out_dir: impl Into<PathBuf>) -> Result<Self> {
+        Self::with_node(out_dir, BlobNode::bind_local().await?)
+    }
+
+    fn with_node(out_dir: impl Into<PathBuf>, node: BlobNode) -> Result<Self> {
         let out_dir = out_dir.into();
         let store = ChunkStore::open(out_dir.join("chunks"))?;
-        let node = BlobNode::bind().await?;
         Ok(Self {
             node,
             out_dir,
@@ -55,9 +63,9 @@ impl Collector {
         })
     }
 
-    /// A directly-dialable address for guests to stream to.
-    pub fn addr(&self) -> Result<EndpointAddr> {
-        self.node.addr()
+    /// An address guests can dial to stream to this host.
+    pub async fn addr(&self) -> Result<EndpointAddr> {
+        self.node.addr().await
     }
 
     /// Start accepting chunk streams. Returns a handle to finalize later.

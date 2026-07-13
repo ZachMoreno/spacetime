@@ -24,12 +24,15 @@
 //! side is expected to persist by hash (see [`spacetime_storage::ChunkStore`]),
 //! re-sending an already-seen chunk is **idempotent**.
 //!
-//! This first implementation disables relays and dials direct addresses, which
-//! is enough for same-host loopback and LAN. Wiring the n0 discovery/relay
-//! preset for NAT hole-punching across the open internet is a follow-up that
-//! does not change this module's public API.
+//! Two reachability modes:
+//! - [`BlobNode::bind`] — production: the n0 discovery + relay preset, so peers
+//!   hole-punch (or fall back to relay) across the open internet. The address
+//!   handed to a guest carries the relay URL, so it works from anywhere.
+//! - [`BlobNode::bind_local`] — relays disabled, direct loopback/LAN addressing.
+//!   Hermetic and offline, so tests and CI never touch the network.
 
 use anyhow::{Context, Result, anyhow};
+use iroh::endpoint::presets;
 use iroh::endpoint::{RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode};
 use spacetime_core::manifest::{ChunkMeta, TrackId};
@@ -40,24 +43,52 @@ use std::sync::Arc;
 /// ALPN identifying the Spacetime blob-transfer protocol.
 pub const BLOB_ALPN: &[u8] = b"spacetime/blobs/0";
 
+/// How a node is reachable, which decides what address it advertises.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// n0 relay + discovery: advertise the full address (relay URL + direct).
+    Relay,
+    /// Relays disabled: advertise a loopback direct address.
+    LocalDirect,
+}
+
 /// One endpoint that can both receive chunks (host role) and send them (guest
 /// role). A session participant binds one of these.
 #[derive(Debug, Clone)]
 pub struct BlobNode {
     endpoint: Endpoint,
+    reach: Reach,
 }
 
 impl BlobNode {
-    /// Bind an endpoint for blob transfer. Relays are disabled; peers reach
-    /// each other by direct address (loopback/LAN).
+    /// Bind a production endpoint using the n0 relay + discovery preset. Peers
+    /// hole-punch across NATs and fall back to a relay when they can't, so a
+    /// guest anywhere on the internet can reach the host.
     pub async fn bind() -> Result<Self> {
-        let endpoint = Endpoint::builder(iroh::endpoint::presets::Minimal)
+        let endpoint = Endpoint::builder(presets::N0)
+            .alpns(vec![BLOB_ALPN.to_vec()])
+            .bind()
+            .await
+            .map_err(|e| anyhow!("bind endpoint: {e}"))?;
+        Ok(Self {
+            endpoint,
+            reach: Reach::Relay,
+        })
+    }
+
+    /// Bind an offline endpoint with relays disabled, reachable by direct
+    /// loopback/LAN address. Used by tests and CI so they never hit the network.
+    pub async fn bind_local() -> Result<Self> {
+        let endpoint = Endpoint::builder(presets::Minimal)
             .alpns(vec![BLOB_ALPN.to_vec()])
             .relay_mode(RelayMode::Disabled)
             .bind()
             .await
             .map_err(|e| anyhow!("bind endpoint: {e}"))?;
-        Ok(Self { endpoint })
+        Ok(Self {
+            endpoint,
+            reach: Reach::LocalDirect,
+        })
     }
 
     /// This node's identity.
@@ -65,18 +96,30 @@ impl BlobNode {
         self.endpoint.id()
     }
 
-    /// A directly-dialable address for this node, usable by a peer on the same
-    /// host or LAN. Uses the loopback IP with the bound port so a co-located
-    /// peer (and our tests) can connect without discovery.
-    pub fn addr(&self) -> Result<EndpointAddr> {
-        let port = self
-            .endpoint
-            .bound_sockets()
-            .first()
-            .map(|s| s.port())
-            .context("endpoint has no bound socket")?;
-        let sock = SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port);
-        Ok(EndpointAddr::new(self.id()).with_ip_addr(sock))
+    /// An address a guest can dial to stream chunks here.
+    ///
+    /// In [`Relay`](Reach::Relay) mode this waits until the endpoint is online
+    /// (a relay is assigned) and returns the full address — relay URL plus any
+    /// discovered direct addresses — so it works from anywhere. In local mode it
+    /// returns a loopback direct address.
+    pub async fn addr(&self) -> Result<EndpointAddr> {
+        match self.reach {
+            Reach::Relay => {
+                // Wait for a relay home so the advertised address is reachable.
+                self.endpoint.online().await;
+                Ok(self.endpoint.addr())
+            }
+            Reach::LocalDirect => {
+                let port = self
+                    .endpoint
+                    .bound_sockets()
+                    .first()
+                    .map(|s| s.port())
+                    .context("endpoint has no bound socket")?;
+                let sock = SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port);
+                Ok(EndpointAddr::new(self.id()).with_ip_addr(sock))
+            }
+        }
     }
 
     /// Start serving incoming chunk streams. `handler` is invoked once per
@@ -275,14 +318,14 @@ mod tests {
 
     #[tokio::test]
     async fn loopback_transfer_reassembles_exactly() {
-        let host = BlobNode::bind().await.unwrap();
-        let guest = BlobNode::bind().await.unwrap();
+        let host = BlobNode::bind_local().await.unwrap();
+        let guest = BlobNode::bind_local().await.unwrap();
 
         let received: Arc<Mutex<Vec<Chunk>>> = Arc::new(Mutex::new(Vec::new()));
         let sink = received.clone();
         let _server = host.serve(move |chunk| sink.lock().unwrap().push(chunk));
 
-        let host_addr = host.addr().unwrap();
+        let host_addr = host.addr().await.unwrap();
         let input: Vec<u8> = (0..5000).map(|i| (i % 251) as u8).collect();
         let chunks = make_chunks("alice", &input, 256);
 
@@ -307,10 +350,10 @@ mod tests {
 
     #[tokio::test]
     async fn empty_transfer_still_acks() {
-        let host = BlobNode::bind().await.unwrap();
-        let guest = BlobNode::bind().await.unwrap();
+        let host = BlobNode::bind_local().await.unwrap();
+        let guest = BlobNode::bind_local().await.unwrap();
         let _server = host.serve(move |_chunk| {});
-        let host_addr = host.addr().unwrap();
+        let host_addr = host.addr().await.unwrap();
         let sender = guest.sender(host_addr).await.unwrap();
         // No chunks; finish must still complete the handshake.
         sender.finish().await.unwrap();

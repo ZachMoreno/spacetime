@@ -40,12 +40,39 @@ Builds for macOS, Linux, and Windows are published on the [releases page](https:
 
 ## Building from source
 
-**Prerequisites:** Rust (see `rust-toolchain.toml`), FFmpeg 7.x/8.x (shared/LGPL build), Node.js 20+.
+**Prerequisites:** Rust (pinned by `rust-toolchain.toml`), Node.js 20+. On macOS, the
+Xcode Command Line Tools (`xcode-select --install`) provide the C toolchain used to
+build the bundled FFmpeg. **No system FFmpeg install is required** — the video build
+compiles its own.
 
 ```sh
-cargo xtask build        # build all crates
-cargo xtask build --app  # build + package the Tauri app
+# Audio-only: records the mic and streams it peer-to-peer. Needs no FFmpeg.
+cargo test                      # run the workspace tests
+cargo run -p spacetime-app      # launch the app (audio recording + call)
+
+# Video: build a bundled LGPL FFmpeg once, then enable the `video` feature.
+cargo xtask vendor-ffmpeg               # builds third_party/ffmpeg (a few minutes)
+cargo run -p spacetime-app --features video
 ```
+
+The `video` feature adds camera capture + H.264/fragmented-MP4 encoding and links the
+bundled FFmpeg via `FFMPEG_PKG_CONFIG_PATH` (wired in `.cargo/config.toml`). The mic
+records to WAV and the camera to MP4 as separate raw tracks, both transferred
+progressively while recording.
+
+### Testing on Apple Silicon (M1/M2/M3)
+
+```sh
+xcode-select --install                  # C toolchain + AVFoundation/VideoToolbox
+cargo test                              # audio + transfer, fully offline
+cargo run -p spacetime-app              # audio-only app
+cargo xtask vendor-ffmpeg               # optional: bundle FFmpeg for video
+cargo run -p spacetime-app --features video
+```
+
+The peer-to-peer transfer uses the n0 relay + discovery network by default, so a host
+and guest on different machines/networks connect without any manual port setup. Tests
+use an offline loopback transport and never touch the network.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for full dev setup.
 

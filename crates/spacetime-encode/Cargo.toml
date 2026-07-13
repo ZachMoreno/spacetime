@@ -5,19 +5,24 @@ edition = "2024"
 
 [features]
 default = []
-# H.264 -> fragmented-MP4 encoding via FFmpeg (rsmpeg). Needs FFmpeg dev
-# libraries at build time (probed with pkg-config).
-ffmpeg = ["dep:rsmpeg"]
-# A camera Source that captures with nokhwa and encodes with FFmpeg.
-camera = ["ffmpeg", "dep:nokhwa"]
+# --- FFmpeg ABI selection (pick exactly one to match the linked FFmpeg) ---
+# The Rust bindings are version-specific; `ffmpeg7` matches the bundled build
+# produced by `cargo xtask vendor-ffmpeg` (and Homebrew's FFmpeg 7). `ffmpeg6`
+# matches FFmpeg 6.x.
+ffmpeg7 = ["dep:rsmpeg", "rsmpeg/ffmpeg7"]
+ffmpeg6 = ["dep:rsmpeg", "rsmpeg/ffmpeg6"]
+# By default FFmpeg is located via FFMPEG_PKG_CONFIG_PATH (set by the workspace
+# .cargo/config.toml to the vendored, bundled FFmpeg — nothing system-wide is
+# assumed). Enable `system-ffmpeg` instead to link a system FFmpeg via
+# pkg-config, for developers who already have one installed.
+system-ffmpeg = ["rsmpeg?/link_system_ffmpeg"]
+# A camera Source (adds nokhwa). Pair with an ABI, e.g. `--features camera,ffmpeg7`.
+camera = ["dep:nokhwa"]
 
 [dependencies]
 spacetime-core = { path = "../spacetime-core" }
 spacetime-capture = { path = "../spacetime-capture" }
 log = "0.4"
 thiserror = "2"
-rsmpeg = { version = "0.15", default-features = false, features = [
-    "ffmpeg6",
-    "link_system_ffmpeg",
-], optional = true }
+rsmpeg = { version = "0.15", default-features = false, optional = true }
 nokhwa = { version = "0.10", features = ["input-native"], optional = true }

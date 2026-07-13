@@ -60,6 +60,9 @@ pub struct RecorderConfig {
     pub host: Option<EndpointAddr>,
     /// Chunk size in bytes. Smaller = lower transfer latency, more overhead.
     pub chunk_size: usize,
+    /// Use the offline loopback transport instead of relay + discovery. For
+    /// tests and same-host use; production leaves this false.
+    pub local_transport: bool,
 }
 
 impl RecorderConfig {
@@ -74,6 +77,7 @@ impl RecorderConfig {
             out_dir: out_dir.into(),
             host: None,
             chunk_size: DEFAULT_CHUNK_SIZE,
+            local_transport: false,
         }
     }
 
@@ -84,6 +88,12 @@ impl RecorderConfig {
 
     pub fn with_chunk_size(mut self, chunk_size: usize) -> Self {
         self.chunk_size = chunk_size;
+        self
+    }
+
+    /// Use the offline loopback transport (tests / same-host).
+    pub fn local_transport(mut self, local: bool) -> Self {
+        self.local_transport = local;
         self
     }
 }
@@ -135,7 +145,11 @@ impl Recorder {
         let mut node: Option<BlobNode> = None;
         let mut sink: Option<ChunkSink> = None;
         if let Some(host) = cfg.host.clone() {
-            let n = BlobNode::bind().await?;
+            let n = if cfg.local_transport {
+                BlobNode::bind_local().await?
+            } else {
+                BlobNode::bind().await?
+            };
             sink = Some(n.sender(host).await?);
             node = Some(n);
         }
@@ -278,15 +292,16 @@ mod tests {
         let host_dir = tempfile::tempdir().unwrap();
         let guest_dir = tempfile::tempdir().unwrap();
 
-        // Host: bind a collector and start serving.
-        let collector = Collector::bind(host_dir.path()).await.unwrap();
-        let host_addr = collector.addr().unwrap();
+        // Host: bind an offline collector and start serving.
+        let collector = Collector::bind_local(host_dir.path()).await.unwrap();
+        let host_addr = collector.addr().await.unwrap();
         let handle = collector.serve();
 
         // Guest: record a sine tone and stream it to the host.
         let cfg = RecorderConfig::new("s1", "bob", guest_dir.path())
             .with_host(host_addr)
-            .with_chunk_size(4096);
+            .with_chunk_size(4096)
+            .local_transport(true);
         let src = Box::new(SineSource::test(48_000, 1, SampleFormat::I16, 24_000));
         let rec = Recorder::start(cfg, vec![src]).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;

@@ -21,14 +21,21 @@
 
 use thiserror::Error;
 
-#[cfg(feature = "ffmpeg")]
+/// True when some FFmpeg ABI is selected and the rsmpeg-backed code is compiled.
+#[cfg(any(feature = "ffmpeg6", feature = "ffmpeg7"))]
 mod ffmpeg_encoder;
-#[cfg(feature = "ffmpeg")]
+#[cfg(any(feature = "ffmpeg6", feature = "ffmpeg7"))]
 pub use ffmpeg_encoder::H264Encoder;
 
-#[cfg(feature = "camera")]
+// The camera source needs the encoder, so it needs an ABI too.
+#[cfg(all(feature = "camera", not(any(feature = "ffmpeg6", feature = "ffmpeg7"))))]
+compile_error!(
+    "feature `camera` requires an FFmpeg ABI feature as well: enable `ffmpeg7` (or `ffmpeg6`)"
+);
+
+#[cfg(all(feature = "camera", any(feature = "ffmpeg6", feature = "ffmpeg7")))]
 mod camera;
-#[cfg(feature = "camera")]
+#[cfg(all(feature = "camera", any(feature = "ffmpeg6", feature = "ffmpeg7")))]
 pub use camera::EncodedCameraSource;
 
 /// A single raw video frame: tightly-packed 24-bit RGB, top-to-bottom.

@@ -11,12 +11,36 @@
 //! FFmpeg here and verified for real on-device.
 
 use crate::{ByteSink, EncodeError, EncoderConfig, RawFrame, rgb_to_i420};
-use rsmpeg::avcodec::{AVCodec, AVCodecContext};
+use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecRef};
 use rsmpeg::avformat::{AVFormatContextOutput, AVIOContextContainer, AVIOContextCustom};
 use rsmpeg::avutil::{AVDictionary, AVFrame, AVMem};
 use rsmpeg::error::RsmpegError;
 use rsmpeg::ffi;
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
+
+/// Find an H.264 encoder available in this FFmpeg build.
+///
+/// A bundled LGPL FFmpeg has no `libx264` (GPL), so we prefer hardware encoders
+/// that ship with the OS: `h264_videotoolbox` (macOS), then common software and
+/// other hardware encoders, and finally whatever `find_encoder` defaults to.
+fn find_h264_encoder() -> Option<AVCodecRef<'static>> {
+    for name in [
+        "h264_videotoolbox",
+        "libx264",
+        "libopenh264",
+        "h264_nvenc",
+        "h264_vaapi",
+        "h264_v4l2m2m",
+    ] {
+        if let Ok(cname) = CString::new(name)
+            && let Some(codec) = AVCodec::find_encoder_by_name(&cname)
+        {
+            log::info!("using H.264 encoder: {name}");
+            return Some(codec);
+        }
+    }
+    AVCodec::find_encoder(ffi::AV_CODEC_ID_H264)
+}
 
 fn ff<E: std::fmt::Debug>(e: E) -> EncodeError {
     EncodeError::Ffmpeg(format!("{e:?}"))
@@ -38,7 +62,7 @@ pub struct H264Encoder {
 impl H264Encoder {
     /// Build an encoder writing fMP4 bytes to `sink`.
     pub fn new(cfg: EncoderConfig, sink: ByteSink) -> Result<Self, EncodeError> {
-        let codec = AVCodec::find_encoder(ffi::AV_CODEC_ID_H264).ok_or(EncodeError::NoEncoder)?;
+        let codec = find_h264_encoder().ok_or(EncodeError::NoEncoder)?;
         let mut enc_ctx = AVCodecContext::new(&codec);
         // SAFETY: raw field writes on a freshly-created, exclusively-owned
         // context before it is opened.
