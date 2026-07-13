@@ -2,7 +2,18 @@ import { useEffect, useState } from 'react'
 import type { ParticipantInfo } from '../hooks/useRoom'
 import { useRecording, recordingLevel } from '../hooks/useRecording'
 import { useSession } from '../hooks/useSession'
-import { useMesh, setPresence, publishTrack, type PeerPresence, type SharedTrack } from '../hooks/usePresence'
+import {
+  useMesh,
+  setPresence,
+  publishTrack,
+  sendPrompt,
+  type PeerPresence,
+  type SharedTrack,
+  type LinkQuality,
+  type TransferProgress,
+  type Prompt,
+  type IncomingPrompt,
+} from '../hooks/usePresence'
 import { VuMeter } from './VuMeter'
 
 interface RoomProps {
@@ -148,12 +159,54 @@ function RecordControls({ session, identity }: { session: SessionApi; identity: 
   )
 }
 
+function linkBars(link: LinkQuality): number {
+  const { rtt_ms: r, relayed } = link
+  if (!relayed && r <= 80) return 3
+  if (r <= 160) return 2
+  if (r <= 400) return 1
+  return 0
+}
+
+function LinkBars({ link }: { link: LinkQuality | null }) {
+  if (!link) return null
+  const bars = linkBars(link)
+  return (
+    <span
+      className="flex items-end gap-px"
+      title={`${link.rtt_ms} ms${link.relayed ? ' · relayed' : ' · direct'}`}
+    >
+      {[0, 1, 2].map((i) => (
+        <span
+          key={i}
+          className="w-1 rounded-sm"
+          style={{ height: 4 + i * 3, background: i < bars ? '#22c55e' : 'var(--border)' }}
+        />
+      ))}
+    </span>
+  )
+}
+
+function TransferBadge({ transfer, recording }: { transfer: TransferProgress | null; recording: boolean }) {
+  if (!transfer) return null
+  const kb = (transfer.sent_bytes / 1024).toFixed(0)
+  const done = !recording && transfer.sent_bytes > 0
+  return (
+    <span className="text-[10px]" style={{ color: 'var(--text)', opacity: 0.7 }}>
+      {done ? '✓' : '↑'} {kb} KB
+    </span>
+  )
+}
+
 function ParticipantTile({
   participant,
   presence,
+  isHost,
+  onPrompt,
 }: {
   participant: ParticipantInfo
   presence?: PeerPresence
+  isHost: boolean
+  onPrompt: (peer: PeerPresence) => void
 }) {
   const initials = participant.name
     .split(' ')
@@ -162,10 +215,11 @@ function ParticipantTile({
     .toUpperCase()
     .slice(0, 2)
   const recording = presence?.is_recording ?? false
+  const canPrompt = isHost && !participant.isLocal && !!presence?.rpc_addr
 
   return (
     <div
-      className="relative flex flex-col items-center justify-center rounded-xl gap-3"
+      className="relative flex flex-col items-center justify-center rounded-xl gap-2"
       style={{
         background: 'var(--code-bg)',
         border: recording ? '1px solid #ef4444' : '1px solid var(--border)',
@@ -181,8 +235,18 @@ function ParticipantTile({
           REC
         </span>
       )}
+      {canPrompt && (
+        <button
+          className="absolute top-2 right-2 text-[10px] px-1.5 py-0.5 rounded hover:opacity-80"
+          style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}
+          onClick={() => onPrompt(presence!)}
+          title="Ask this guest to start/stop recording"
+        >
+          {recording ? 'Ask to stop' : 'Ask to record'}
+        </button>
+      )}
       <div
-        className="w-16 h-16 rounded-full flex items-center justify-center text-xl font-semibold"
+        className="w-14 h-14 rounded-full flex items-center justify-center text-lg font-semibold"
         style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}
       >
         {initials}
@@ -191,11 +255,70 @@ function ParticipantTile({
         {participant.name}
         {participant.isLocal && <span className="ml-1 text-xs opacity-60">(you)</span>}
       </span>
+      {presence?.devices?.length ? (
+        <span className="text-[10px] text-center px-2 truncate max-w-full" style={{ color: 'var(--text)', opacity: 0.6 }}>
+          {presence.devices.map((d) => d.name).join(' · ')}
+        </span>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <TransferBadge transfer={presence?.transfer ?? null} recording={recording} />
+        <LinkBars link={presence?.link ?? null} />
+      </div>
       {recording && (
         <div className="absolute bottom-2">
           <VuMeter level={presence?.mic_level ?? 0} />
         </div>
       )}
+    </div>
+  )
+}
+
+function describePrompt(p: Prompt): string {
+  switch (p.kind) {
+    case 'StartRecording':
+      return 'start recording'
+    case 'StopRecording':
+      return 'stop recording'
+    case 'SwitchAudioDevice':
+      return `switch mic to "${p.value}"`
+    case 'SwitchVideoDevice':
+      return `switch camera to "${p.value}"`
+    case 'SetResolution':
+      return `set resolution to ${p.value.width}×${p.value.height}`
+    case 'Message':
+      return p.value
+  }
+}
+
+function PromptToast({
+  prompt,
+  onRespond,
+}: {
+  prompt: IncomingPrompt
+  onRespond: (id: string, accepted: boolean) => void
+}) {
+  return (
+    <div
+      className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-lg shadow-lg"
+      style={{ background: 'var(--code-bg)', border: '1px solid var(--border)', color: 'var(--text)' }}
+    >
+      <span className="text-sm">
+        The host asks you to <strong>{describePrompt(prompt.prompt)}</strong>
+      </span>
+      <button
+        className="px-2.5 py-1 rounded text-sm font-medium"
+        style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}
+        onClick={() => onRespond(prompt.id, true)}
+      >
+        Accept
+      </button>
+      <button
+        className="px-2.5 py-1 rounded text-sm font-medium"
+        style={{ background: 'var(--code-bg)', color: 'var(--text)', border: '1px solid var(--border)' }}
+        onClick={() => onRespond(prompt.id, false)}
+      >
+        Decline
+      </button>
     </div>
   )
 }
@@ -240,7 +363,14 @@ function TrackList({ tracks }: { tracks: SharedTrack[] }) {
 export function Room({ participants, localIdentity, onDisconnect }: RoomProps) {
   const cols = Math.max(1, Math.ceil(Math.sqrt(participants.length)))
   const session = useSession(localIdentity)
-  const { presence, tracks } = useMesh()
+  const { presence, tracks, prompt, respondPrompt } = useMesh()
+  const isHost = session.role === 'hosting'
+
+  const askPeer = (peer: PeerPresence) => {
+    if (!peer.rpc_addr) return
+    const p: Prompt = peer.is_recording ? { kind: 'StopRecording' } : { kind: 'StartRecording' }
+    sendPrompt(peer.rpc_addr, p).catch(() => {})
+  }
 
   return (
     <div className="flex flex-col min-h-screen" style={{ background: 'var(--bg)' }}>
@@ -270,11 +400,18 @@ export function Room({ participants, localIdentity, onDisconnect }: RoomProps) {
           style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}
         >
           {participants.map((p) => (
-            <ParticipantTile key={p.identity} participant={p} presence={presence[p.identity]} />
+            <ParticipantTile
+              key={p.identity}
+              participant={p}
+              presence={presence[p.identity]}
+              isHost={isHost}
+              onPrompt={askPeer}
+            />
           ))}
         </div>
         <TrackList tracks={tracks} />
       </main>
+      {prompt && <PromptToast prompt={prompt} onRespond={respondPrompt} />}
     </div>
   )
 }

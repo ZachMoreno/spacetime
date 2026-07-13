@@ -1,30 +1,50 @@
-//! Tauri commands for the session mesh: presence + shared track list.
+//! Tauri commands for the session mesh: presence, shared track list, and prompts.
 //!
-//! When a participant hosts or joins a session, they also join a gossip mesh
-//! keyed by the session code. Presence heartbeats (mic level, "is recording")
-//! and the shared track list (a yrs CRDT) flow over it and are forwarded to the
-//! UI as `presence-event` / `sync-event` events.
+//! Joining a session joins a gossip mesh (presence + sync) and binds an RPC
+//! endpoint. Presence carries per-participant awareness — mic level, recording
+//! state, active devices (equipment visibility), and upload progress — forwarded
+//! to the UI as `presence-event` / `sync-event`. The host can send a guest a
+//! `Prompt` over RPC ("switch device", "start recording"); the guest's UI shows
+//! it as a `prompt-event` and answers via `respond_prompt`.
 
+use crate::recording::RecordingState;
 use serde::Serialize;
 use spacetime_record::parse_ticket;
-use spacetime_wormhole::{GossipNode, Presence, PresenceConfig, PresenceState, SyncDoc, topic_for};
+use spacetime_wormhole::{
+    DeviceInfo, GossipNode, Presence, PresenceConfig, PresenceState, Prompt, PromptResponse,
+    RpcNode, SyncDoc, topic_for,
+};
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, oneshot};
+
+type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<PromptResponse>>>>;
 
 #[derive(Default)]
 pub struct MeshState {
     node: Mutex<Option<GossipNode>>,
     presence: Mutex<Option<Presence>>,
     sync: Mutex<Option<Arc<SyncDoc>>>,
+    rpc: Mutex<Option<RpcNode>>,
+    /// Prompts awaiting a local accept/decline decision, by request id.
+    pending: Pending,
 }
 
 /// One entry of the shared track list, forwarded to the UI.
 #[derive(Serialize, Clone)]
 struct TrackInfo {
     id: String,
-    /// Opaque JSON metadata the publisher wrote (kind, participant, …).
     meta: String,
+}
+
+/// A prompt awaiting the local user's decision, forwarded to the UI.
+#[derive(Serialize, Clone)]
+struct PromptRequest {
+    id: String,
+    prompt: Prompt,
 }
 
 fn emit_tracks(app: &AppHandle, sync: &SyncDoc) {
@@ -36,8 +56,22 @@ fn emit_tracks(app: &AppHandle, sync: &SyncDoc) {
     app.emit("sync-event", tracks).ok();
 }
 
+fn local_devices() -> Vec<DeviceInfo> {
+    let mut devices = Vec::new();
+    #[cfg(feature = "video")]
+    {
+        // A camera name would go here; kept simple for now.
+    }
+    if let Some(name) = spacetime_capture::default_input_name() {
+        devices.push(DeviceInfo {
+            kind: "audio".into(),
+            name,
+        });
+    }
+    devices
+}
+
 /// Join the session mesh under `session_code`, participating as `identity`.
-/// Bootstraps presence + sync from the host (the code's endpoint id).
 #[tauri::command]
 pub async fn join_mesh(
     session_code: String,
@@ -61,12 +95,51 @@ pub async fn join_mesh(
         bootstrap.push(addr.id);
     }
 
-    // Presence: forward peer events to the UI.
+    // RPC endpoint for receiving prompts. Its id is broadcast via presence so a
+    // host can reach us.
+    let rpc = RpcNode::bind().await.map_err(|e| e.to_string())?;
+    let rpc_addr = rpc.id().to_string();
+    {
+        let app = app.clone();
+        let pending = state.pending.clone();
+        let counter = Arc::new(AtomicU64::new(0));
+        rpc.serve(move |prompt| {
+            let app = app.clone();
+            let pending = pending.clone();
+            let counter = counter.clone();
+            async move {
+                let id = format!("p{}", counter.fetch_add(1, Ordering::Relaxed));
+                let (tx, rx) = oneshot::channel();
+                pending.lock().await.insert(id.clone(), tx);
+                app.emit(
+                    "prompt-event",
+                    PromptRequest {
+                        id: id.clone(),
+                        prompt,
+                    },
+                )
+                .ok();
+                // Wait for the user's decision, defaulting to decline on timeout.
+                match tokio::time::timeout(Duration::from_secs(30), rx).await {
+                    Ok(Ok(resp)) => resp,
+                    _ => {
+                        pending.lock().await.remove(&id);
+                        PromptResponse::Declined
+                    }
+                }
+            }
+        });
+    }
+
+    // Presence, seeded with our devices + RPC address.
+    let mut initial = PresenceState::new(identity);
+    initial.devices = local_devices();
+    initial.rpc_addr = Some(rpc_addr);
     let (presence, mut events) = Presence::join(
         &node,
         topic,
         bootstrap.clone(),
-        PresenceState::new(identity),
+        initial,
         PresenceConfig::default(),
     )
     .await
@@ -89,7 +162,7 @@ pub async fn join_mesh(
         let app = app.clone();
         let sync = sync.clone();
         tokio::spawn(async move {
-            emit_tracks(&app, &sync); // initial (possibly empty) state
+            emit_tracks(&app, &sync);
             while changes.recv().await.is_some() {
                 emit_tracks(&app, &sync);
             }
@@ -99,21 +172,26 @@ pub async fn join_mesh(
     *node_guard = Some(node);
     *state.presence.lock().await = Some(presence);
     *state.sync.lock().await = Some(sync);
+    *state.rpc.lock().await = Some(rpc);
     Ok(())
 }
 
-/// Update this participant's broadcast presence (mic level / recording state).
+/// Update broadcast presence: mic level, recording state, and (read from the
+/// recorder) upload progress.
 #[tauri::command]
 pub async fn set_presence(
     mic_level: f32,
     is_recording: bool,
-    state: State<'_, MeshState>,
+    mesh: State<'_, MeshState>,
+    recording: State<'_, RecordingState>,
 ) -> Result<(), String> {
-    if let Some(presence) = state.presence.lock().await.as_ref() {
+    let transfer = recording.transfer_progress().await;
+    if let Some(presence) = mesh.presence.lock().await.as_ref() {
         presence
             .update(|s| {
                 s.mic_level = mic_level;
                 s.is_recording = is_recording;
+                s.transfer = transfer;
             })
             .await
             .map_err(|e| e.to_string())?;
@@ -121,8 +199,38 @@ pub async fn set_presence(
     Ok(())
 }
 
-/// Publish (or update) a track in the shared session list. Called as tracks
-/// start recording so every peer sees them appear.
+/// Host action: send a prompt to a guest at `rpc_addr` (from their presence).
+#[tauri::command]
+pub async fn send_prompt(
+    rpc_addr: String,
+    prompt: Prompt,
+    mesh: State<'_, MeshState>,
+) -> Result<PromptResponse, String> {
+    let addr = parse_ticket(&rpc_addr).map_err(|e| e.to_string())?;
+    let guard = mesh.rpc.lock().await;
+    let rpc = guard.as_ref().ok_or("not in a session mesh")?;
+    rpc.send(addr, &prompt).await.map_err(|e| e.to_string())
+}
+
+/// Guest action: answer a prompt previously surfaced as a `prompt-event`.
+#[tauri::command]
+pub async fn respond_prompt(
+    id: String,
+    accepted: bool,
+    mesh: State<'_, MeshState>,
+) -> Result<(), String> {
+    if let Some(tx) = mesh.pending.lock().await.remove(&id) {
+        let resp = if accepted {
+            PromptResponse::Accepted
+        } else {
+            PromptResponse::Declined
+        };
+        let _ = tx.send(resp);
+    }
+    Ok(())
+}
+
+/// Publish (or update) a track in the shared session list.
 #[tauri::command]
 pub async fn publish_track(
     id: String,
@@ -135,11 +243,13 @@ pub async fn publish_track(
     Ok(())
 }
 
-/// Leave the mesh, tearing down presence + sync.
+/// Leave the mesh, tearing down presence, sync, and RPC.
 #[tauri::command]
 pub async fn leave_mesh(state: State<'_, MeshState>) -> Result<(), String> {
     state.presence.lock().await.take();
     state.sync.lock().await.take();
+    state.rpc.lock().await.take();
     state.node.lock().await.take();
+    state.pending.lock().await.clear();
     Ok(())
 }

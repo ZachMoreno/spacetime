@@ -90,6 +90,9 @@ pub struct PresenceState {
     /// Connection quality to the host, if known.
     #[serde(default)]
     pub link: Option<LinkQuality>,
+    /// This participant's RPC endpoint id, so a host can send it prompts.
+    #[serde(default)]
+    pub rpc_addr: Option<String>,
 }
 
 impl PresenceState {
@@ -101,6 +104,7 @@ impl PresenceState {
             devices: Vec::new(),
             transfer: None,
             link: None,
+            rpc_addr: None,
         }
     }
 }

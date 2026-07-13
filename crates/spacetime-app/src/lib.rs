@@ -119,6 +119,8 @@ pub fn run() {
             mesh::set_presence,
             mesh::publish_track,
             mesh::leave_mesh,
+            mesh::send_prompt,
+            mesh::respond_prompt,
         ])
         .setup(|app| {
             let window = app.get_webview_window("main").unwrap();

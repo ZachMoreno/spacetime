@@ -25,7 +25,7 @@ pub use sine::SineSource;
 #[cfg(feature = "cpal-backend")]
 mod cpal_source;
 #[cfg(feature = "cpal-backend")]
-pub use cpal_source::CpalSource;
+pub use cpal_source::{CpalSource, default_input_name};
 
 /// A callback the source invokes with each raw byte buffer it captures. For
 /// audio, buffers are interleaved PCM in the source's declared [`SampleFormat`].

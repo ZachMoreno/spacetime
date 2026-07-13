@@ -26,6 +26,17 @@ pub struct RecordingState {
     collector: Mutex<Option<CollectorHandle>>,
 }
 
+impl RecordingState {
+    /// Current upload progress to the host, if recording and transferring.
+    pub async fn transfer_progress(&self) -> Option<spacetime_wormhole::TransferProgress> {
+        self.recorder
+            .lock()
+            .await
+            .as_ref()
+            .and_then(|r| r.transfer_progress())
+    }
+}
+
 /// Summary returned to the UI when a recording stops.
 #[derive(Serialize)]
 pub struct RecordingSummary {

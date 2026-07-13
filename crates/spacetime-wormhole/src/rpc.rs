@@ -17,6 +17,7 @@ use iroh::endpoint::presets;
 use iroh::endpoint::{RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode};
 use serde::{Deserialize, Serialize};
+use std::future::Future;
 use std::sync::Arc;
 
 /// ALPN for the Spacetime prompt/RPC protocol.
@@ -106,11 +107,13 @@ impl RpcNode {
         }
     }
 
-    /// Serve incoming prompts, answering each with `handler`. Runs until the
-    /// endpoint closes.
-    pub fn serve<F>(&self, handler: F) -> tokio::task::JoinHandle<()>
+    /// Serve incoming prompts, answering each with `handler`. The handler is
+    /// async so it can wait on a human decision (surface the prompt, await
+    /// accept/decline) before responding. Runs until the endpoint closes.
+    pub fn serve<F, Fut>(&self, handler: F) -> tokio::task::JoinHandle<()>
     where
-        F: Fn(Prompt) -> PromptResponse + Send + Sync + 'static,
+        F: Fn(Prompt) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = PromptResponse> + Send + 'static,
     {
         let endpoint = self.endpoint.clone();
         let handler = Arc::new(handler);
@@ -147,9 +150,10 @@ impl RpcNode {
     }
 }
 
-async fn answer_one<F>(incoming: iroh::endpoint::Incoming, handler: Arc<F>) -> Result<()>
+async fn answer_one<F, Fut>(incoming: iroh::endpoint::Incoming, handler: Arc<F>) -> Result<()>
 where
-    F: Fn(Prompt) -> PromptResponse + Send + Sync + 'static,
+    F: Fn(Prompt) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = PromptResponse> + Send + 'static,
 {
     let conn = incoming.await.map_err(|e| anyhow!("accept: {e}"))?;
     let (mut send, mut recv) = conn
@@ -160,7 +164,7 @@ where
         .await?
         .ok_or_else(|| anyhow!("empty rpc request"))?;
     let prompt: Prompt = serde_json::from_slice(&bytes)?;
-    let response = handler(prompt);
+    let response = handler(prompt).await;
     write_framed(&mut send, &serde_json::to_vec(&response)?).await?;
     send.finish().map_err(|e| anyhow!("finish: {e}"))?;
     let _ = send.stopped().await;
@@ -204,9 +208,11 @@ mod tests {
     async fn host_prompts_guest_and_gets_response() {
         // Guest serves prompts: accepts recording, declines everything else.
         let guest = RpcNode::bind_local().await.unwrap();
-        let _server = guest.serve(|prompt| match prompt {
-            Prompt::StartRecording => PromptResponse::Accepted,
-            _ => PromptResponse::Declined,
+        let _server = guest.serve(|prompt| async move {
+            match prompt {
+                Prompt::StartRecording => PromptResponse::Accepted,
+                _ => PromptResponse::Declined,
+            }
         });
         let guest_addr = guest.addr().await.unwrap();
 
