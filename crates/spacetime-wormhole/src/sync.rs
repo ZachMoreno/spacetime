@@ -187,7 +187,8 @@ mod tests {
         };
         {
             let mut txn = b.transact_mut();
-            txn.apply_update(Update::decode_v1(&update).unwrap()).unwrap();
+            txn.apply_update(Update::decode_v1(&update).unwrap())
+                .unwrap();
         }
 
         // B now sees A's map.
@@ -226,8 +227,12 @@ mod tests {
             map.insert(&mut txn, "from_b", true);
         }
         // Exchange full states both ways.
-        let ua = a.transact().encode_state_as_update_v1(&StateVector::default());
-        let ub = b.transact().encode_state_as_update_v1(&StateVector::default());
+        let ua = a
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let ub = b
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
         b.transact_mut()
             .apply_update(Update::decode_v1(&ua).unwrap())
             .unwrap();

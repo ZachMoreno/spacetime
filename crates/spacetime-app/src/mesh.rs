@@ -7,9 +7,7 @@
 
 use serde::Serialize;
 use spacetime_record::parse_ticket;
-use spacetime_wormhole::{
-    GossipNode, Presence, PresenceConfig, PresenceState, SyncDoc, topic_for,
-};
+use spacetime_wormhole::{GossipNode, Presence, PresenceConfig, PresenceState, SyncDoc, topic_for};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::Mutex;

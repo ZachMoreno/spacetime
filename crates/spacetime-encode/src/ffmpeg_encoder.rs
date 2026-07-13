@@ -152,7 +152,12 @@ impl H264Encoder {
         // each plane's linesize (which may exceed the visible width).
         unsafe {
             let f = av.as_mut_ptr();
-            copy_plane((*f).data[0], (*f).linesize[0], &img.y, self.cfg.width as usize);
+            copy_plane(
+                (*f).data[0],
+                (*f).linesize[0],
+                &img.y,
+                self.cfg.width as usize,
+            );
             let cw = (self.cfg.width / 2) as usize;
             copy_plane((*f).data[1], (*f).linesize[1], &img.u, cw);
             copy_plane((*f).data[2], (*f).linesize[2], &img.v, cw);

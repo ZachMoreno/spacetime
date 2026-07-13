@@ -35,8 +35,8 @@ use anyhow::{Context, Result, anyhow};
 use iroh::endpoint::presets;
 use iroh::endpoint::{RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode};
-use spacetime_core::manifest::{ChunkMeta, TrackId};
 use spacetime_core::Chunk;
+use spacetime_core::manifest::{ChunkMeta, TrackId};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
@@ -217,8 +217,13 @@ async fn recv_connection<F>(incoming: iroh::endpoint::Incoming, handler: Arc<F>)
 where
     F: Fn(Chunk) + Send + Sync + 'static,
 {
-    let conn = incoming.await.map_err(|e| anyhow!("accept connection: {e}"))?;
-    let (mut send, mut recv) = conn.accept_bi().await.map_err(|e| anyhow!("accept_bi: {e}"))?;
+    let conn = incoming
+        .await
+        .map_err(|e| anyhow!("accept connection: {e}"))?;
+    let (mut send, mut recv) = conn
+        .accept_bi()
+        .await
+        .map_err(|e| anyhow!("accept_bi: {e}"))?;
 
     while let Some(chunk) = read_chunk(&mut recv).await? {
         if !chunk.verify() {

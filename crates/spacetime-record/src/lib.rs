@@ -22,8 +22,8 @@
 use anyhow::{Context, Result, anyhow};
 use spacetime_capture::{Source, SourceHandle};
 use spacetime_core::manifest::{TrackId, TrackKind};
-use spacetime_core::{Chunk, Chunker, RecordingSession, SessionManifest, DEFAULT_CHUNK_SIZE};
-use spacetime_storage::{manifest as manifest_io, wav, ChunkStore, SegmentFile};
+use spacetime_core::{Chunk, Chunker, DEFAULT_CHUNK_SIZE, RecordingSession, SessionManifest};
+use spacetime_storage::{ChunkStore, SegmentFile, manifest as manifest_io, wav};
 use spacetime_wormhole::{BlobNode, ChunkSink};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -203,8 +203,12 @@ impl Recorder {
                 if track_kinds.get(tid) == Some(&TrackKind::Audio)
                     && let Some(params) = manifest.track(tid).and_then(|t| t.audio.as_ref())
                 {
-                    let pcm_path = out_dir.join("tracks").join(format!("{}.pcm", track_stem(tid)));
-                    let wav_path = out_dir.join("tracks").join(format!("{}.wav", track_stem(tid)));
+                    let pcm_path = out_dir
+                        .join("tracks")
+                        .join(format!("{}.pcm", track_stem(tid)));
+                    let wav_path = out_dir
+                        .join("tracks")
+                        .join(format!("{}.wav", track_stem(tid)));
                     let pcm = std::fs::read(&pcm_path)?;
                     wav::write_wav_from_pcm(&wav_path, params, &pcm)?;
                 }
@@ -243,7 +247,9 @@ impl Recorder {
         for handle in self.handles {
             handle.stop();
         }
-        self.writer.await.map_err(|e| anyhow!("writer task panicked: {e}"))?
+        self.writer
+            .await
+            .map_err(|e| anyhow!("writer task panicked: {e}"))?
     }
 }
 

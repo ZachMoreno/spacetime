@@ -135,9 +135,13 @@ fn verify_livekit() {
     // a connection-refused or non-HTTP response means something is wrong.
     let output = Command::new("curl")
         .args([
-            "-sS", "--max-time", "3",
-            "-o", "/dev/null",
-            "-w", "%{http_code}",
+            "-sS",
+            "--max-time",
+            "3",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code}",
             &format!("http://127.0.0.1:{LIVEKIT_PORT}/"),
         ])
         .output();
@@ -175,11 +179,7 @@ fn write_livekit_config() {
 // On macOS, Docker Desktop runs in a VM so --network host exposes the VM's
 // localhost, not the Mac's. Map ports explicitly instead.
 #[cfg(target_os = "macos")]
-const DOCKER_NET_ARGS: &[&str] = &[
-    "-p", "7880:7880",
-    "-p", "7881:7881",
-    "-p", "7882:7882",
-];
+const DOCKER_NET_ARGS: &[&str] = &["-p", "7880:7880", "-p", "7881:7881", "-p", "7882:7882"];
 #[cfg(not(target_os = "macos"))]
 const DOCKER_NET_ARGS: &[&str] = &["--network", "host"];
 
@@ -296,7 +296,10 @@ fn spawn_app(binary: &Path, instance: usize) {
         if std::env::var("DBUS_SESSION_BUS_ADDRESS").is_err() {
             let bus = real_rt.join("bus");
             if bus.exists() {
-                cmd.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}", bus.display()));
+                cmd.env(
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    format!("unix:path={}", bus.display()),
+                );
             }
         }
     }
@@ -308,7 +311,9 @@ fn spawn_app(binary: &Path, instance: usize) {
 }
 
 pub fn run() {
-    let room = std::env::args().nth(2).unwrap_or_else(|| "test-room".into());
+    let room = std::env::args()
+        .nth(2)
+        .unwrap_or_else(|| "test-room".into());
     let root = std::env::current_dir().unwrap();
 
     eprintln!("stopping any existing livekit container...");

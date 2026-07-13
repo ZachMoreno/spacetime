@@ -26,7 +26,9 @@ fn repo_root() -> PathBuf {
 }
 
 fn run(cmd: &mut Command, what: &str) {
-    let status = cmd.status().unwrap_or_else(|e| panic!("failed to spawn {what}: {e}"));
+    let status = cmd
+        .status()
+        .unwrap_or_else(|e| panic!("failed to spawn {what}: {e}"));
     if !status.success() {
         eprintln!("\n{what} failed ({status})");
         std::process::exit(1);
@@ -55,7 +57,10 @@ pub fn run_vendor(force: bool) {
         let url = format!("https://ffmpeg.org/releases/ffmpeg-{FFMPEG_VERSION}.tar.xz");
         println!("downloading {url}");
         run(
-            Command::new("curl").args(["-fSL", "-o"]).arg(&tarball).arg(&url),
+            Command::new("curl")
+                .args(["-fSL", "-o"])
+                .arg(&tarball)
+                .arg(&url),
             "curl download",
         );
     }
@@ -63,7 +68,11 @@ pub fn run_vendor(force: bool) {
     if !src_dir.exists() {
         println!("extracting {}", tarball.display());
         run(
-            Command::new("tar").arg("xf").arg(&tarball).arg("-C").arg(&build_dir),
+            Command::new("tar")
+                .arg("xf")
+                .arg(&tarball)
+                .arg("-C")
+                .arg(&build_dir),
             "tar extract",
         );
     }
@@ -86,19 +95,31 @@ pub fn run_vendor(force: bool) {
         configure_args.push("--enable-videotoolbox".into());
     }
 
-    println!("configuring FFmpeg {FFMPEG_VERSION} (LGPL, shared) -> {}", prefix.display());
+    println!(
+        "configuring FFmpeg {FFMPEG_VERSION} (LGPL, shared) -> {}",
+        prefix.display()
+    );
     run(
-        Command::new("./configure").args(&configure_args).current_dir(&src_dir),
+        Command::new("./configure")
+            .args(&configure_args)
+            .current_dir(&src_dir),
         "configure",
     );
 
-    let jobs = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    let jobs = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
     println!("building with -j{jobs} (this takes a few minutes the first time)");
     run(
-        Command::new("make").arg(format!("-j{jobs}")).current_dir(&src_dir),
+        Command::new("make")
+            .arg(format!("-j{jobs}"))
+            .current_dir(&src_dir),
         "make",
     );
-    run(Command::new("make").arg("install").current_dir(&src_dir), "make install");
+    run(
+        Command::new("make").arg("install").current_dir(&src_dir),
+        "make install",
+    );
 
     println!(
         "\n✓ bundled FFmpeg {FFMPEG_VERSION} installed at {}\n\

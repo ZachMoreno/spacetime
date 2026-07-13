@@ -22,7 +22,11 @@ async fn connect_room(
     {
         let guard = state.room.lock().await;
         if guard.is_some() {
-            app.emit("room-event", SpacetimeEvent::ConnectionFailed("already connected".into())).ok();
+            app.emit(
+                "room-event",
+                SpacetimeEvent::ConnectionFailed("already connected".into()),
+            )
+            .ok();
             return Err("already connected".into());
         }
     }
@@ -45,13 +49,19 @@ async fn connect_room(
                 let existing = manager.remote_participants();
                 let state = app.state::<AppState>();
                 *state.room.lock().await = Some(manager);
-                app.emit("room-event", SpacetimeEvent::Connected { local_identity }).ok();
+                app.emit("room-event", SpacetimeEvent::Connected { local_identity })
+                    .ok();
                 for p in existing {
-                    app.emit("room-event", SpacetimeEvent::ParticipantJoined(p)).ok();
+                    app.emit("room-event", SpacetimeEvent::ParticipantJoined(p))
+                        .ok();
                 }
             }
             Err(e) => {
-                app.emit("room-event", SpacetimeEvent::ConnectionFailed(e.to_string())).ok();
+                app.emit(
+                    "room-event",
+                    SpacetimeEvent::ConnectionFailed(e.to_string()),
+                )
+                .ok();
             }
         }
     });
@@ -66,9 +76,11 @@ async fn sync_room_state(state: State<'_, AppState>, app: tauri::AppHandle) -> R
         let local_identity = manager.local_identity();
         let existing = manager.remote_participants();
         drop(guard);
-        app.emit("room-event", SpacetimeEvent::Connected { local_identity }).ok();
+        app.emit("room-event", SpacetimeEvent::Connected { local_identity })
+            .ok();
         for p in existing {
-            app.emit("room-event", SpacetimeEvent::ParticipantJoined(p)).ok();
+            app.emit("room-event", SpacetimeEvent::ParticipantJoined(p))
+                .ok();
         }
     }
     Ok(())

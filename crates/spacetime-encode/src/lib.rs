@@ -174,7 +174,11 @@ mod tests {
         let black = rgb_to_i420(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 2, 2);
         assert_eq!(black.y[0], 16);
         let white = rgb_to_i420(&[255; 12], 2, 2);
-        assert!((234..=236).contains(&white.y[0]), "white luma {}", white.y[0]);
+        assert!(
+            (234..=236).contains(&white.y[0]),
+            "white luma {}",
+            white.y[0]
+        );
         // Neutral colors sit at chroma 128.
         assert_eq!(white.u[0], 128);
         assert_eq!(white.v[0], 128);

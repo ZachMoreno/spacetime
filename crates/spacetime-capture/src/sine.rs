@@ -86,9 +86,8 @@ impl Source for SineSource {
         let stop_thread = stop.clone();
         let src = *self;
         let frame_bytes = src.format.bytes_per_sample() * src.channels as usize;
-        let buffer_period = Duration::from_secs_f64(
-            src.buffer_frames as f64 / src.sample_rate.max(1) as f64,
-        );
+        let buffer_period =
+            Duration::from_secs_f64(src.buffer_frames as f64 / src.sample_rate.max(1) as f64);
 
         let join = std::thread::spawn(move || {
             let mut frame_idx: u64 = 0;

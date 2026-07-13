@@ -11,7 +11,9 @@
 
 use serde::Serialize;
 use spacetime_capture::{CpalSource, Source};
-use spacetime_record::{Collector, CollectorHandle, Recorder, RecorderConfig, parse_ticket, ticket_for};
+use spacetime_record::{
+    Collector, CollectorHandle, Recorder, RecorderConfig, parse_ticket, ticket_for,
+};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
@@ -115,9 +117,7 @@ pub async fn start_recording(
 /// Stop recording, finalize the local files, and (if streaming) confirm the
 /// host received everything. Returns a summary of what was recorded.
 #[tauri::command]
-pub async fn stop_recording(
-    state: State<'_, RecordingState>,
-) -> Result<RecordingSummary, String> {
+pub async fn stop_recording(state: State<'_, RecordingState>) -> Result<RecordingSummary, String> {
     let mut guard = state.recorder.lock().await;
     let recorder = guard.take().ok_or("not recording")?;
     let manifest = recorder.stop().await.map_err(|e| e.to_string())?;
