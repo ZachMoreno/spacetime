@@ -13,9 +13,13 @@ livekit = ["dep:livekit"]
 [dependencies]
 spacetime-core = { path = "../spacetime-core" }
 iroh = "1"
+iroh-gossip = { version = "0.101", default-features = false, features = ["net"] }
+yrs = "0.21"
 blake3 = "1"
 tokio = { version = "1", features = ["sync", "rt", "io-util", "net", "time", "macros"] }
+futures-lite = "2"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 anyhow = "1"
 log = "0.4"
 livekit = { version = "0.7", optional = true }

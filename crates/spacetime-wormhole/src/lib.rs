@@ -8,7 +8,13 @@
 //!   webrtc-sys prebuilt that LiveKit pulls in.
 
 pub mod blobs;
+pub mod gossip;
+pub mod presence;
+pub mod sync;
 pub use blobs::{BLOB_ALPN, BlobNode, ChunkSink};
+pub use gossip::{GossipNode, topic_for};
+pub use presence::{Presence, PresenceEvent, PresenceState, PresenceTracker};
+pub use sync::SyncDoc;
 
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
