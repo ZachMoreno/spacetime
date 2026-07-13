@@ -20,6 +20,59 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, mpsc};
 
+/// A capture device a participant currently has active.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceInfo {
+    /// "audio" or "video".
+    pub kind: String,
+    /// Human-readable device name, e.g. "MacBook Pro Microphone".
+    pub name: String,
+}
+
+/// How far along a participant's upload of their tracks to the host is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferProgress {
+    pub sent_bytes: u64,
+    pub total_bytes: u64,
+}
+
+impl TransferProgress {
+    /// Fraction transferred, 0.0..=1.0 (1.0 when nothing is pending).
+    pub fn fraction(&self) -> f32 {
+        if self.total_bytes == 0 {
+            1.0
+        } else {
+            (self.sent_bytes as f64 / self.total_bytes as f64).min(1.0) as f32
+        }
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.sent_bytes >= self.total_bytes
+    }
+}
+
+/// A coarse view of a participant's connection quality.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkQuality {
+    /// Round-trip time to the host, milliseconds.
+    pub rtt_ms: u32,
+    /// True if traffic is going through a relay rather than a direct path.
+    pub relayed: bool,
+}
+
+impl LinkQuality {
+    /// A 0–3 strength bucket for a signal-bars UI (3 = best).
+    pub fn bars(&self) -> u8 {
+        match (self.rtt_ms, self.relayed) {
+            (0..=80, false) => 3,
+            (0..=160, false) => 2,
+            (0..=160, true) => 2,
+            (161..=400, _) => 1,
+            _ => 0,
+        }
+    }
+}
+
 /// A participant's live, ephemeral state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PresenceState {
@@ -27,6 +80,16 @@ pub struct PresenceState {
     /// Input level, 0.0..=1.0, for a live mic meter.
     pub mic_level: f32,
     pub is_recording: bool,
+    /// Capture devices this participant currently has active (equipment
+    /// visibility — the host can see what everyone is using).
+    #[serde(default)]
+    pub devices: Vec<DeviceInfo>,
+    /// Upload progress of this participant's tracks to the host, if transferring.
+    #[serde(default)]
+    pub transfer: Option<TransferProgress>,
+    /// Connection quality to the host, if known.
+    #[serde(default)]
+    pub link: Option<LinkQuality>,
 }
 
 impl PresenceState {
@@ -35,6 +98,9 @@ impl PresenceState {
             identity: identity.into(),
             mic_level: 0.0,
             is_recording: false,
+            devices: Vec::new(),
+            transfer: None,
+            link: None,
         }
     }
 }
@@ -269,11 +335,83 @@ mod tests {
     use super::*;
 
     fn state(id: &str, rec: bool) -> PresenceState {
-        PresenceState {
-            identity: id.into(),
-            mic_level: 0.0,
-            is_recording: rec,
-        }
+        let mut s = PresenceState::new(id);
+        s.is_recording = rec;
+        s
+    }
+
+    #[test]
+    fn transfer_progress_fraction_and_completion() {
+        let p = TransferProgress {
+            sent_bytes: 50,
+            total_bytes: 100,
+        };
+        assert!((p.fraction() - 0.5).abs() < 1e-6);
+        assert!(!p.is_complete());
+        let done = TransferProgress {
+            sent_bytes: 100,
+            total_bytes: 100,
+        };
+        assert!(done.is_complete());
+        assert_eq!(done.fraction(), 1.0);
+        // Empty transfer is trivially complete.
+        let empty = TransferProgress {
+            sent_bytes: 0,
+            total_bytes: 0,
+        };
+        assert!(empty.is_complete());
+        assert_eq!(empty.fraction(), 1.0);
+    }
+
+    #[test]
+    fn link_quality_bars() {
+        assert_eq!(
+            LinkQuality {
+                rtt_ms: 30,
+                relayed: false
+            }
+            .bars(),
+            3
+        );
+        assert_eq!(
+            LinkQuality {
+                rtt_ms: 120,
+                relayed: false
+            }
+            .bars(),
+            2
+        );
+        assert_eq!(
+            LinkQuality {
+                rtt_ms: 300,
+                relayed: true
+            }
+            .bars(),
+            1
+        );
+        assert_eq!(
+            LinkQuality {
+                rtt_ms: 900,
+                relayed: true
+            }
+            .bars(),
+            0
+        );
+    }
+
+    #[test]
+    fn richer_state_change_is_detected() {
+        let mut t = PresenceTracker::new(3000);
+        let mut s = state("alice", true);
+        assert!(t.observe(s.clone(), 0));
+        // Transfer progress changing counts as a change worth reporting.
+        s.transfer = Some(TransferProgress {
+            sent_bytes: 10,
+            total_bytes: 100,
+        });
+        assert!(t.observe(s.clone(), 100));
+        // Same again is a keep-alive.
+        assert!(!t.observe(s, 200));
     }
 
     #[test]

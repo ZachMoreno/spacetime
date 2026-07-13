@@ -24,11 +24,11 @@ use spacetime_capture::{Source, SourceHandle, rms_level};
 use spacetime_core::manifest::{SampleFormat, TrackId, TrackKind};
 use spacetime_core::{Chunk, Chunker, DEFAULT_CHUNK_SIZE, RecordingSession, SessionManifest};
 use spacetime_storage::{ChunkStore, SegmentFile, manifest as manifest_io, wav};
-use spacetime_wormhole::{BlobNode, ChunkSink};
+use spacetime_wormhole::{BlobNode, ChunkSink, TransferProgress};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -126,6 +126,9 @@ pub struct Recorder {
     writer: JoinHandle<Result<SessionManifest>>,
     /// Live RMS level (f32 bits) of the most recent audio buffer, 0.0..=1.0.
     level: Arc<AtomicU32>,
+    /// Bytes delivered to the host so far (only when transferring).
+    transferred: Arc<AtomicU64>,
+    has_host: bool,
 }
 
 impl Recorder {
@@ -185,7 +188,10 @@ impl Recorder {
         let (tx, mut rx) = mpsc::unbounded_channel::<(u32, Vec<u8>)>();
 
         let level = Arc::new(AtomicU32::new(0));
+        let transferred = Arc::new(AtomicU64::new(0));
+        let has_host = cfg.host.is_some();
         let writer_level = level.clone();
+        let writer_transferred = transferred.clone();
         let out_dir = cfg.out_dir.clone();
         let writer: JoinHandle<Result<SessionManifest>> = tokio::spawn(async move {
             while let Some((idx, data)) = rx.recv().await {
@@ -198,7 +204,11 @@ impl Recorder {
                     .ok_or_else(|| anyhow!("no chunker for source {idx}"))?
                     .push(&data);
                 for chunk in emitted {
+                    let len = chunk.bytes.len() as u64;
                     commit(&chunk, &mut segfiles, &store, &mut session, &mut sink).await?;
+                    if has_host {
+                        writer_transferred.fetch_add(len, Ordering::Relaxed);
+                    }
                 }
             }
             // Channel closed: every source has stopped. Flush partial tails.
@@ -206,7 +216,11 @@ impl Recorder {
             chunkers.sort_by_key(|(idx, _)| *idx);
             for (_, chunker) in chunkers {
                 if let Some(tail) = chunker.finish() {
+                    let len = tail.bytes.len() as u64;
                     commit(&tail, &mut segfiles, &store, &mut session, &mut sink).await?;
+                    if has_host {
+                        writer_transferred.fetch_add(len, Ordering::Relaxed);
+                    }
                 }
             }
 
@@ -257,6 +271,8 @@ impl Recorder {
             handles,
             writer,
             level,
+            transferred,
+            has_host,
         })
     }
 
@@ -264,6 +280,22 @@ impl Recorder {
     /// buffer, for driving a live meter while recording.
     pub fn audio_level(&self) -> f32 {
         f32::from_bits(self.level.load(Ordering::Relaxed))
+    }
+
+    /// Upload progress to the host, or `None` when recording locally only.
+    ///
+    /// Transfer is synchronous with chunking (each chunk is delivered before the
+    /// next is produced), so `sent_bytes == total_bytes` here — the number
+    /// reflects volume delivered and stays in lockstep with recording.
+    pub fn transfer_progress(&self) -> Option<TransferProgress> {
+        if !self.has_host {
+            return None;
+        }
+        let n = self.transferred.load(Ordering::Relaxed);
+        Some(TransferProgress {
+            sent_bytes: n,
+            total_bytes: n,
+        })
     }
 
     /// Stop capture, flush, finalize, and (if transferring) wait for the host's
@@ -384,6 +416,9 @@ mod tests {
         let src = Box::new(SineSource::test(48_000, 1, SampleFormat::I16, 24_000));
         let rec = Recorder::start(cfg, vec![src]).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        // Progress is tracked while transferring.
+        let progress = rec.transfer_progress().expect("transferring to a host");
+        assert!(progress.sent_bytes > 0);
         rec.stop().await.unwrap();
 
         // Let the host drain any final in-flight chunk, then finalize.

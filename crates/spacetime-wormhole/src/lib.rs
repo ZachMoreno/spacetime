@@ -10,10 +10,15 @@
 pub mod blobs;
 pub mod gossip;
 pub mod presence;
+pub mod rpc;
 pub mod sync;
 pub use blobs::{BLOB_ALPN, BlobNode, ChunkSink};
 pub use gossip::{GossipNode, topic_for};
-pub use presence::{Presence, PresenceConfig, PresenceEvent, PresenceState, PresenceTracker};
+pub use presence::{
+    DeviceInfo, LinkQuality, Presence, PresenceConfig, PresenceEvent, PresenceState,
+    PresenceTracker, TransferProgress,
+};
+pub use rpc::{Prompt, PromptResponse, RpcNode};
 pub use sync::SyncDoc;
 
 use serde::{Deserialize, Serialize};
