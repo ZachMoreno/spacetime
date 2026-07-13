@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ParticipantInfo } from '../hooks/useRoom'
 import { useRecording } from '../hooks/useRecording'
 import { useSession } from '../hooks/useSession'
+import { useMesh, setPresence, publishTrack, type PeerPresence, type SharedTrack } from '../hooks/usePresence'
 
 interface RoomProps {
   participants: ParticipantInfo[]
@@ -90,10 +91,22 @@ function SessionControls({ session }: { session: SessionApi }) {
   )
 }
 
-function RecordControls({ session }: { session: SessionApi }) {
+function RecordControls({ session, identity }: { session: SessionApi; identity: string }) {
   const { role, joinCode } = session
   const { state, summary, error, start, stop } = useRecording()
   const recording = state === 'recording'
+
+  async function toggle() {
+    if (recording) {
+      await stop()
+      await setPresence(0, false)
+    } else {
+      await start(role === 'guest' ? joinCode : undefined)
+      await setPresence(0, true)
+      // Announce this participant's audio track to the shared session list.
+      await publishTrack(`${identity}/0`, JSON.stringify({ kind: 'audio', participant: identity }))
+    }
+  }
 
   return (
     <div className="flex items-center gap-3">
@@ -109,7 +122,7 @@ function RecordControls({ session }: { session: SessionApi }) {
         </span>
       )}
       <button
-        onClick={() => (recording ? stop() : start(role === 'guest' ? joinCode : undefined))}
+        onClick={toggle}
         disabled={state === 'stopping'}
         className="flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity"
         style={{
@@ -124,23 +137,39 @@ function RecordControls({ session }: { session: SessionApi }) {
   )
 }
 
-function ParticipantTile({ participant }: { participant: ParticipantInfo }) {
+function ParticipantTile({
+  participant,
+  presence,
+}: {
+  participant: ParticipantInfo
+  presence?: PeerPresence
+}) {
   const initials = participant.name
     .split(' ')
     .map((w) => w[0])
     .join('')
     .toUpperCase()
     .slice(0, 2)
+  const recording = presence?.is_recording ?? false
 
   return (
     <div
       className="relative flex flex-col items-center justify-center rounded-xl gap-3"
       style={{
         background: 'var(--code-bg)',
-        border: '1px solid var(--border)',
+        border: recording ? '1px solid #ef4444' : '1px solid var(--border)',
         aspectRatio: '16/9',
       }}
     >
+      {recording && (
+        <span
+          className="absolute top-2 left-2 flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded"
+          style={{ background: '#ef4444', color: '#fff' }}
+        >
+          <span className="inline-block w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+          REC
+        </span>
+      )}
       <div
         className="w-16 h-16 rounded-full flex items-center justify-center text-xl font-semibold"
         style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}
@@ -149,17 +178,53 @@ function ParticipantTile({ participant }: { participant: ParticipantInfo }) {
       </div>
       <span className="text-sm" style={{ color: 'var(--text)' }}>
         {participant.name}
-        {participant.isLocal && (
-          <span className="ml-1 text-xs opacity-60">(you)</span>
-        )}
+        {participant.isLocal && <span className="ml-1 text-xs opacity-60">(you)</span>}
       </span>
     </div>
   )
 }
 
-export function Room({ participants, onDisconnect }: RoomProps) {
+function trackKind(meta: string): string {
+  try {
+    return JSON.parse(meta).kind ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function TrackList({ tracks }: { tracks: SharedTrack[] }) {
+  if (tracks.length === 0) return null
+  return (
+    <div
+      className="mt-3 rounded-lg p-3 text-sm"
+      style={{ background: 'var(--code-bg)', border: '1px solid var(--border)' }}
+    >
+      <div className="text-xs font-medium mb-2 opacity-60" style={{ color: 'var(--text)' }}>
+        Session tracks ({tracks.length})
+      </div>
+      <ul className="flex flex-col gap-1">
+        {tracks.map((t) => {
+          const kind = trackKind(t.meta)
+          return (
+            <li key={t.id} className="flex items-center gap-2" style={{ color: 'var(--text)' }}>
+              <span className="font-mono text-xs">{t.id}</span>
+              {kind && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
+                  {kind}
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+export function Room({ participants, localIdentity, onDisconnect }: RoomProps) {
   const cols = Math.max(1, Math.ceil(Math.sqrt(participants.length)))
-  const session = useSession()
+  const session = useSession(localIdentity)
+  const { presence, tracks } = useMesh()
 
   return (
     <div className="flex flex-col min-h-screen" style={{ background: 'var(--bg)' }}>
@@ -172,7 +237,7 @@ export function Room({ participants, onDisconnect }: RoomProps) {
         </span>
         <div className="flex items-center gap-3">
           <SessionControls session={session} />
-          <RecordControls session={session} />
+          <RecordControls session={session} identity={localIdentity} />
           <button
             onClick={onDisconnect}
             className="px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity"
@@ -189,9 +254,10 @@ export function Room({ participants, onDisconnect }: RoomProps) {
           style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}
         >
           {participants.map((p) => (
-            <ParticipantTile key={p.identity} participant={p} />
+            <ParticipantTile key={p.identity} participant={p} presence={presence[p.identity]} />
           ))}
         </div>
+        <TrackList tracks={tracks} />
       </main>
     </div>
   )

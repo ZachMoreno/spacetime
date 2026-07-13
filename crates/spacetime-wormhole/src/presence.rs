@@ -40,7 +40,8 @@ impl PresenceState {
 }
 
 /// What changed on the mesh.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", content = "data")]
 pub enum PresenceEvent {
     /// A peer appeared or updated its state.
     Updated(PresenceState),

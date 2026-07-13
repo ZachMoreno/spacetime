@@ -13,7 +13,7 @@ pub mod presence;
 pub mod sync;
 pub use blobs::{BLOB_ALPN, BlobNode, ChunkSink};
 pub use gossip::{GossipNode, topic_for};
-pub use presence::{Presence, PresenceEvent, PresenceState, PresenceTracker};
+pub use presence::{Presence, PresenceConfig, PresenceEvent, PresenceState, PresenceTracker};
 pub use sync::SyncDoc;
 
 use serde::{Deserialize, Serialize};

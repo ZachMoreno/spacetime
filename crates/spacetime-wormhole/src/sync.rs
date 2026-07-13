@@ -19,8 +19,28 @@ use crate::gossip::GossipNode;
 use anyhow::Result;
 use iroh_gossip::api::Event;
 use iroh_gossip::proto::TopicId;
+use tokio::sync::mpsc;
 use yrs::updates::decoder::Decode;
-use yrs::{Doc, Origin, ReadTxn, StateVector, Transact, Update};
+use yrs::{Doc, Map, Origin, ReadTxn, StateVector, Transact, Update};
+
+/// Root map holding the session's shared track list, keyed by track id.
+const TRACKS: &str = "tracks";
+
+/// Upsert a track's metadata (an opaque JSON string) into the shared doc.
+pub(crate) fn write_track(doc: &Doc, id: &str, value: &str) {
+    let map = doc.get_or_insert_map(TRACKS);
+    let mut txn = doc.transact_mut();
+    map.insert(&mut txn, id, value);
+}
+
+/// Read the shared track list as `(id, value)` pairs.
+pub(crate) fn read_tracks(doc: &Doc) -> Vec<(String, String)> {
+    let map = doc.get_or_insert_map(TRACKS);
+    let txn = doc.transact();
+    map.iter(&txn)
+        .map(|(k, v)| (k.to_string(), v.to_string(&txn)))
+        .collect()
+}
 
 /// Transaction origin marking updates that arrived from a peer, so the update
 /// observer doesn't rebroadcast them.
@@ -47,19 +67,26 @@ pub struct SyncDoc {
 
 impl SyncDoc {
     /// Join the sync mesh for `topic`, bootstrapping from `bootstrap` peer ids.
+    ///
+    /// Returns the document and a receiver that ticks whenever the document
+    /// changes (local edit or applied remote update), so a UI can re-read and
+    /// re-render the shared state.
     pub async fn join(
         node: &GossipNode,
         topic: TopicId,
         bootstrap: Vec<iroh::EndpointId>,
-    ) -> Result<Self> {
+    ) -> Result<(Self, mpsc::Receiver<()>)> {
         let gossip_topic = node.subscribe(topic, bootstrap).await?;
         let (sender, mut receiver) = gossip_topic.split();
         let doc = Doc::new();
+        let (change_tx, change_rx) = mpsc::channel::<()>(16);
 
-        // Broadcast local edits (skip updates we applied from the network).
+        // Broadcast local edits (skip updates we applied from the network) and
+        // signal every change so the caller can re-render.
         let sub = {
             let sender = sender.clone();
             doc.observe_update_v1(move |txn, event| {
+                let _ = change_tx.try_send(());
                 if txn.origin() == Some(&remote_origin()) {
                     return;
                 }
@@ -99,17 +126,31 @@ impl SyncDoc {
             })
         };
 
-        Ok(Self {
-            doc,
-            _sub: sub,
-            _tasks: AbortOnDrop(vec![receive]),
-        })
+        Ok((
+            Self {
+                doc,
+                _sub: sub,
+                _tasks: AbortOnDrop(vec![receive]),
+            },
+            change_rx,
+        ))
     }
 
     /// The underlying document. Use `doc().transact_mut()` to edit (edits are
     /// broadcast) and `doc().transact()` to read.
     pub fn doc(&self) -> &Doc {
         &self.doc
+    }
+
+    /// Publish/replace a track's metadata (opaque JSON) in the shared list.
+    /// The edit is broadcast to all peers.
+    pub fn set_track(&self, id: &str, value: &str) {
+        write_track(&self.doc, id, value);
+    }
+
+    /// The current shared track list as `(id, value)` pairs.
+    pub fn tracks(&self) -> Vec<(String, String)> {
+        read_tracks(&self.doc)
     }
 }
 
@@ -154,6 +195,20 @@ mod tests {
         let txn = b.transact();
         assert_eq!(map.len(&txn), 2);
         assert!(map.get(&txn, "title").is_some());
+    }
+
+    #[test]
+    fn track_list_read_write_roundtrips() {
+        let doc = Doc::new();
+        write_track(&doc, "alice/0", r#"{"kind":"audio"}"#);
+        write_track(&doc, "alice/1", r#"{"kind":"video"}"#);
+        write_track(&doc, "alice/0", r#"{"kind":"audio","bytes":42}"#); // upsert
+        let mut got = read_tracks(&doc);
+        got.sort();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].0, "alice/0");
+        assert!(got[0].1.contains("42"));
+        assert_eq!(got[1].0, "alice/1");
     }
 
     #[test]

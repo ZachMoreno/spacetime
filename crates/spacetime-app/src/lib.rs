@@ -1,4 +1,6 @@
+mod mesh;
 mod recording;
+use mesh::MeshState;
 use recording::RecordingState;
 
 use spacetime_wormhole::{EventSink, RoomManager, SpacetimeEvent};
@@ -91,6 +93,7 @@ pub fn run() {
             room: Mutex::new(None),
         })
         .manage(RecordingState::default())
+        .manage(MeshState::default())
         .invoke_handler(tauri::generate_handler![
             connect_room,
             disconnect_room,
@@ -99,6 +102,10 @@ pub fn run() {
             recording::stop_hosting,
             recording::start_recording,
             recording::stop_recording,
+            mesh::join_mesh,
+            mesh::set_presence,
+            mesh::publish_track,
+            mesh::leave_mesh,
         ])
         .setup(|app| {
             let window = app.get_webview_window("main").unwrap();
