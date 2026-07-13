@@ -6604,7 +6604,6 @@ version = "0.1.0"
 dependencies = [
  "env_logger",
  "serde",
- "serde_json",
  "spacetime-capture",
  "spacetime-encode",
  "spacetime-record",

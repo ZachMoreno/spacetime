@@ -1,16 +1,17 @@
 //! Tauri commands for local recording and progressive host transfer.
 //!
 //! Guest side: [`start_recording`] opens the default microphone, records to a
-//! local-first copy, and — if given a host ticket — streams every chunk to the
-//! host as it is captured. Host side: [`blob_listen`] binds a collector and
-//! returns a ticket to hand to guests.
+//! local-first copy, and — if given a join code — streams every chunk to the
+//! host as it is captured. Host side: [`host_session`] binds a collector and
+//! returns a short session code to hand to guests.
 //!
-//! The ticket is a JSON-serialized [`EndpointAddr`]; exchanging it out of band
-//! (paste/QR) is a deliberate stop-gap until the Sync transport carries it.
+//! The code is the host's endpoint id; guests dial it and n0 discovery resolves
+//! the host's current addresses (no rendezvous server, per the no-cloud
+//! principle). Exchanging it out of band (paste/QR) is intended.
 
 use serde::Serialize;
 use spacetime_capture::{CpalSource, Source};
-use spacetime_record::{Collector, CollectorHandle, EndpointAddr, Recorder, RecorderConfig};
+use spacetime_record::{Collector, CollectorHandle, Recorder, RecorderConfig, parse_ticket, ticket_for};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
@@ -39,29 +40,31 @@ fn new_session_id() -> String {
     format!("session-{ms}")
 }
 
-/// Host role: start listening for incoming chunk streams into `out_dir`.
-/// Returns a ticket (JSON [`EndpointAddr`]) for guests to stream to.
+/// Host role: start a session listening for guests' chunk streams into
+/// `out_dir`. Returns a short session code guests use to join. This waits for
+/// the endpoint to come online (a relay is assigned), so the code is dialable
+/// the moment it's returned.
 #[tauri::command]
-pub async fn blob_listen(
+pub async fn host_session(
     out_dir: String,
     state: State<'_, RecordingState>,
 ) -> Result<String, String> {
     let mut guard = state.collector.lock().await;
     if guard.is_some() {
-        return Err("already listening".into());
+        return Err("already hosting".into());
     }
     let collector = Collector::bind(PathBuf::from(&out_dir))
         .await
         .map_err(|e| e.to_string())?;
     let addr = collector.addr().await.map_err(|e| e.to_string())?;
-    let ticket = serde_json::to_string(&addr).map_err(|e| e.to_string())?;
+    let code = ticket_for(&addr);
     *guard = Some(collector.serve());
-    Ok(ticket)
+    Ok(code)
 }
 
-/// Stop the host collector and flush received tracks to disk.
+/// Stop hosting and flush received tracks to disk.
 #[tauri::command]
-pub async fn stop_listening(state: State<'_, RecordingState>) -> Result<(), String> {
+pub async fn stop_hosting(state: State<'_, RecordingState>) -> Result<(), String> {
     let mut guard = state.collector.lock().await;
     if let Some(handle) = guard.take() {
         handle.finalize().await.map_err(|e| e.to_string())?;
@@ -69,12 +72,14 @@ pub async fn stop_listening(state: State<'_, RecordingState>) -> Result<(), Stri
     Ok(())
 }
 
-/// Guest role: record the default microphone into `out_dir`. If `host_ticket`
-/// is set, stream each chunk to that host progressively while recording.
+/// Record the default microphone into `out_dir`. If `join_code` is set (a code
+/// from another peer's [`host_session`]), stream each chunk to that host
+/// progressively while recording; otherwise record locally only (the host's own
+/// tracks).
 #[tauri::command]
 pub async fn start_recording(
     out_dir: String,
-    host_ticket: Option<String>,
+    join_code: Option<String>,
     state: State<'_, RecordingState>,
 ) -> Result<(), String> {
     let mut guard = state.recorder.lock().await;
@@ -83,9 +88,8 @@ pub async fn start_recording(
     }
 
     let mut cfg = RecorderConfig::new(new_session_id(), "local", PathBuf::from(out_dir));
-    if let Some(ticket) = host_ticket {
-        let addr: EndpointAddr = serde_json::from_str(&ticket)
-            .map_err(|e| format!("invalid host ticket: {e}"))?;
+    if let Some(code) = join_code {
+        let addr = parse_ticket(&code).map_err(|e| e.to_string())?;
         cfg = cfg.with_host(addr);
     }
 

@@ -95,8 +95,8 @@ pub fn run() {
             connect_room,
             disconnect_room,
             sync_room_state,
-            recording::blob_listen,
-            recording::stop_listening,
+            recording::host_session,
+            recording::stop_hosting,
             recording::start_recording,
             recording::stop_recording,
         ])

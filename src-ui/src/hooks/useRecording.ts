@@ -20,13 +20,13 @@ export function useRecording() {
   const [summary, setSummary] = useState<RecordingSummary | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const start = useCallback(async (hostTicket?: string) => {
+  const start = useCallback(async (joinCode?: string | null) => {
     setError(null)
     setSummary(null)
     try {
       const base = await appLocalDataDir()
       const outDir = await join(base, 'recordings')
-      await invoke('start_recording', { outDir, hostTicket: hostTicket ?? null })
+      await invoke('start_recording', { outDir, joinCode: joinCode ?? null })
       setState('recording')
     } catch (e) {
       setError(String(e))

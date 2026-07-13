@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import type { ParticipantInfo } from '../hooks/useRoom'
 import { useRecording } from '../hooks/useRecording'
+import { useSession } from '../hooks/useSession'
 
 interface RoomProps {
   participants: ParticipantInfo[]
@@ -7,7 +9,89 @@ interface RoomProps {
   onDisconnect: () => void
 }
 
-function RecordButton() {
+const btn =
+  'px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity disabled:opacity-40'
+
+type SessionApi = ReturnType<typeof useSession>
+
+function SessionControls({ session }: { session: SessionApi }) {
+  const { role, code, joinCode, busy, error, host, stopHosting, joinWith, leave } = session
+  const [copied, setCopied] = useState(false)
+  const [entry, setEntry] = useState('')
+
+  if (role === 'hosting') {
+    return (
+      <div className="flex items-center gap-2">
+        <span className="text-xs opacity-60" style={{ color: 'var(--text)' }}>
+          Session code
+        </span>
+        <code
+          className="text-xs px-2 py-1 rounded max-w-[16rem] truncate"
+          style={{ background: 'var(--code-bg)', color: 'var(--text)' }}
+          title={code ?? ''}
+        >
+          {code}
+        </code>
+        <button
+          className={btn}
+          style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}
+          onClick={() => {
+            if (code) {
+              navigator.clipboard.writeText(code)
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            }
+          }}
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+        <button className={btn} style={{ background: 'var(--code-bg)', color: 'var(--text)' }} onClick={stopHosting}>
+          End
+        </button>
+      </div>
+    )
+  }
+
+  if (role === 'guest') {
+    return (
+      <div className="flex items-center gap-2">
+        <span className="text-xs opacity-60" style={{ color: 'var(--text)' }}>
+          Streaming to host
+        </span>
+        <code className="text-xs px-2 py-1 rounded max-w-[10rem] truncate" style={{ background: 'var(--code-bg)', color: 'var(--text)' }} title={joinCode ?? ''}>
+          {joinCode}
+        </code>
+        <button className={btn} style={{ background: 'var(--code-bg)', color: 'var(--text)' }} onClick={leave}>
+          Leave
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <button className={btn} style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }} disabled={busy} onClick={host}>
+        {busy ? 'Starting…' : 'Host session'}
+      </button>
+      <input
+        value={entry}
+        onChange={(e) => setEntry(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && joinWith(entry)}
+        placeholder="paste a code to join"
+        className="text-xs px-2 py-1.5 rounded w-44 outline-none"
+        style={{ background: 'var(--code-bg)', color: 'var(--text)', border: '1px solid var(--border)' }}
+      />
+      {error && (
+        <span className="text-xs" style={{ color: '#ef4444' }}>
+          {error}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function RecordControls({ session }: { session: SessionApi }) {
+  const { role, joinCode } = session
   const { state, summary, error, start, stop } = useRecording()
   const recording = state === 'recording'
 
@@ -25,7 +109,7 @@ function RecordButton() {
         </span>
       )}
       <button
-        onClick={() => (recording ? stop() : start())}
+        onClick={() => (recording ? stop() : start(role === 'guest' ? joinCode : undefined))}
         disabled={state === 'stopping'}
         className="flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity"
         style={{
@@ -33,10 +117,7 @@ function RecordButton() {
           color: recording ? '#fff' : 'var(--accent)',
         }}
       >
-        <span
-          className="inline-block w-2.5 h-2.5 rounded-full"
-          style={{ background: recording ? '#fff' : '#ef4444' }}
-        />
+        <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: recording ? '#fff' : '#ef4444' }} />
         {recording ? 'Stop' : state === 'stopping' ? 'Saving…' : 'Record'}
       </button>
     </div>
@@ -78,6 +159,7 @@ function ParticipantTile({ participant }: { participant: ParticipantInfo }) {
 
 export function Room({ participants, onDisconnect }: RoomProps) {
   const cols = Math.max(1, Math.ceil(Math.sqrt(participants.length)))
+  const session = useSession()
 
   return (
     <div className="flex flex-col min-h-screen" style={{ background: 'var(--bg)' }}>
@@ -89,7 +171,8 @@ export function Room({ participants, onDisconnect }: RoomProps) {
           {participants.length} participant{participants.length !== 1 ? 's' : ''}
         </span>
         <div className="flex items-center gap-3">
-          <RecordButton />
+          <SessionControls session={session} />
+          <RecordControls session={session} />
           <button
             onClick={onDisconnect}
             className="px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity"

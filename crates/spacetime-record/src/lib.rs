@@ -36,6 +36,25 @@ pub use iroh::EndpointAddr;
 mod host;
 pub use host::{Collector, CollectorHandle};
 
+/// A shareable session code: the host's endpoint id as a string.
+///
+/// It's self-contained (no rendezvous server, per the no-cloud principle) — a
+/// guest dials this id and n0 discovery resolves the host's current addresses.
+/// Think Syncthing device id, not a 6-digit PIN: short codes would require a
+/// server to map code → address, which Spacetime deliberately doesn't run.
+pub fn ticket_for(addr: &EndpointAddr) -> String {
+    addr.id.to_string()
+}
+
+/// Parse a session code produced by [`ticket_for`] back into a dialable address.
+pub fn parse_ticket(code: &str) -> Result<EndpointAddr> {
+    let id: iroh::EndpointId = code
+        .trim()
+        .parse()
+        .map_err(|e| anyhow!("invalid session code: {e}"))?;
+    Ok(EndpointAddr::new(id))
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -285,6 +304,22 @@ mod tests {
         let wav_path = dir.path().join("tracks").join("alice_0.wav");
         let reader = hound::WavReader::open(&wav_path).unwrap();
         assert_eq!(reader.len(), 24_000); // one i16 sample per frame
+    }
+
+    #[tokio::test]
+    async fn session_code_round_trips() {
+        let node = spacetime_wormhole::BlobNode::bind_local().await.unwrap();
+        let addr = node.addr().await.unwrap();
+        let code = ticket_for(&addr);
+        let parsed = parse_ticket(&code).unwrap();
+        assert_eq!(parsed.id, addr.id);
+        // Whitespace around a pasted code is tolerated.
+        assert_eq!(parse_ticket(&format!("  {code}\n")).unwrap().id, addr.id);
+    }
+
+    #[test]
+    fn bad_session_code_rejected() {
+        assert!(parse_ticket("not-a-real-code").is_err());
     }
 
     #[tokio::test]
