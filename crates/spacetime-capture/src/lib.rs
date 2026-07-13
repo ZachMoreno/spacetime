@@ -17,7 +17,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use thiserror::Error;
 
+mod level;
 mod sine;
+pub use level::rms_level;
 pub use sine::SineSource;
 
 #[cfg(feature = "cpal-backend")]

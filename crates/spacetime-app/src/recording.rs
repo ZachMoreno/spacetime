@@ -114,6 +114,19 @@ pub async fn start_recording(
     Ok(())
 }
 
+/// Current input level (RMS, 0.0..=1.0) while recording, for a live meter.
+/// Returns 0.0 when not recording.
+#[tauri::command]
+pub async fn recording_level(state: State<'_, RecordingState>) -> Result<f32, String> {
+    Ok(state
+        .recorder
+        .lock()
+        .await
+        .as_ref()
+        .map(|r| r.audio_level())
+        .unwrap_or(0.0))
+}
+
 /// Stop recording, finalize the local files, and (if streaming) confirm the
 /// host received everything. Returns a summary of what was recorded.
 #[tauri::command]

@@ -114,6 +114,7 @@ pub fn run() {
             recording::stop_hosting,
             recording::start_recording,
             recording::stop_recording,
+            recording::recording_level,
             mesh::join_mesh,
             mesh::set_presence,
             mesh::publish_track,

@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ParticipantInfo } from '../hooks/useRoom'
-import { useRecording } from '../hooks/useRecording'
+import { useRecording, recordingLevel } from '../hooks/useRecording'
 import { useSession } from '../hooks/useSession'
 import { useMesh, setPresence, publishTrack, type PeerPresence, type SharedTrack } from '../hooks/usePresence'
+import { VuMeter } from './VuMeter'
 
 interface RoomProps {
   participants: ParticipantInfo[]
@@ -96,6 +97,16 @@ function RecordControls({ session, identity }: { session: SessionApi; identity: 
   const { state, summary, error, start, stop } = useRecording()
   const recording = state === 'recording'
 
+  // While recording, poll the input level and broadcast it as presence so peers
+  // see a live mic meter.
+  useEffect(() => {
+    if (!recording) return
+    const iv = setInterval(async () => {
+      await setPresence(await recordingLevel(), true)
+    }, 150)
+    return () => clearInterval(iv)
+  }, [recording])
+
   async function toggle() {
     if (recording) {
       await stop()
@@ -180,6 +191,11 @@ function ParticipantTile({
         {participant.name}
         {participant.isLocal && <span className="ml-1 text-xs opacity-60">(you)</span>}
       </span>
+      {recording && (
+        <div className="absolute bottom-2">
+          <VuMeter level={presence?.mic_level ?? 0} />
+        </div>
+      )}
     </div>
   )
 }

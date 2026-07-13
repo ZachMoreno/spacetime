@@ -48,3 +48,8 @@ export function useRecording() {
 
   return { state, summary, error, start, stop }
 }
+
+/** Current input level (0..1) while recording; 0 otherwise. */
+export async function recordingLevel(): Promise<number> {
+  return invoke<number>('recording_level').catch(() => 0)
+}

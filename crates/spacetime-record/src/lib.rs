@@ -20,13 +20,15 @@
 //! only), so the whole recording path builds and tests without LiveKit/webrtc.
 
 use anyhow::{Context, Result, anyhow};
-use spacetime_capture::{Source, SourceHandle};
-use spacetime_core::manifest::{TrackId, TrackKind};
+use spacetime_capture::{Source, SourceHandle, rms_level};
+use spacetime_core::manifest::{SampleFormat, TrackId, TrackKind};
 use spacetime_core::{Chunk, Chunker, DEFAULT_CHUNK_SIZE, RecordingSession, SessionManifest};
 use spacetime_storage::{ChunkStore, SegmentFile, manifest as manifest_io, wav};
 use spacetime_wormhole::{BlobNode, ChunkSink};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -122,6 +124,8 @@ impl RecorderConfig {
 pub struct Recorder {
     handles: Vec<SourceHandle>,
     writer: JoinHandle<Result<SessionManifest>>,
+    /// Live RMS level (f32 bits) of the most recent audio buffer, 0.0..=1.0.
+    level: Arc<AtomicU32>,
 }
 
 impl Recorder {
@@ -136,11 +140,16 @@ impl Recorder {
         let mut segfiles: HashMap<TrackId, SegmentFile> = HashMap::new();
         let mut track_kinds: HashMap<TrackId, TrackKind> = HashMap::new();
         let mut chunkers: HashMap<u32, Chunker> = HashMap::new();
+        // PCM format per audio source index, for live level metering.
+        let mut audio_formats: HashMap<u32, SampleFormat> = HashMap::new();
 
         for (idx, src) in sources.iter().enumerate() {
             let idx = idx as u32;
             let tid = TrackId::new(&cfg.participant, idx);
             let info = src.info();
+            if let Some(params) = &info.audio {
+                audio_formats.insert(idx, params.format);
+            }
             let tm = match info.kind {
                 TrackKind::Audio => spacetime_core::TrackManifest::audio(
                     tid.clone(),
@@ -175,9 +184,15 @@ impl Recorder {
 
         let (tx, mut rx) = mpsc::unbounded_channel::<(u32, Vec<u8>)>();
 
+        let level = Arc::new(AtomicU32::new(0));
+        let writer_level = level.clone();
         let out_dir = cfg.out_dir.clone();
         let writer: JoinHandle<Result<SessionManifest>> = tokio::spawn(async move {
             while let Some((idx, data)) = rx.recv().await {
+                // Update the live meter from audio buffers as they arrive.
+                if let Some(&format) = audio_formats.get(&idx) {
+                    writer_level.store(rms_level(&data, format).to_bits(), Ordering::Relaxed);
+                }
                 let emitted = chunkers
                     .get_mut(&idx)
                     .ok_or_else(|| anyhow!("no chunker for source {idx}"))?
@@ -238,7 +253,17 @@ impl Recorder {
         }
         drop(tx); // so the channel closes once all source threads end
 
-        Ok(Self { handles, writer })
+        Ok(Self {
+            handles,
+            writer,
+            level,
+        })
+    }
+
+    /// The current input level (RMS, `0.0..=1.0`) of the most recent audio
+    /// buffer, for driving a live meter while recording.
+    pub fn audio_level(&self) -> f32 {
+        f32::from_bits(self.level.load(Ordering::Relaxed))
     }
 
     /// Stop capture, flush, finalize, and (if transferring) wait for the host's
@@ -326,6 +351,19 @@ mod tests {
     #[test]
     fn bad_session_code_rejected() {
         assert!(parse_ticket("not-a-real-code").is_err());
+    }
+
+    #[tokio::test]
+    async fn audio_level_reflects_input_while_recording() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = RecorderConfig::new("s1", "alice", dir.path()).with_chunk_size(4096);
+        // A paced sine keeps producing so the meter has fresh input to read.
+        let src = Box::new(SineSource::tone(48_000, SampleFormat::I16));
+        let rec = Recorder::start(cfg, vec![src]).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        // A full-scale sine reads ~0.707 RMS; assert it's clearly non-silent.
+        assert!(rec.audio_level() > 0.3, "level was {}", rec.audio_level());
+        rec.stop().await.unwrap();
     }
 
     #[tokio::test]
