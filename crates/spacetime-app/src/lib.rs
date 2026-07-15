@@ -1,3 +1,8 @@
+mod mesh;
+mod recording;
+use mesh::MeshState;
+use recording::RecordingState;
+
 use spacetime_wormhole::{EventSink, RoomManager, SpacetimeEvent};
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
@@ -17,7 +22,11 @@ async fn connect_room(
     {
         let guard = state.room.lock().await;
         if guard.is_some() {
-            app.emit("room-event", SpacetimeEvent::ConnectionFailed("already connected".into())).ok();
+            app.emit(
+                "room-event",
+                SpacetimeEvent::ConnectionFailed("already connected".into()),
+            )
+            .ok();
             return Err("already connected".into());
         }
     }
@@ -40,13 +49,19 @@ async fn connect_room(
                 let existing = manager.remote_participants();
                 let state = app.state::<AppState>();
                 *state.room.lock().await = Some(manager);
-                app.emit("room-event", SpacetimeEvent::Connected { local_identity }).ok();
+                app.emit("room-event", SpacetimeEvent::Connected { local_identity })
+                    .ok();
                 for p in existing {
-                    app.emit("room-event", SpacetimeEvent::ParticipantJoined(p)).ok();
+                    app.emit("room-event", SpacetimeEvent::ParticipantJoined(p))
+                        .ok();
                 }
             }
             Err(e) => {
-                app.emit("room-event", SpacetimeEvent::ConnectionFailed(e.to_string())).ok();
+                app.emit(
+                    "room-event",
+                    SpacetimeEvent::ConnectionFailed(e.to_string()),
+                )
+                .ok();
             }
         }
     });
@@ -61,9 +76,11 @@ async fn sync_room_state(state: State<'_, AppState>, app: tauri::AppHandle) -> R
         let local_identity = manager.local_identity();
         let existing = manager.remote_participants();
         drop(guard);
-        app.emit("room-event", SpacetimeEvent::Connected { local_identity }).ok();
+        app.emit("room-event", SpacetimeEvent::Connected { local_identity })
+            .ok();
         for p in existing {
-            app.emit("room-event", SpacetimeEvent::ParticipantJoined(p)).ok();
+            app.emit("room-event", SpacetimeEvent::ParticipantJoined(p))
+                .ok();
         }
     }
     Ok(())
@@ -87,7 +104,24 @@ pub fn run() {
         .manage(AppState {
             room: Mutex::new(None),
         })
-        .invoke_handler(tauri::generate_handler![connect_room, disconnect_room, sync_room_state])
+        .manage(RecordingState::default())
+        .manage(MeshState::default())
+        .invoke_handler(tauri::generate_handler![
+            connect_room,
+            disconnect_room,
+            sync_room_state,
+            recording::host_session,
+            recording::stop_hosting,
+            recording::start_recording,
+            recording::stop_recording,
+            recording::recording_level,
+            mesh::join_mesh,
+            mesh::set_presence,
+            mesh::publish_track,
+            mesh::leave_mesh,
+            mesh::send_prompt,
+            mesh::respond_prompt,
+        ])
         .setup(|app| {
             let window = app.get_webview_window("main").unwrap();
 

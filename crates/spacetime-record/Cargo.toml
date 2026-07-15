@@ -1,0 +1,20 @@
+[package]
+name = "spacetime-record"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+spacetime-core = { path = "../spacetime-core" }
+spacetime-capture = { path = "../spacetime-capture" }
+spacetime-storage = { path = "../spacetime-storage" }
+# Blobs transport only — no LiveKit, so recording builds without webrtc-sys.
+spacetime-wormhole = { path = "../spacetime-wormhole", default-features = false }
+iroh = "1"
+tokio = { version = "1", features = ["rt", "sync", "macros"] }
+anyhow = "1"
+log = "0.4"
+
+[dev-dependencies]
+tempfile = "3"
+hound = "3.5"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

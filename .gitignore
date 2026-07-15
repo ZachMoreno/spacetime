@@ -1,5 +1,8 @@
 /target
 
+# Bundled FFmpeg built by `cargo xtask vendor-ffmpeg`
+/third_party
+
 # frontend
 src-ui/node_modules
 src-ui/dist

@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # rust-toolchain.toml pins the version + components (rustfmt, clippy);
+      # rustup installs them on first use.
+      - name: Show toolchain
+        run: rustc --version && cargo --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      # The verifiable crates: no LiveKit/webrtc, no FFmpeg, no audio backend.
+      # spacetime-app and default spacetime-wormhole link webrtc-sys and are
+      # exercised on real machines, not here.
+      - name: Clippy
+        run: |
+          cargo clippy \
+            -p spacetime-core -p spacetime-capture -p spacetime-storage \
+            -p spacetime-record -p spacetime-encode -- -D warnings
+          cargo clippy -p spacetime-wormhole --no-default-features -- -D warnings
+
+      - name: Test
+        run: |
+          cargo test \
+            -p spacetime-core -p spacetime-capture -p spacetime-storage \
+            -p spacetime-record -p spacetime-encode
+          cargo test -p spacetime-wormhole --no-default-features
+
+  frontend:
+    name: Frontend (typecheck, lint, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src-ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src-ui/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npx tsc -p tsconfig.app.json --noEmit
+      - name: Lint
+        run: npx eslint src
+      - name: Build
+        run: npm run build

@@ -3,4 +3,14 @@ name = "spacetime-capture"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = []
+# Real microphone capture via cpal. Needs a platform audio backend at build
+# time (ALSA headers on Linux, CoreAudio on macOS, WASAPI on Windows).
+cpal-backend = ["dep:cpal"]
+
 [dependencies]
+spacetime-core = { path = "../spacetime-core" }
+log = "0.4"
+thiserror = "2"
+cpal = { version = "0.15", optional = true }
