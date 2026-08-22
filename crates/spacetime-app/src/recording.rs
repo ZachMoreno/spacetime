@@ -9,6 +9,7 @@
 //! the host's current addresses (no rendezvous server, per the no-cloud
 //! principle). Exchanging it out of band (paste/QR) is intended.
 
+use crate::sidecar::SidecarCameraSource;
 use serde::Serialize;
 use spacetime_capture::{CpalSource, Source};
 use spacetime_record::{
@@ -16,7 +17,7 @@ use spacetime_record::{
 };
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::State;
+use tauri::{Manager, State};
 use tokio::sync::Mutex;
 
 /// Recording-related app state. Registered alongside the room `AppState`.
@@ -94,6 +95,7 @@ pub async fn start_recording(
     out_dir: String,
     join_code: Option<String>,
     state: State<'_, RecordingState>,
+    app: tauri::AppHandle,
 ) -> Result<(), String> {
     let mut guard = state.recorder.lock().await;
     if guard.is_some() {
@@ -107,14 +109,14 @@ pub async fn start_recording(
     }
 
     let mic = CpalSource::default_input().map_err(|e| e.to_string())?;
-    #[allow(unused_mut)]
     let mut sources: Vec<Box<dyn Source>> = vec![Box::new(mic)];
 
-    // Camera (video feature) is best-effort: record audio-only if there's no
-    // usable camera or the build is audio-only.
-    #[cfg(feature = "_video")]
-    match spacetime_encode::EncodedCameraSource::default_camera() {
-        Ok(cam) => sources.push(Box::new(cam)),
+    // Camera is best-effort and out of process: record audio-only when the
+    // build ships no encoder helper, or the helper finds no usable camera.
+    let resource_dir = app.path().resource_dir().ok();
+    let helper = SidecarCameraSource::locate(resource_dir.as_deref());
+    match SidecarCameraSource::probe(&helper) {
+        Ok(camera) => sources.push(Box::new(camera)),
         Err(e) => log::info!("no camera, recording audio only: {e}"),
     }
 

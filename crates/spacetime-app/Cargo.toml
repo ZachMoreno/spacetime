@@ -18,23 +18,20 @@ tauri = { version = "2", features = [] }
 spacetime-wormhole = { path = "../spacetime-wormhole" }
 spacetime-record = { path = "../spacetime-record" }
 spacetime-capture = { path = "../spacetime-capture", features = ["cpal-backend"] }
-spacetime-encode = { path = "../spacetime-encode", optional = true }
+spacetime-core = { path = "../spacetime-core" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tokio = { version = "1", features = ["sync"] }
 log = "0.4"
 env_logger = "0.11"
 
-[features]
-# Audio-only by default so `cargo run` needs no FFmpeg. `video` adds camera
-# capture + H.264 encode, linking the bundled FFmpeg (run `cargo xtask
-# vendor-ffmpeg` first) — that build is 7.x, hence the ABI.
-default = []
-video = ["_video", "spacetime-encode/ffmpeg7"]
-# The same thing against an FFmpeg 6.x, which is what current Linux distros
-# package. Point FFMPEG_PKG_CONFIG_PATH at it; see CONTRIBUTING.md.
-video-ffmpeg6 = ["_video", "spacetime-encode/ffmpeg6"]
-# Private: everything the video path needs except which FFmpeg ABI to link.
-_video = ["dep:spacetime-encode", "spacetime-encode/camera"]
+# No video feature and no FFmpeg dependency: camera capture runs in the
+# `spacetime-encoder` helper process, which the app looks for beside itself at
+# runtime. A build that ships without the helper simply records audio.
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "2.0" }
+
+[dev-dependencies]
+# The sidecar test drives the app-side Source directly.
+spacetime-capture = { path = "../spacetime-capture" }

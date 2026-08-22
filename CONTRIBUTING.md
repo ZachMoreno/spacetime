@@ -24,11 +24,13 @@ cargo test                       # workspace tests (see note on the app crate)
 cargo run -p spacetime-app       # audio recording + call
 ```
 
-Enable **video** (camera capture + H.264/fMP4 encode) with the bundled FFmpeg:
+Enable **video** (camera capture + H.264/fMP4 encode) by building the encoder
+helper against the bundled FFmpeg. The app finds it beside itself and uses it:
 
 ```sh
 cargo xtask vendor-ffmpeg                        # build third_party/ffmpeg (once)
-cargo run -p spacetime-app --features video
+cargo build -p spacetime-encoder
+cargo run -p spacetime-app
 ```
 
 ### Working on the video path
@@ -50,14 +52,24 @@ FFMPEG_PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig \
   cargo test -p spacetime-encode --features camera,ffmpeg6
 ```
 
-The app has the same pair: `--features video` links the vendored 7.x, and
-`--features video-ffmpeg6` links a 6.x, which is what distributions currently
-package:
+The app itself has no video feature and links no FFmpeg — see
+[ARCHITECTURE.md](ARCHITECTURE.md) for why. Camera capture runs in the
+`spacetime-encoder` helper, which the app looks for beside itself at runtime, so
+building that helper is what turns a local build into a video build:
 
 ```sh
+# Against the vendored FFmpeg 7:
+cargo build -p spacetime-encoder
+# Or against a distribution's 6.x:
 FFMPEG_PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig \
-  cargo run -p spacetime-app --features video-ffmpeg6
+  cargo build -p spacetime-encoder --no-default-features --features ffmpeg6
+
+cargo run -p spacetime-app   # finds the helper in target/debug
 ```
+
+The helper takes `--synthetic` (or `SPACETIME_ENCODER_SYNTHETIC=1`) to generate
+a test pattern instead of opening a camera, which is how the app's
+`tests/sidecar.rs` exercises the whole pipe without hardware.
 
 The round-trip tests skip themselves when the linked FFmpeg has no usable H.264
 encoder (an LGPL build with no hardware encoder available). Set
@@ -103,9 +115,10 @@ the installers attached; run the workflow by hand to build them without
 publishing anything.
 
 Each platform builds its own FFmpeg from source (cached until the pinned
-version changes), stages the shared libraries with `cargo xtask stage-ffmpeg`,
-and bundles them into the installer — the app ships with FFmpeg so users
-install nothing. Dynamic linking is deliberate: the bundled build is LGPL, and
+version changes) along with the `spacetime-encoder` helper, stages both with
+`cargo xtask stage-bundle`, and bundles them into the installer — the app ships
+with FFmpeg so users install nothing. An installer built without the helper is
+simply an audio-only one; the app records audio and says so in the log. Dynamic linking is deliberate: the bundled build is LGPL, and
 that license requires users be able to replace the libraries. The vendored
 build is `--disable-static`, so there is nothing to link statically against,
 and the workflow sets `FFMPEG_LINK_MODE=dynamic` so that stays true even
@@ -113,7 +126,8 @@ against an FFmpeg that does ship static archives — a distribution one, say,
 which is what you get building locally against `libavcodec-dev`.
 
 Before packaging, every platform runs the encoder round-trip tests against the
-FFmpeg it just built, with `SPACETIME_REQUIRE_H264=1`. An LGPL FFmpeg has no
+FFmpeg it just built, plus the test that drives the helper over a pipe, with
+`SPACETIME_REQUIRE_H264=1`. An LGPL FFmpeg has no
 libx264, so each platform depends on a different encoder being present —
 VideoToolbox on macOS, Media Foundation on Windows, OpenH264 on Linux — and
 that gate is what stops a release whose FFmpeg cannot encode anything from

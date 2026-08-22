@@ -67,13 +67,16 @@ compiles its own.
 cargo test                      # run the workspace tests
 cargo run -p spacetime-app      # launch the app (audio recording + call)
 
-# Video: build a bundled LGPL FFmpeg once, then enable the `video` feature.
-cargo xtask vendor-ffmpeg               # builds third_party/ffmpeg (a few minutes)
-cargo run -p spacetime-app --features video
+# Video: build a bundled LGPL FFmpeg once, then the encoder helper.
+cargo xtask vendor-ffmpeg       # builds third_party/ffmpeg (a few minutes)
+cargo build -p spacetime-encoder
+cargo run -p spacetime-app      # picks up the helper it finds beside itself
 ```
 
-The `video` feature adds camera capture + H.264/fragmented-MP4 encoding and links the
-bundled FFmpeg via `FFMPEG_PKG_CONFIG_PATH` (wired in `.cargo/config.toml`). The mic
+The `spacetime-encoder` helper adds camera capture + H.264/fragmented-MP4 encoding and
+links the bundled FFmpeg via `FFMPEG_PKG_CONFIG_PATH` (wired in `.cargo/config.toml`).
+It runs as a separate process because the app links LiveKit, which carries its own
+FFmpeg — see [ARCHITECTURE.md](ARCHITECTURE.md). The mic
 records to WAV and the camera to MP4 as separate raw tracks, both transferred
 progressively while recording — the encoder runs in low-delay mode and caps
 fragments at one second, so video reaches the host continuously rather than in a
@@ -87,7 +90,8 @@ xcode-select --install                  # C toolchain + AVFoundation/VideoToolbo
 cargo test                              # audio + transfer, fully offline
 cargo run -p spacetime-app              # audio-only app
 cargo xtask vendor-ffmpeg               # optional: bundle FFmpeg for video
-cargo run -p spacetime-app --features video
+cargo build -p spacetime-encoder        # the encoder helper
+cargo run -p spacetime-app
 ```
 
 The peer-to-peer transfer uses the n0 relay + discovery network by default, so a host

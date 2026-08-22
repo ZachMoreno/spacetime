@@ -19,6 +19,7 @@ spacetime/
 │   ├── spacetime-core/       # data model + recording state machine (no I/O, no native deps)
 │   ├── spacetime-capture/    # Source trait; cpal (audio), synthetic sine
 │   ├── spacetime-encode/     # rsmpeg H.264 → fragmented MP4; nokhwa camera source
+│   ├── spacetime-encoder/    # the above as a helper process (see below)
 │   ├── spacetime-storage/    # content-addressed chunk store, WAV mux, manifests
 │   ├── spacetime-record/     # orchestration: capture → chunk → local + transfer
 │   ├── spacetime-wormhole/   # the connection layer (see below)
@@ -70,6 +71,16 @@ order and you have the original stream back.
 - Every source implements one `Source` trait and delivers bytes through a
   `FrameSink`, so the pipeline is oblivious to whether bytes came from a mic, a
   webcam, or a generator.
+- **Video encoding runs in its own process.** The app links LiveKit, whose
+  `libwebrtc.a` statically contains its own FFmpeg and exports those symbols
+  globally. Linking a second FFmpeg into the same binary loses: the encoder's
+  calls bind to WebRTC's decode-only copy, built from different headers, so
+  video silently never records and struct layouts disagree. No link ordering
+  makes two FFmpeg copies in one address space safe, so the app links none —
+  it runs `spacetime-encoder` and reads fMP4 bytes off its stdout. That helper
+  is a `Source` like any other from the pipeline's point of view; closing its
+  stdin is the stop signal, so it flushes the trailer instead of dying
+  mid-file.
 
 ## The Wormhole (`spacetime-wormhole`)
 

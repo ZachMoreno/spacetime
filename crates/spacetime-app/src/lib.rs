@@ -1,5 +1,6 @@
 mod mesh;
 mod recording;
+pub mod sidecar;
 use mesh::MeshState;
 use recording::RecordingState;
 

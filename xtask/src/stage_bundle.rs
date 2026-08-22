@@ -1,11 +1,13 @@
-//! `cargo xtask stage-ffmpeg` — copy FFmpeg's runtime libraries next to the app
-//! so they can be bundled into an installer.
+//! `cargo xtask stage-bundle` — collect everything that ships beside the app.
 //!
-//! The video build links FFmpeg dynamically (LGPL: users must be able to swap
-//! the libraries), which means the shipped app has to carry them. Tauri bundles
-//! whatever is listed in `bundle.resources`, so this stages the libraries into
-//! one fixed directory the config can name — `crates/spacetime-app/ffmpeg-libs`
-//! — rather than encoding version numbers and per-platform prefixes there.
+//! Two things travel with the installer: the `spacetime-encoder` helper (the
+//! app links no FFmpeg of its own, see `crates/spacetime-app/src/sidecar.rs`)
+//! and the FFmpeg libraries that helper loads. Linking is dynamic because the
+//! bundled FFmpeg is LGPL and users must be able to swap those libraries.
+//!
+//! Tauri bundles whatever `bundle.resources` names, so both are staged into one
+//! fixed directory — `crates/spacetime-app/bundled` — rather than encoding
+//! version numbers and per-platform prefixes in the Tauri config.
 //!
 //! Symlinks are resolved to real files named after their SONAME
 //! (`libavcodec.so.61`, `libavcodec.61.dylib`), because that is the name the
@@ -39,9 +41,9 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Where the app expects staged libraries. Gitignored; rebuilt on demand.
+/// Where the app expects its bundled payload. Gitignored; rebuilt on demand.
 pub fn stage_dir() -> PathBuf {
-    repo_root().join("crates/spacetime-app/ffmpeg-libs")
+    repo_root().join("crates/spacetime-app/bundled")
 }
 
 /// The FFmpeg install prefix to stage from: `--prefix` if given, else the
@@ -144,6 +146,7 @@ pub fn run(prefix: Option<String>) {
     }
 
     staged += stage_external_deps(&dest);
+    staged += stage_helper(&dest);
 
     if staged == 0 {
         eprintln!(
@@ -153,8 +156,7 @@ pub fn run(prefix: Option<String>) {
         std::process::exit(1);
     }
     println!(
-        "staged {staged} FFmpeg librar{} from {} into {}",
-        if staged == 1 { "y" } else { "ies" },
+        "staged {staged} file(s) from {} into {}",
         prefix.display(),
         dest.display()
     );
@@ -206,5 +208,34 @@ fn stage_external_deps(dest: &Path) -> usize {
 /// OS, so FFmpeg links nothing there that needs to travel with the app.
 #[cfg(not(target_os = "linux"))]
 fn stage_external_deps(_dest: &Path) -> usize {
+    0
+}
+
+/// Copy the encoder helper in, if it has been built. Release builds win over
+/// debug ones, since that is what an installer ships.
+fn stage_helper(dest: &Path) -> usize {
+    let name = if cfg!(windows) {
+        "spacetime-encoder.exe"
+    } else {
+        "spacetime-encoder"
+    };
+    let root = repo_root();
+    for profile in ["release", "debug"] {
+        let built = root.join("target").join(profile).join(name);
+        if !built.is_file() {
+            continue;
+        }
+        match std::fs::copy(&built, dest.join(name)) {
+            Ok(_) => {
+                println!("staged {name} ({profile} build)");
+                return 1;
+            }
+            Err(e) => eprintln!("could not stage {name}: {e}"),
+        }
+    }
+    eprintln!(
+        "no {name} built — the installer will record audio only.\n\
+         Build it first: cargo build --release -p spacetime-encoder"
+    );
     0
 }

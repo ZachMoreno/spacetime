@@ -58,10 +58,6 @@ fn emit_tracks(app: &AppHandle, sync: &SyncDoc) {
 
 fn local_devices() -> Vec<DeviceInfo> {
     let mut devices = Vec::new();
-    #[cfg(feature = "_video")]
-    {
-        // A camera name would go here; kept simple for now.
-    }
     if let Some(name) = spacetime_capture::default_input_name() {
         devices.push(DeviceInfo {
             kind: "audio".into(),

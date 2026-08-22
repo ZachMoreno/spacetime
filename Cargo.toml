@@ -6,6 +6,7 @@ members = [
     "crates/spacetime-core",
     "crates/spacetime-capture",
     "crates/spacetime-encode",
+    "crates/spacetime-encoder",
     "crates/spacetime-mix",
     "crates/spacetime-record",
     "crates/spacetime-storage",

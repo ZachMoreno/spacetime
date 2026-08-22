@@ -6752,8 +6752,9 @@ dependencies = [
  "env_logger",
  "log",
  "serde",
+ "serde_json",
  "spacetime-capture",
- "spacetime-encode",
+ "spacetime-core",
  "spacetime-record",
  "spacetime-wormhole",
  "tauri",
@@ -6795,6 +6796,16 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+]
+
+[[package]]
+name = "spacetime-encoder"
+version = "0.1.0"
+dependencies = [
+ "env_logger",
+ "log",
+ "spacetime-capture",
+ "spacetime-encode",
 ]
 
 [[package]]

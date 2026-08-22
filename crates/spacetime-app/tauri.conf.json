@@ -39,7 +39,7 @@
     "copyright": "Copyright (c) 2026 Zachariah Moreno",
     "licenseFile": "../../LICENSE",
     "resources": {
-      "ffmpeg-libs/*": "./"
+      "bundled/*": "./"
     },
     "linux": {
       "deb": {

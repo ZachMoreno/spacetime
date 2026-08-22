@@ -150,14 +150,22 @@ jobs:
             exit 1
           fi
 
-      - name: Stage FFmpeg libraries for bundling
-        run: cargo xtask stage-ffmpeg
+      # The app links no FFmpeg; the helper does. Building it here is what
+      # makes an installer a video build rather than an audio-only one.
+      - name: Build the encoder helper
+        run: cargo build --release -p spacetime-encoder
+
+      - name: Stage the helper and FFmpeg libraries
+        run: cargo xtask stage-bundle
 
       # The gate: this platform's FFmpeg must be able to encode H.264 and the
-      # bytes it produces must demux and decode back. Cheap next to the app
-      # build, and it fails the release before an installer exists.
+      # bytes it produces must demux and decode back, and the app must be able
+      # to drive the helper over a pipe. Cheap next to the app build, and it
+      # fails the release before an installer exists.
       - name: Verify the video path on this platform
-        run: cargo test -p spacetime-encode --features camera,ffmpeg7
+        run: |
+          cargo test -p spacetime-encode --features camera,ffmpeg7
+          cargo test -p spacetime-app --test sidecar
 
       - name: Build and package
         uses: tauri-apps/tauri-action@v0
@@ -173,7 +181,7 @@ jobs:
             Windows shows a SmartScreen warning.
           releaseDraft: true
           prerelease: false
-          args: --features video ${{ matrix.tauri-args }}
+          args: ${{ matrix.tauri-args }}
 
       - name: Upload installers
         if: always()
