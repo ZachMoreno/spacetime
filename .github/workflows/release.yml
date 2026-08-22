@@ -111,6 +111,21 @@ jobs:
           make -j4
           make install
 
+      # The installer's version comes from Cargo.toml (tauri.conf.json has no
+      # `version`, so Tauri reads the crate's). A tag that disagrees with it
+      # would publish installers labelled with a different version than the
+      # release they hang off.
+      - name: Check the tag matches the crate version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          crate=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$crate" != "$tag" ]; then
+            echo "tag $GITHUB_REF_NAME does not match workspace version $crate" >&2
+            exit 1
+          fi
+
       - name: Stage FFmpeg libraries for bundling
         run: cargo xtask stage-ffmpeg
 

@@ -11,8 +11,10 @@
 //! - **macOS** — `h264_videotoolbox`, provided by the OS. Nothing to install.
 //! - **Windows** — `h264_mf`, Media Foundation, likewise provided by the OS.
 //! - **Linux** — nothing universal exists. Hardware encoders (VAAPI, NVENC)
-//!   depend on the user's GPU and drivers, so the build links **OpenH264**
+//!   depend on the user's GPU and drivers *and* would become load-time
+//!   dependencies of libavcodec, so the build links **OpenH264**
 //!   (BSD-licensed, LGPL-compatible) as a software encoder that always works.
+//!   It ships in the installer alongside FFmpeg's own libraries.
 //!
 //! Getting this wrong is invisible until runtime: an LGPL build with no usable
 //! H.264 encoder configures, compiles, links, and then fails the moment someone
@@ -115,10 +117,12 @@ pub fn run_vendor(force: bool) {
         // Media Foundation, provided by the OS.
         configure_args.push("--enable-mediafoundation".into());
     } else {
-        // No universal hardware encoder on Linux: link OpenH264 (BSD) so
-        // recording works on any machine, and keep VAAPI for those that have it.
+        // No universal hardware encoder on Linux, so link OpenH264 (BSD) and
+        // let it work everywhere. VAAPI is deliberately left off: enabling it
+        // makes libva a hard load-time dependency of libavcodec, which would
+        // stop the app starting on any machine without it, to buy hardware
+        // encoding only on machines whose drivers cooperate.
         configure_args.push("--enable-libopenh264".into());
-        configure_args.push("--enable-vaapi".into());
     }
 
     println!(

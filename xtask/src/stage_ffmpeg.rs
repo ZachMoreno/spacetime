@@ -12,6 +12,12 @@
 //! dynamic loader looks for at runtime and installers do not preserve links.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Libraries FFmpeg links that a user's machine cannot be assumed to have.
+/// OpenH264 is Linux's only portable H.264 encoder here, so libavcodec has a
+/// hard dependency on it and it has to travel with the app.
+const EXTERNAL_DEPS: &[&str] = &["libopenh264"];
 
 /// Library name stems FFmpeg installs. Anything else in the prefix is headers,
 /// pkg-config files, or programs we disabled.
@@ -137,6 +143,8 @@ pub fn run(prefix: Option<String>) {
         }
     }
 
+    staged += stage_external_deps(&dest);
+
     if staged == 0 {
         eprintln!(
             "found {} but it contains no FFmpeg libraries to stage",
@@ -150,4 +158,53 @@ pub fn run(prefix: Option<String>) {
         prefix.display(),
         dest.display()
     );
+}
+
+/// Copy the non-system libraries FFmpeg links into the staging directory.
+///
+/// FFmpeg's own libraries are only half the story: `libavcodec` links
+/// `libopenh264` on Linux, and a machine without it cannot even load the app.
+/// Reading the dependencies off the built library is more honest than listing
+/// paths that vary by distribution.
+#[cfg(target_os = "linux")]
+fn stage_external_deps(dest: &Path) -> usize {
+    let mut copied = 0;
+    let staged: Vec<PathBuf> = std::fs::read_dir(dest)
+        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+
+    for lib in staged {
+        let Ok(out) = Command::new("ldd").arg(&lib).output() else {
+            continue;
+        };
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            // "\tlibopenh264.so.7 => /lib/x86_64-linux-gnu/libopenh264.so.7 (0x...)"
+            let Some((name, rest)) = line.trim().split_once(" => ") else {
+                continue;
+            };
+            if !EXTERNAL_DEPS.iter().any(|d| name.starts_with(d)) {
+                continue;
+            }
+            let from = rest.split_whitespace().next().unwrap_or_default();
+            let to = dest.join(name);
+            if from.is_empty() || to.exists() {
+                continue;
+            }
+            match std::fs::copy(from, &to) {
+                Ok(_) => {
+                    println!("staged {name} (linked by {})", lib.display());
+                    copied += 1;
+                }
+                Err(e) => eprintln!("could not stage {name} from {from}: {e}"),
+            }
+        }
+    }
+    copied
+}
+
+/// macOS uses VideoToolbox and Windows Media Foundation, both provided by the
+/// OS, so FFmpeg links nothing there that needs to travel with the app.
+#[cfg(not(target_os = "linux"))]
+fn stage_external_deps(_dest: &Path) -> usize {
+    0
 }
