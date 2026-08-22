@@ -11,10 +11,13 @@ default = []
 # matches FFmpeg 6.x.
 ffmpeg7 = ["dep:rsmpeg", "rsmpeg/ffmpeg7"]
 ffmpeg6 = ["dep:rsmpeg", "rsmpeg/ffmpeg6"]
-# By default FFmpeg is located via FFMPEG_PKG_CONFIG_PATH (set by the workspace
-# .cargo/config.toml to the vendored, bundled FFmpeg — nothing system-wide is
-# assumed). Enable `system-ffmpeg` instead to link a system FFmpeg via
-# pkg-config, for developers who already have one installed.
+# FFmpeg is located via FFMPEG_PKG_CONFIG_PATH, which the workspace
+# .cargo/config.toml points at the vendored, bundled build — nothing system-wide
+# is assumed. To link an FFmpeg you already have, override that variable with
+# its pkg-config directory (an environment variable wins over .cargo/config.toml)
+# and pick the ABI feature matching its major version. This feature only helps
+# consumers outside this workspace, where the variable is unset: while it is
+# set, rusty_ffmpeg follows it and never reaches the system-FFmpeg path.
 system-ffmpeg = ["rsmpeg?/link_system_ffmpeg"]
 # A camera Source (adds nokhwa). Pair with an ABI, e.g. `--features camera,ffmpeg7`.
 camera = ["dep:nokhwa"]
@@ -26,3 +29,12 @@ log = "0.4"
 thiserror = "2"
 rsmpeg = { version = "0.15", default-features = false, optional = true }
 nokhwa = { version = "0.10", features = ["input-native"], optional = true }
+
+[dev-dependencies]
+# The recording pipeline, so the encoder's output can be driven through
+# chunking, wormhole transfer and host reassembly in one test. `record` does not
+# depend on `encode`, so this is a test-only edge, not a cycle.
+spacetime-record = { path = "../spacetime-record" }
+spacetime-capture = { path = "../spacetime-capture" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tempfile = "3"

@@ -1,4 +1,16 @@
-# Spacetime
+<p align="center">
+  <!-- Files are named for their ink, not the theme they appear in: the
+       light (white) wordmark is the one a dark background needs. -->
+  <picture>
+    <source
+      media="(prefers-color-scheme: dark)"
+      srcset="docs/assets/spacetime-wordmark-light.png">
+    <img
+      src="docs/assets/spacetime-wordmark-dark.png"
+      alt="Spacetime"
+      width="520">
+  </picture>
+</p>
 
 **Local-first, native multi-track recorder for podcasts, interviews, and shows.**
 
@@ -58,7 +70,10 @@ cargo run -p spacetime-app --features video
 The `video` feature adds camera capture + H.264/fragmented-MP4 encoding and links the
 bundled FFmpeg via `FFMPEG_PKG_CONFIG_PATH` (wired in `.cargo/config.toml`). The mic
 records to WAV and the camera to MP4 as separate raw tracks, both transferred
-progressively while recording.
+progressively while recording — the encoder runs in low-delay mode and caps
+fragments at one second, so video reaches the host continuously rather than in a
+lump at the end. Already have an FFmpeg installed? See
+[CONTRIBUTING.md](CONTRIBUTING.md#working-on-the-video-path).
 
 ### Testing on Apple Silicon (M1/M2/M3)
 

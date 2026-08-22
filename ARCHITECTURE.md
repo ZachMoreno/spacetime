@@ -60,6 +60,13 @@ order and you have the original stream back.
   empty_moov`). fMP4 has no trailer to patch, so bytes flow continuously — the
   same progressive model as audio. FFmpeg is used **only** for encode/mux, never
   device capture (see spec for why).
+- Progressive video is a property that has to be *held*, not just declared: an
+  encoder's rate-control lookahead and a muxer that only cuts fragments at
+  keyframes will each happily sit on seconds of video. So the encoder is opened
+  in low-delay mode and fragments are capped at one second, and
+  `spacetime-encode/tests/fmp4_roundtrip.rs` asserts the resulting latency —
+  video that has not left the guest is video the host loses if that machine
+  dies.
 - Every source implements one `Source` trait and delivers bytes through a
   `FrameSink`, so the pipeline is oblivious to whether bytes came from a mic, a
   webcam, or a generator.
@@ -112,6 +119,16 @@ zero recorded audio or video.
 Logic that can be wrong is tested where it lives: chunking/reassembly, the
 recording state machine, WAV muxing, RGB→I420 conversion, presence
 timeout/change tracking, and CRDT convergence all have unit or in-process
-loopback tests. Native-backed transports (LiveKit media, real camera/FFmpeg
-output, live gossip across machines) are compile-verified in CI and exercised on
-real hardware. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run them.
+loopback tests.
+
+The video encoder is tested end to end against a real FFmpeg: synthetic frames
+go in, and the fMP4 bytes that come out are parsed as a box stream and then
+demuxed and decoded back, checking dimensions, frame count, playback timing and
+how early media leaves the encoder. `SyntheticVideoSource` supplies that stream
+without a camera — the video counterpart to `SineSource` — so the pipeline below
+the device runs for real too: encoded video is chunked, streamed over a loopback
+iroh connection to a `Collector`, and the host's reassembled copy must be
+byte-identical to the guest's local master *and* still decode to the same video.
+What remains hardware-only is the camera *device* itself; LiveKit media and live gossip across machines are likewise
+compile-verified in CI and exercised on real hardware. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to run them.

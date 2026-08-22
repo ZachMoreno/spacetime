@@ -6790,7 +6790,10 @@ dependencies = [
  "rsmpeg",
  "spacetime-capture",
  "spacetime-core",
+ "spacetime-record",
+ "tempfile",
  "thiserror 2.0.18",
+ "tokio",
 ]
 
 [[package]]
