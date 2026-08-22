@@ -105,6 +105,12 @@ pub fn run_vendor(force: bool) {
     if cfg!(target_os = "macos") {
         // Hardware, provided by the OS.
         configure_args.push("--enable-videotoolbox".into());
+        // Record the libraries' own names as `@rpath/libavcodec.61.dylib`
+        // rather than an absolute path into this build directory. Without it
+        // every binary that links them hardcodes a path that exists only on the
+        // machine that built them, and the bundled copies inside the .app are
+        // never loaded.
+        configure_args.push("--install-name-dir=@rpath".into());
     } else if cfg!(target_os = "windows") {
         // Media Foundation, provided by the OS.
         configure_args.push("--enable-mediafoundation".into());

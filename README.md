@@ -48,7 +48,12 @@ Spacetime is not for guests who need a one-click browser join link with no insta
 
 ## Download
 
-Builds for macOS, Linux, and Windows are published on the [releases page](https://github.com/zachmoreno/spacetime/releases).
+Builds for macOS (Apple Silicon and Intel), Linux, and Windows are published on
+the [releases page](https://github.com/zachmoreno/spacetime/releases). FFmpeg is
+bundled — there is nothing else to install.
+
+They are currently **unsigned**: macOS needs a right-click → Open the first
+time, and Windows shows a SmartScreen warning.
 
 ## Building from source
 

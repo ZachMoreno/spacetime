@@ -1,0 +1,147 @@
+name: Release
+
+# Tag a version to publish installers; run by hand to build them without
+# publishing (useful for shaking out this workflow itself).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # A build whose FFmpeg has no usable H.264 encoder must fail the release, not
+  # ship an app that dies when someone presses record.
+  SPACETIME_REQUIRE_H264: "1"
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    # One platform failing should not hide whether the others are fine.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            label: macOS (Apple Silicon)
+            rust-target: aarch64-apple-darwin
+            tauri-args: --target aarch64-apple-darwin
+          - os: macos-13
+            label: macOS (Intel)
+            rust-target: x86_64-apple-darwin
+            tauri-args: --target x86_64-apple-darwin
+          # 22.04, not latest: an AppImage built against newer glibc will not
+          # start on older distributions.
+          - os: ubuntu-22.04
+            label: Linux (x86_64)
+            tauri-args: ""
+          - os: windows-latest
+            label: Windows (x86_64)
+            tauri-args: ""
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src-ui/package-lock.json
+
+      # rust-toolchain.toml pins the version; only the cross target needs adding.
+      - name: Add Rust target
+        if: matrix.rust-target != ''
+        run: rustup target add ${{ matrix.rust-target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.label }}
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf file libxdo-dev libasound2-dev \
+            libopenh264-dev nasm
+
+      # FFmpeg is built from source and cached: it changes only when the pinned
+      # version in xtask does.
+      - name: Cache bundled FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: third_party/ffmpeg
+          key: ffmpeg-${{ matrix.label }}-${{ hashFiles('xtask/src/vendor_ffmpeg.rs') }}
+
+      - name: Build bundled FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+        run: cargo xtask vendor-ffmpeg
+
+      # Windows has no ./configure without a POSIX shell. MSYS2 supplies one and
+      # FFmpeg's own msvc toolchain produces the .lib/.dll pair the MSVC Rust
+      # target links against.
+      - uses: msys2/setup-msys2@v2
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        with:
+          msystem: MSYS
+          update: true
+          install: make diffutils nasm yasm
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Build bundled FFmpeg (Windows)
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -e
+          VERSION=$(grep -oP 'FFMPEG_VERSION: &str = "\K[^"]+' xtask/src/vendor_ffmpeg.rs)
+          curl -fSL -o ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${VERSION}.tar.xz"
+          tar xf ffmpeg.tar.xz
+          cd "ffmpeg-${VERSION}"
+          ./configure \
+            --prefix="$(cygpath -u "${GITHUB_WORKSPACE}")/third_party/ffmpeg" \
+            --toolchain=msvc --enable-shared --disable-static \
+            --disable-programs --disable-doc --disable-htmlpages --disable-manpages \
+            --disable-gpl --disable-nonfree --disable-debug \
+            --enable-mediafoundation
+          make -j4
+          make install
+
+      - name: Stage FFmpeg libraries for bundling
+        run: cargo xtask stage-ffmpeg
+
+      # The gate: this platform's FFmpeg must be able to encode H.264 and the
+      # bytes it produces must demux and decode back. Cheap next to the app
+      # build, and it fails the release before an installer exists.
+      - name: Verify the video path on this platform
+        run: cargo test -p spacetime-encode --features camera,ffmpeg7
+
+      - name: Build and package
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: crates/spacetime-app
+          # Empty on a manual run, which builds the installers without releasing.
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+          releaseName: Spacetime ${{ github.ref_name }}
+          releaseBody: |
+            Unsigned builds: macOS needs right-click → Open the first time, and
+            Windows shows a SmartScreen warning.
+          releaseDraft: true
+          prerelease: false
+          args: --features video ${{ matrix.tauri-args }}
+
+      - name: Upload installers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spacetime-${{ matrix.label }}
+          path: |
+            target/release/bundle/**/*
+            target/*/release/bundle/**/*
+          if-no-files-found: warn

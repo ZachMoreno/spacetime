@@ -50,6 +50,15 @@ FFMPEG_PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig \
   cargo test -p spacetime-encode --features camera,ffmpeg6
 ```
 
+The app has the same pair: `--features video` links the vendored 7.x, and
+`--features video-ffmpeg6` links a 6.x, which is what distributions currently
+package:
+
+```sh
+FFMPEG_PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig \
+  cargo run -p spacetime-app --features video-ffmpeg6
+```
+
 The round-trip tests skip themselves when the linked FFmpeg has no usable H.264
 encoder (an LGPL build with no hardware encoder available). Set
 `SPACETIME_REQUIRE_H264=1` — as CI does — to turn that skip into a failure.
@@ -85,6 +94,31 @@ holds the dependency-free data model and state machine; `capture`/`encode`/
 `storage` are the media pieces; `record` orchestrates them; `wormhole` is the
 peer connection layer (Blobs/Presence/Sync); `app` + `src-ui` are the Tauri
 shell.
+
+## Releasing
+
+`.github/workflows/release.yml` builds installers for macOS (Apple Silicon and
+Intel), Linux and Windows. Push a `v*` tag to publish a **draft** release with
+the installers attached; run the workflow by hand to build them without
+publishing anything.
+
+Each platform builds its own FFmpeg from source (cached until the pinned
+version changes), stages the shared libraries with `cargo xtask stage-ffmpeg`,
+and bundles them into the installer — the app ships with FFmpeg so users
+install nothing. Dynamic linking is deliberate: the bundled build is LGPL, and
+that license requires users be able to replace the libraries.
+
+Before packaging, every platform runs the encoder round-trip tests against the
+FFmpeg it just built, with `SPACETIME_REQUIRE_H264=1`. An LGPL FFmpeg has no
+libx264, so each platform depends on a different encoder being present —
+VideoToolbox on macOS, Media Foundation on Windows, OpenH264 on Linux — and
+that gate is what stops a release whose FFmpeg cannot encode anything from
+being published at all.
+
+Releases are **unsigned**. macOS shows a Gatekeeper warning (right-click →
+Open the first time) and Windows a SmartScreen one. Signing is a matter of
+adding the certificates as repository secrets and the corresponding steps to
+the workflow.
 
 ## MSRV policy
 
