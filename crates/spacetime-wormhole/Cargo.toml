@@ -14,7 +14,10 @@ livekit = ["dep:livekit"]
 spacetime-core = { path = "../spacetime-core" }
 iroh = "1"
 iroh-gossip = { version = "0.101", default-features = false, features = ["net"] }
-yrs = "0.21"
+# `sync` makes yrs's Subscription handle Send+Sync. Without it, SyncDoc cannot
+# cross a thread boundary, which means it cannot be held in Tauri app state —
+# the app crate fails to compile outright.
+yrs = { version = "0.21", features = ["sync"] }
 blake3 = "1"
 tokio = { version = "1", features = ["sync", "rt", "io-util", "net", "time", "macros"] }
 futures-lite = "2"

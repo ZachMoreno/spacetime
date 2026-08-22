@@ -112,7 +112,7 @@ pub async fn start_recording(
 
     // Camera (video feature) is best-effort: record audio-only if there's no
     // usable camera or the build is audio-only.
-    #[cfg(feature = "video")]
+    #[cfg(feature = "_video")]
     match spacetime_encode::EncodedCameraSource::default_camera() {
         Ok(cam) => sources.push(Box::new(cam)),
         Err(e) => log::info!("no camera, recording audio only: {e}"),
