@@ -1,13 +1,18 @@
 # Brand assets
 
-The wordmark is shipped in two inks so the README reads on either GitHub theme,
-selected by `prefers-color-scheme` in a `<picture>` element:
+The wordmark ships in two inks so the README reads on either GitHub theme. The
+suffix names the **ink**, not the theme the file appears in — the light (white)
+wordmark is the one a dark background needs:
 
 | File | Ink | Shown on |
 |---|---|---|
-| `spacetime-wordmark-light.svg` | black | light backgrounds (GitHub light theme, default) |
-| `spacetime-wordmark-dark.svg` | white | dark backgrounds (GitHub dark theme) |
+| `spacetime-wordmark-dark.png` | black | light backgrounds (GitHub light theme, the default) |
+| `spacetime-wordmark-light.png` | white | dark backgrounds (GitHub dark theme) |
 
-Both must have a transparent background — a white-filled canvas defeats the
-point of the dark variant. SVG is preferred; PNG works if the export is at
-least 2x the display width (the README renders the wordmark at 520px wide).
+The README selects between them with a `<picture>` element whose `<source>` is
+gated on `prefers-color-scheme: dark`, so the browser picks; nothing about it is
+GitHub-specific.
+
+Both have transparent backgrounds — a white-filled canvas would defeat the point
+of the white variant. They are 2211x410 and render at 520px wide, so they stay
+crisp on high-DPI displays.

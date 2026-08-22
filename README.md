@@ -1,10 +1,12 @@
 <p align="center">
+  <!-- Files are named for their ink, not the theme they appear in: the
+       light (white) wordmark is the one a dark background needs. -->
   <picture>
     <source
       media="(prefers-color-scheme: dark)"
-      srcset="docs/assets/spacetime-wordmark-dark.svg">
+      srcset="docs/assets/spacetime-wordmark-light.png">
     <img
-      src="docs/assets/spacetime-wordmark-light.svg"
+      src="docs/assets/spacetime-wordmark-dark.png"
       alt="Spacetime"
       width="520">
   </picture>
