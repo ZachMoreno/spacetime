@@ -32,19 +32,23 @@ jobs:
         include:
           - os: macos-14
             label: macOS (Apple Silicon)
+            slug: macos-arm64
             rust-target: aarch64-apple-darwin
             tauri-args: --target aarch64-apple-darwin
           - os: macos-13
             label: macOS (Intel)
+            slug: macos-x86_64
             rust-target: x86_64-apple-darwin
             tauri-args: --target x86_64-apple-darwin
           # 22.04, not latest: an AppImage built against newer glibc will not
           # start on older distributions.
           - os: ubuntu-22.04
             label: Linux (x86_64)
+            slug: linux-x86_64
             tauri-args: ""
           - os: windows-latest
             label: Windows (x86_64)
+            slug: windows-x86_64
             tauri-args: ""
 
     steps:
@@ -56,6 +60,12 @@ jobs:
           cache: npm
           cache-dependency-path: src-ui/package-lock.json
 
+      # tauri.conf.json's beforeBuildCommand builds src-ui, which is not
+      # alongside tauri.conf.json, so tauri-action does not install it for us.
+      - name: Install frontend dependencies
+        working-directory: src-ui
+        run: npm ci
+
       # rust-toolchain.toml pins the version; only the cross target needs adding.
       - name: Add Rust target
         if: matrix.rust-target != ''
@@ -63,7 +73,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.label }}
+          key: release-${{ matrix.slug }}
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -81,7 +91,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: third_party/ffmpeg
-          key: ffmpeg-${{ matrix.label }}-${{ hashFiles('xtask/src/vendor_ffmpeg.rs') }}
+          key: ffmpeg-${{ matrix.slug }}-${{ hashFiles('xtask/src/vendor_ffmpeg.rs') }}
 
       - name: Build bundled FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
@@ -169,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: spacetime-${{ matrix.label }}
+          name: spacetime-${{ matrix.slug }}
           path: |
             target/release/bundle/**/*
             target/*/release/bundle/**/*
