@@ -12,7 +12,8 @@ is organized, and the project values that shape how we review changes.
   `xcode-select --install`. Nothing else FFmpeg-related is assumed installed.
 
 You do **not** need a system FFmpeg: the video features link a bundled build
-produced by `cargo xtask vendor-ffmpeg`.
+produced by `cargo xtask vendor-ffmpeg`. If you'd rather use an FFmpeg you
+already have, see [Working on the video path](#working-on-the-video-path).
 
 ## Building and testing
 
@@ -29,6 +30,29 @@ Enable **video** (camera capture + H.264/fMP4 encode) with the bundled FFmpeg:
 cargo xtask vendor-ffmpeg                        # build third_party/ffmpeg (once)
 cargo run -p spacetime-app --features video
 ```
+
+### Working on the video path
+
+The encoder has real tests — they encode synthetic frames and demux/decode the
+result — so you can iterate on it without a camera, and without vendoring
+FFmpeg if you already have one installed. `FFMPEG_PKG_CONFIG_PATH` (set to the
+vendored build by `.cargo/config.toml`) is what selects the FFmpeg to link, and
+an environment variable overrides it. Match the ABI feature to that FFmpeg's
+major version — `ffmpeg7` for 7.x (what `vendor-ffmpeg` builds), `ffmpeg6` for
+6.x:
+
+```sh
+# Vendored FFmpeg 7 (nothing to override):
+cargo test -p spacetime-encode --features camera,ffmpeg7
+
+# System FFmpeg 6 — e.g. Ubuntu's libav*-dev packages, which is what CI uses:
+FFMPEG_PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig \
+  cargo test -p spacetime-encode --features camera,ffmpeg6
+```
+
+The round-trip tests skip themselves when the linked FFmpeg has no usable H.264
+encoder (an LGPL build with no hardware encoder available). Set
+`SPACETIME_REQUIRE_H264=1` — as CI does — to turn that skip into a failure.
 
 Run the two-window local dev harness (spins up a LiveKit dev server in Docker,
 Vite, and two app instances with join tokens):
@@ -48,6 +72,11 @@ cargo test -p spacetime-core -p spacetime-capture -p spacetime-storage \
            -p spacetime-record -p spacetime-encode
 cargo test -p spacetime-wormhole --no-default-features
 ```
+
+CI runs one more job on top of these: the FFmpeg-backed half of
+`spacetime-encode`, built against Ubuntu's system FFmpeg (see above). Without
+it, the encoder and camera source would never be compiled by CI at all — the
+crate's default features leave both out.
 
 ## Code map
 

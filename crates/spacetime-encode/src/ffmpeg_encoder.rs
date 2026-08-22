@@ -6,9 +6,9 @@
 //! bytes flow while recording.
 //!
 //! Field access goes through the raw `ffi` structs (stable C layout) rather than
-//! guessing wrapper setters. Correct *output* needs a real H.264 encoder in the
-//! FFmpeg build and a camera; this module is compile-checked against system
-//! FFmpeg here and verified for real on-device.
+//! guessing wrapper setters. Output correctness needs a real H.264 encoder in
+//! the FFmpeg build, so `tests/fmp4_roundtrip.rs` encodes synthetic frames and
+//! demuxes/decodes the bytes back; no camera is involved.
 
 use crate::{ByteSink, EncodeError, EncoderConfig, RawFrame, rgb_to_i420};
 use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecRef};
@@ -18,29 +18,105 @@ use rsmpeg::error::RsmpegError;
 use rsmpeg::ffi;
 use std::ffi::{CStr, CString};
 
-/// Find an H.264 encoder available in this FFmpeg build.
+/// H.264 encoders to try, best first.
 ///
-/// A bundled LGPL FFmpeg has no `libx264` (GPL), so we prefer hardware encoders
-/// that ship with the OS: `h264_videotoolbox` (macOS), then common software and
-/// other hardware encoders, and finally whatever `find_encoder` defaults to.
-fn find_h264_encoder() -> Option<AVCodecRef<'static>> {
-    for name in [
-        "h264_videotoolbox",
-        "libx264",
-        "libopenh264",
-        "h264_nvenc",
-        "h264_vaapi",
-        "h264_v4l2m2m",
-    ] {
-        if let Ok(cname) = CString::new(name)
-            && let Some(codec) = AVCodec::find_encoder_by_name(&cname)
-        {
-            log::info!("using H.264 encoder: {name}");
-            return Some(codec);
+/// A bundled LGPL FFmpeg has no `libx264` (GPL), so hardware encoders that ship
+/// with the OS come first: `h264_videotoolbox` (macOS), then software and other
+/// hardware encoders.
+const H264_ENCODERS: &[&str] = &[
+    "h264_videotoolbox",
+    "libx264",
+    "libopenh264",
+    "h264_nvenc",
+    "h264_vaapi",
+    "h264_v4l2m2m",
+];
+
+/// Open the first H.264 encoder that both exists *and* accepts `cfg`.
+///
+/// Presence is not usability: a build can carry `h264_nvenc` on a machine with
+/// no NVIDIA GPU, or `h264_vaapi` with no render node, and the failure only
+/// shows up at `open`. So each candidate is configured and opened for real, and
+/// a failure moves to the next one rather than sinking the recording.
+fn open_h264_encoder(cfg: EncoderConfig) -> Result<(AVCodecContext, &'static str), EncodeError> {
+    let mut tried: Vec<String> = Vec::new();
+    for name in H264_ENCODERS {
+        let Ok(cname) = CString::new(*name) else {
+            continue;
+        };
+        let Some(codec) = AVCodec::find_encoder_by_name(&cname) else {
+            continue;
+        };
+        match configure_and_open(&codec, cfg) {
+            Ok(ctx) => {
+                log::info!("using H.264 encoder: {name}");
+                return Ok((ctx, name));
+            }
+            Err(e) => {
+                log::warn!("H.264 encoder {name} unusable: {e}");
+                tried.push(format!("{name} ({e})"));
+            }
         }
     }
-    AVCodec::find_encoder(ffi::AV_CODEC_ID_H264)
+    // Last resort: whatever this build calls the default H.264 encoder.
+    if let Some(codec) = AVCodec::find_encoder(ffi::AV_CODEC_ID_H264) {
+        match configure_and_open(&codec, cfg) {
+            Ok(ctx) => {
+                log::info!("using default H.264 encoder");
+                return Ok((ctx, "default"));
+            }
+            Err(e) => tried.push(format!("default ({e})")),
+        }
+    }
+    Err(EncodeError::NoEncoder {
+        tried: if tried.is_empty() {
+            "none present".into()
+        } else {
+            tried.join(", ")
+        },
+    })
 }
+
+/// Apply `cfg` to a fresh context for `codec` and open it.
+fn configure_and_open(
+    codec: &AVCodecRef<'static>,
+    cfg: EncoderConfig,
+) -> Result<AVCodecContext, EncodeError> {
+    let mut enc_ctx = AVCodecContext::new(codec);
+    // SAFETY: raw field writes on a freshly-created, exclusively-owned
+    // context before it is opened.
+    unsafe {
+        let c = enc_ctx.as_mut_ptr();
+        (*c).width = cfg.width as i32;
+        (*c).height = cfg.height as i32;
+        (*c).pix_fmt = ffi::AV_PIX_FMT_YUV420P;
+        (*c).time_base = rational(1, cfg.fps as i32);
+        (*c).framerate = rational(cfg.fps as i32, 1);
+        (*c).bit_rate = cfg.bitrate;
+        (*c).gop_size = (cfg.fps * 2) as i32;
+        // No B-frames: they hold a frame back for reordering and make dts
+        // diverge from pts, both of which fight progressive output.
+        (*c).max_b_frames = 0;
+        // MP4 needs the codec's extradata in the container global header.
+        (*c).flags |= ffi::AV_CODEC_FLAG_GLOBAL_HEADER as i32;
+    }
+
+    // Ask for low-delay behaviour. Left unset, libx264 buffers its full
+    // rate-control lookahead (~40 frames) plus frame-threading delay before it
+    // emits a single packet — over a second of video sitting in the encoder,
+    // which is video the host has not received and a crashed machine loses.
+    // `tune=zerolatency` drops the lookahead and switches to sliced threads, so
+    // multi-core throughput survives; `realtime` is the videotoolbox spelling.
+    // Encoders that know neither option simply hand them back unconsumed.
+    let opts = AVDictionary::new(c"tune", c"zerolatency", 0).set(c"realtime", c"1", 0);
+    enc_ctx.open(Some(opts)).map_err(ff)?;
+    Ok(enc_ctx)
+}
+
+/// Longest a muxed fragment may buffer before it is flushed to the sink, in
+/// microseconds. Every fragment costs ~100 bytes of `moof` overhead, so one per
+/// second is negligible next to the media itself.
+const FRAGMENT_DURATION_US: i64 = 1_000_000;
 
 fn ff<E: std::fmt::Debug>(e: E) -> EncodeError {
     EncodeError::Ffmpeg(format!("{e:?}"))
@@ -55,6 +131,12 @@ pub struct H264Encoder {
     enc_ctx: AVCodecContext,
     fmt_ctx: AVFormatContextOutput,
     cfg: EncoderConfig,
+    /// Time base libavformat settled on for the stream, read back after
+    /// `write_header`. The muxer is free to change it (MP4 picks its own
+    /// timescale), and packets must be stamped in *its* units, not ours.
+    stream_time_base: ffi::AVRational,
+    /// Name of the encoder actually opened, for diagnostics.
+    encoder_name: &'static str,
     next_pts: i64,
     finished: bool,
 }
@@ -62,24 +144,8 @@ pub struct H264Encoder {
 impl H264Encoder {
     /// Build an encoder writing fMP4 bytes to `sink`.
     pub fn new(cfg: EncoderConfig, sink: ByteSink) -> Result<Self, EncodeError> {
-        let codec = find_h264_encoder().ok_or(EncodeError::NoEncoder)?;
-        let mut enc_ctx = AVCodecContext::new(&codec);
-        // SAFETY: raw field writes on a freshly-created, exclusively-owned
-        // context before it is opened.
-        unsafe {
-            let c = enc_ctx.as_mut_ptr();
-            (*c).width = cfg.width as i32;
-            (*c).height = cfg.height as i32;
-            (*c).pix_fmt = ffi::AV_PIX_FMT_YUV420P;
-            (*c).time_base = rational(1, cfg.fps as i32);
-            (*c).framerate = rational(cfg.fps as i32, 1);
-            (*c).bit_rate = cfg.bitrate;
-            (*c).gop_size = (cfg.fps * 2) as i32;
-            (*c).max_b_frames = 1;
-            // MP4 needs the codec's extradata in the container global header.
-            (*c).flags |= ffi::AV_CODEC_FLAG_GLOBAL_HEADER as i32;
-        }
-        enc_ctx.open(None).map_err(ff)?;
+        cfg.validate()?;
+        let (enc_ctx, encoder_name) = open_h264_encoder(cfg)?;
 
         // Custom AVIO: forward every muxed byte straight to the sink.
         let mut sink = sink;
@@ -110,21 +176,44 @@ impl H264Encoder {
         }
 
         // Fragmented MP4 so bytes are emitted continuously with no trailer patch.
+        //
+        // `frag_keyframe` alone cuts a fragment only when the *next* keyframe
+        // arrives, so with a multi-second GOP the muxer sits on every byte of
+        // media until the recording ends — the opposite of progressive. Capping
+        // fragment duration bounds that: media reaches the host at least every
+        // `FRAGMENT_DURATION_US`, and a crash can lose at most that much video.
         let dict = AVDictionary::new(
             c"movflags",
             c"frag_keyframe+empty_moov+default_base_moof",
             0,
-        );
+        )
+        .set_int(c"frag_duration", FRAGMENT_DURATION_US, 0);
         let mut dict = Some(dict);
         fmt_ctx.write_header(&mut dict).map_err(ff)?;
+
+        // write_header may overwrite the time base we asked for with the
+        // container's own timescale; read back what the muxer chose so packet
+        // timestamps land in the right units.
+        let stream_time_base = fmt_ctx
+            .streams()
+            .first()
+            .ok_or_else(|| EncodeError::Ffmpeg("muxer dropped the video stream".into()))?
+            .time_base;
 
         Ok(Self {
             enc_ctx,
             fmt_ctx,
             cfg,
+            stream_time_base,
+            encoder_name,
             next_pts: 0,
             finished: false,
         })
+    }
+
+    /// Name of the H.264 encoder this instance opened.
+    pub fn encoder_name(&self) -> &'static str {
+        self.encoder_name
     }
 
     /// Encode one RGB24 frame, emitting fMP4 bytes for any packets it produces.
@@ -136,7 +225,7 @@ impl H264Encoder {
                 got: frame.rgb.len(),
             });
         }
-        let img = rgb_to_i420(&frame.rgb, self.cfg.width, self.cfg.height);
+        let img = rgb_to_i420(&frame.rgb, self.cfg.width, self.cfg.height)?;
 
         let mut av = AVFrame::new();
         // SAFETY: configuring a fresh, owned frame before allocating its buffer.
@@ -181,13 +270,13 @@ impl H264Encoder {
                 Err(e) => return Err(ff(e)),
             };
             // SAFETY: rescale timestamps from the codec's time base into the
-            // stream's, and route the packet to stream 0.
+            // one the muxer chose, and route the packet to stream 0.
             unsafe {
                 let p = packet.as_mut_ptr();
                 ffi::av_packet_rescale_ts(
                     p,
                     rational(1, self.cfg.fps as i32),
-                    rational(1, self.cfg.fps as i32),
+                    self.stream_time_base,
                 );
                 (*p).stream_index = 0;
             }

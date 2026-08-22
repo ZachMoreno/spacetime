@@ -11,10 +11,13 @@ default = []
 # matches FFmpeg 6.x.
 ffmpeg7 = ["dep:rsmpeg", "rsmpeg/ffmpeg7"]
 ffmpeg6 = ["dep:rsmpeg", "rsmpeg/ffmpeg6"]
-# By default FFmpeg is located via FFMPEG_PKG_CONFIG_PATH (set by the workspace
-# .cargo/config.toml to the vendored, bundled FFmpeg — nothing system-wide is
-# assumed). Enable `system-ffmpeg` instead to link a system FFmpeg via
-# pkg-config, for developers who already have one installed.
+# FFmpeg is located via FFMPEG_PKG_CONFIG_PATH, which the workspace
+# .cargo/config.toml points at the vendored, bundled build — nothing system-wide
+# is assumed. To link an FFmpeg you already have, override that variable with
+# its pkg-config directory (an environment variable wins over .cargo/config.toml)
+# and pick the ABI feature matching its major version. This feature only helps
+# consumers outside this workspace, where the variable is unset: while it is
+# set, rusty_ffmpeg follows it and never reaches the system-FFmpeg path.
 system-ffmpeg = ["rsmpeg?/link_system_ffmpeg"]
 # A camera Source (adds nokhwa). Pair with an ABI, e.g. `--features camera,ffmpeg7`.
 camera = ["dep:nokhwa"]

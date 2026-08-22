@@ -29,9 +29,10 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
 
-      # The verifiable crates: no LiveKit/webrtc, no FFmpeg, no audio backend.
-      # spacetime-app and default spacetime-wormhole link webrtc-sys and are
-      # exercised on real machines, not here.
+      # The verifiable crates without system libraries: no LiveKit/webrtc, no
+      # FFmpeg, no audio backend. spacetime-app and default spacetime-wormhole
+      # link webrtc-sys and are exercised on real machines, not here; the
+      # FFmpeg-backed half of spacetime-encode has its own job below.
       - name: Clippy
         run: |
           cargo clippy \
@@ -45,6 +46,37 @@ jobs:
             -p spacetime-core -p spacetime-capture -p spacetime-storage \
             -p spacetime-record -p spacetime-encode
           cargo test -p spacetime-wormhole --no-default-features
+
+  video:
+    name: Video (FFmpeg FFI, encode round-trip)
+    runs-on: ubuntu-latest
+    env:
+      # The workspace .cargo/config.toml points rusty_ffmpeg at the vendored
+      # FFmpeg built by `cargo xtask vendor-ffmpeg`. Nothing is vendored here,
+      # so override it to Ubuntu's system FFmpeg (6.x -> the `ffmpeg6` ABI).
+      FFMPEG_PKG_CONFIG_PATH: /usr/lib/x86_64-linux-gnu/pkgconfig
+      # Ubuntu's libavcodec carries libx264, so a build with no usable H.264
+      # encoder means something broke: fail instead of skipping the tests.
+      SPACETIME_REQUIRE_H264: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install FFmpeg development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang \
+            libavcodec-dev libavformat-dev libavutil-dev \
+            libavdevice-dev libavfilter-dev libswscale-dev libswresample-dev
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Without this job the encoder and camera source are never compiled by CI
+      # at all, since the crate's default features leave both out.
+      - name: Clippy
+        run: cargo clippy -p spacetime-encode --features camera,ffmpeg6 --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test -p spacetime-encode --features camera,ffmpeg6
 
   frontend:
     name: Frontend (typecheck, lint, build)
