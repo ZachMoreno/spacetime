@@ -106,7 +106,11 @@ Each platform builds its own FFmpeg from source (cached until the pinned
 version changes), stages the shared libraries with `cargo xtask stage-ffmpeg`,
 and bundles them into the installer — the app ships with FFmpeg so users
 install nothing. Dynamic linking is deliberate: the bundled build is LGPL, and
-that license requires users be able to replace the libraries.
+that license requires users be able to replace the libraries. The vendored
+build is `--disable-static`, so there is nothing to link statically against,
+and the workflow sets `FFMPEG_LINK_MODE=dynamic` so that stays true even
+against an FFmpeg that does ship static archives — a distribution one, say,
+which is what you get building locally against `libavcodec-dev`.
 
 Before packaging, every platform runs the encoder round-trip tests against the
 FFmpeg it just built, with `SPACETIME_REQUIRE_H264=1`. An LGPL FFmpeg has no

@@ -15,6 +15,11 @@ env:
   # A build whose FFmpeg has no usable H.264 encoder must fail the release, not
   # ship an app that dies when someone presses record.
   SPACETIME_REQUIRE_H264: "1"
+  # Link FFmpeg dynamically, explicitly. The vendored build produces no static
+  # archives so this is already what happens — but if one ever appeared, the
+  # link would silently become static, and the LGPL terms the bundled build
+  # relies on assume users can replace these libraries.
+  FFMPEG_LINK_MODE: dynamic
 
 jobs:
   build:
@@ -93,6 +98,13 @@ jobs:
           install: make diffutils nasm yasm
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
+      # rusty_ffmpeg locates FFmpeg through FFMPEG_PKG_CONFIG_PATH, which the
+      # workspace .cargo/config.toml always sets, so Windows needs a pkg-config
+      # to read the .pc files this build installs.
+      - name: Install pkg-config (Windows)
+        if: runner.os == 'Windows'
+        run: choco install pkgconfiglite -y --no-progress
+
       - name: Build bundled FFmpeg (Windows)
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
         shell: msys2 {0}
@@ -102,8 +114,10 @@ jobs:
           curl -fSL -o ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${VERSION}.tar.xz"
           tar xf ffmpeg.tar.xz
           cd "ffmpeg-${VERSION}"
+          # `cygpath -m` keeps the prefix in Windows form (C:/...), so the
+          # installed .pc files point somewhere the MSVC linker can follow.
           ./configure \
-            --prefix="$(cygpath -u "${GITHUB_WORKSPACE}")/third_party/ffmpeg" \
+            --prefix="$(cygpath -m "${GITHUB_WORKSPACE}")/third_party/ffmpeg" \
             --toolchain=msvc --enable-shared --disable-static \
             --disable-programs --disable-doc --disable-htmlpages --disable-manpages \
             --disable-gpl --disable-nonfree --disable-debug \

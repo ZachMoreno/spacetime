@@ -10,12 +10,12 @@ xtask = "run --package xtask --"
 FFMPEG_PKG_CONFIG_PATH = { value = "third_party/ffmpeg/lib/pkgconfig", relative = true }
 
 # Let the app find the FFmpeg libraries bundled beside it in the installer.
-# Tauri puts resources in Contents/Resources on macOS and
-# /usr/lib/<product>/resources on Linux, both reachable relative to the
-# executable; Windows resolves DLLs from the executable's own directory and
+# Verified against a built .deb: resources land in /usr/lib/Spacetime while the
+# binary is in /usr/bin. macOS puts them in Contents/Resources next to
+# Contents/MacOS. Windows resolves DLLs from the executable's own directory and
 # needs no help.
 [target.x86_64-unknown-linux-gnu]
-rustflags = ["-C", "link-arg=-Wl,-rpath,$ORIGIN/../lib/Spacetime/resources"]
+rustflags = ["-C", "link-arg=-Wl,-rpath,$ORIGIN/../lib/Spacetime"]
 
 [target.aarch64-apple-darwin]
 rustflags = ["-C", "link-arg=-Wl,-rpath,@executable_path/../Resources"]
