@@ -1,4 +1,14 @@
-# Spacetime
+<p align="center">
+  <picture>
+    <source
+      media="(prefers-color-scheme: dark)"
+      srcset="docs/assets/spacetime-wordmark-dark.svg">
+    <img
+      src="docs/assets/spacetime-wordmark-light.svg"
+      alt="Spacetime"
+      width="520">
+  </picture>
+</p>
 
 **Local-first, native multi-track recorder for podcasts, interviews, and shows.**
 
