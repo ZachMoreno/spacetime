@@ -13,6 +13,10 @@
 //! - `camera` — [`EncodedCameraSource`], a [`Source`] that captures with nokhwa
 //!   and encodes with FFmpeg, delivering fMP4 bytes.
 //!
+//! With an ABI enabled there is also [`SyntheticVideoSource`]: the same encoded
+//! stream from a generated test pattern instead of a camera, so the pipeline
+//! below the device can be driven without hardware.
+//!
 //! The encoder is exercised end to end in `tests/fmp4_roundtrip.rs` whenever an
 //! FFmpeg ABI is enabled: synthetic frames go in, and the resulting bytes are
 //! demuxed and decoded back to check the container, dimensions, frame count and
@@ -28,6 +32,11 @@ use thiserror::Error;
 mod ffmpeg_encoder;
 #[cfg(any(feature = "ffmpeg6", feature = "ffmpeg7"))]
 pub use ffmpeg_encoder::H264Encoder;
+
+#[cfg(any(feature = "ffmpeg6", feature = "ffmpeg7"))]
+mod synthetic;
+#[cfg(any(feature = "ffmpeg6", feature = "ffmpeg7"))]
+pub use synthetic::{SyntheticVideoSource, test_pattern_frame};
 
 // The camera source needs the encoder, so it needs an ABI too.
 #[cfg(all(feature = "camera", not(any(feature = "ffmpeg6", feature = "ffmpeg7"))))]

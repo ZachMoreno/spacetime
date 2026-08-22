@@ -124,7 +124,11 @@ loopback tests.
 The video encoder is tested end to end against a real FFmpeg: synthetic frames
 go in, and the fMP4 bytes that come out are parsed as a box stream and then
 demuxed and decoded back, checking dimensions, frame count, playback timing and
-how early media leaves the encoder. What remains hardware-only is the camera
-*device* itself; LiveKit media and live gossip across machines are likewise
+how early media leaves the encoder. `SyntheticVideoSource` supplies that stream
+without a camera — the video counterpart to `SineSource` — so the pipeline below
+the device runs for real too: encoded video is chunked, streamed over a loopback
+iroh connection to a `Collector`, and the host's reassembled copy must be
+byte-identical to the guest's local master *and* still decode to the same video.
+What remains hardware-only is the camera *device* itself; LiveKit media and live gossip across machines are likewise
 compile-verified in CI and exercised on real hardware. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for how to run them.
