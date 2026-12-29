@@ -1,149 +1,194 @@
-mod mesh;
-mod recording;
-pub mod sidecar;
-use mesh::MeshState;
-use recording::RecordingState;
+//! The desktop app: a window onto a [`Studio`].
+//!
+//! Commands are the buttons. Everything shown comes back as one `studio` event
+//! carrying a whole [`Snapshot`], so the UI never has to piece together what
+//! happened from fragments. Live pictures are fetched from the `live:` scheme.
 
-use spacetime_wormhole::{EventSink, RoomManager, SpacetimeEvent};
-use std::sync::Arc;
-use tauri::{Emitter, Manager, State};
-use tokio::sync::Mutex;
+#[cfg(not(target_os = "android"))]
+use spacetime_session::locate_helper;
+use spacetime_session::{Available, Choice, Options, Studio};
+use std::path::PathBuf;
+use std::time::Duration;
+use tauri::http::{Response, StatusCode, header};
+use tauri::{Emitter, Manager, RunEvent, State};
 
-struct AppState {
-    room: Mutex<Option<RoomManager>>,
+#[cfg(target_os = "android")]
+mod android;
+
+const REFRESH: Duration = Duration::from_millis(100);
+/// Long enough to finalize files and say goodbye; not so long as to seem hung.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// How long to hold a request for a picture. Android's webview has few threads
+/// to wait on, shared by everyone on screen.
+const PICTURE_WAIT: Duration = Duration::from_millis(if cfg!(target_os = "android") {
+    100
+} else {
+    1000
+});
+
+type Reply<T = ()> = Result<T, String>;
+
+fn reply<T>(result: impl Into<Result<T, anyhow::Error>>) -> Reply<T> {
+    result.into().map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
-async fn connect_room(
-    url: String,
-    token: String,
-    state: State<'_, AppState>,
-    app: tauri::AppHandle,
-) -> Result<(), String> {
-    {
-        let guard = state.room.lock().await;
-        if guard.is_some() {
-            app.emit(
-                "room-event",
-                SpacetimeEvent::ConnectionFailed("already connected".into()),
-            )
-            .ok();
-            return Err("already connected".into());
-        }
-    }
+async fn host(name: String, studio: State<'_, Studio>) -> Reply<String> {
+    let code = reply(studio.host(name).await)?;
+    #[cfg(target_os = "android")]
+    android::in_session(true);
+    Ok(code)
+}
 
-    // Spawn so the command returns immediately — on Linux/WebKitGTK the IPC
-    // response mechanism is unreliable when two app instances share the same
-    // identifier. All state transitions go through app.emit (evaluate_script),
-    // which is a separate code path and works correctly.
-    tokio::spawn(async move {
-        let sink: EventSink = Arc::new({
-            let app = app.clone();
-            move |event: SpacetimeEvent| {
-                app.emit("room-event", &event).ok();
-            }
-        });
-
-        match RoomManager::connect(&url, &token, sink).await {
-            Ok(manager) => {
-                let local_identity = manager.local_identity();
-                let existing = manager.remote_participants();
-                let state = app.state::<AppState>();
-                *state.room.lock().await = Some(manager);
-                app.emit("room-event", SpacetimeEvent::Connected { local_identity })
-                    .ok();
-                for p in existing {
-                    app.emit("room-event", SpacetimeEvent::ParticipantJoined(p))
-                        .ok();
-                }
-            }
-            Err(e) => {
-                app.emit(
-                    "room-event",
-                    SpacetimeEvent::ConnectionFailed(e.to_string()),
-                )
-                .ok();
-            }
-        }
-    });
-
+#[tauri::command]
+async fn join(name: String, code: String, studio: State<'_, Studio>) -> Reply {
+    reply(studio.join(name, &code).await)?;
+    #[cfg(target_os = "android")]
+    android::in_session(true);
     Ok(())
 }
 
 #[tauri::command]
-async fn sync_room_state(state: State<'_, AppState>, app: tauri::AppHandle) -> Result<(), ()> {
-    let guard = state.room.lock().await;
-    if let Some(manager) = guard.as_ref() {
-        let local_identity = manager.local_identity();
-        let existing = manager.remote_participants();
-        drop(guard);
-        app.emit("room-event", SpacetimeEvent::Connected { local_identity })
-            .ok();
-        for p in existing {
-            app.emit("room-event", SpacetimeEvent::ParticipantJoined(p))
-                .ok();
-        }
-    }
+async fn leave(studio: State<'_, Studio>) -> Reply {
+    let left = reply(studio.leave().await);
+    #[cfg(target_os = "android")]
+    android::in_session(false);
+    left
+}
+
+#[tauri::command]
+async fn mute(muted: bool, studio: State<'_, Studio>) -> Reply {
+    studio.mute(muted).await;
     Ok(())
 }
 
 #[tauri::command]
-async fn disconnect_room(state: State<'_, AppState>, app: tauri::AppHandle) -> Result<(), String> {
-    let mut guard = state.room.lock().await;
-    if let Some(manager) = guard.take() {
-        manager.close().await;
-    }
-    // Emit Disconnected so the frontend transitions back to Lobby.
-    // The event loop is already cancelled by close(), so we emit manually.
-    app.emit("room-event", SpacetimeEvent::Disconnected).ok();
-    Ok(())
+async fn record(on: bool, studio: State<'_, Studio>) -> Reply {
+    reply(if on {
+        studio.start_recording().await
+    } else {
+        studio.stop_recording().await
+    })
 }
 
+#[tauri::command]
+async fn choose_devices(choice: Choice, studio: State<'_, Studio>) -> Reply {
+    #[cfg(target_os = "android")]
+    android::permissions().await;
+    reply(studio.choose(choice).await)
+}
+
+#[tauri::command]
+async fn available_devices(studio: State<'_, Studio>) -> Reply<Available> {
+    #[cfg(target_os = "android")]
+    android::permissions().await;
+    Ok(studio.available().await)
+}
+
+fn is_set(variable: &str) -> bool {
+    std::env::var_os(variable).is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+fn options(app: &tauri::App) -> tauri::Result<Options> {
+    Ok(Options {
+        out_dir: match std::env::var_os("SPACETIME_DIR") {
+            Some(dir) => PathBuf::from(dir),
+            // Readable over USB, and by the user's file manager.
+            #[cfg(target_os = "android")]
+            None => app.path().document_dir()?,
+            #[cfg(not(target_os = "android"))]
+            None => app.path().home_dir()?.join("Spacetime"),
+        },
+        encoder: match std::env::var_os("SPACETIME_ENCODER") {
+            Some(path) => PathBuf::from(path),
+            #[cfg(target_os = "android")]
+            None => PathBuf::new(),
+            #[cfg(not(target_os = "android"))]
+            None => locate_helper(app.path().resource_dir().ok().as_deref()),
+        },
+        #[cfg(target_os = "android")]
+        cameras: Some(std::sync::Arc::new(android::PhoneCameras)),
+        #[cfg(not(target_os = "android"))]
+        cameras: None,
+        local: is_set("SPACETIME_LOCAL"),
+        synthetic: is_set("SPACETIME_SYNTHETIC"),
+    })
+}
+
+/// `live://localhost/<person>`: that person's next picture as a JPEG, or 204
+/// when there isn't one soon.
+async fn picture(studio: Studio, path: String) -> Response<Vec<u8>> {
+    let who = path.trim_start_matches('/');
+    let next = studio.pictures().next(who, PICTURE_WAIT).await;
+    let mut response = Response::builder().header(header::CACHE_CONTROL, "no-store");
+    let body = match next {
+        Some(jpeg) => {
+            response = response.header(header::CONTENT_TYPE, "image/jpeg");
+            jpeg.to_vec()
+        }
+        None => {
+            response = response.status(StatusCode::NO_CONTENT);
+            Vec::new()
+        }
+    };
+    response.body(body).unwrap_or_default()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(not(target_os = "android"))]
     env_logger::init();
     tauri::Builder::default()
-        .manage(AppState {
-            room: Mutex::new(None),
-        })
-        .manage(RecordingState::default())
-        .manage(MeshState::default())
         .invoke_handler(tauri::generate_handler![
-            connect_room,
-            disconnect_room,
-            sync_room_state,
-            recording::host_session,
-            recording::stop_hosting,
-            recording::start_recording,
-            recording::stop_recording,
-            recording::recording_level,
-            mesh::join_mesh,
-            mesh::set_presence,
-            mesh::publish_track,
-            mesh::leave_mesh,
-            mesh::send_prompt,
-            mesh::respond_prompt,
+            host,
+            join,
+            leave,
+            mute,
+            record,
+            choose_devices,
+            available_devices,
         ])
+        .register_asynchronous_uri_scheme_protocol("live", |ctx, request, responder| {
+            let studio = ctx.app_handle().state::<Studio>().inner().clone();
+            let path = request.uri().path().to_string();
+            tauri::async_runtime::spawn(async move {
+                responder.respond(picture(studio, path).await);
+            });
+        })
         .setup(|app| {
-            let window = app.get_webview_window("main").unwrap();
-
-            #[cfg(target_os = "linux")]
-            window
-                .with_webview(|webview| {
-                    use webkit2gtk::{PermissionRequestExt, SettingsExt, WebViewExt};
-                    let wv = webview.inner();
-                    if let Some(settings) = wv.settings() {
-                        settings.set_enable_media_stream(true);
-                        settings.set_enable_media_capabilities(true);
-                    }
-                    wv.connect_permission_request(|_, request| {
-                        request.allow();
-                        true
-                    });
-                })
-                .unwrap();
-
+            let options = options(app)?;
+            let studio = tauri::async_runtime::block_on(async { Studio::new(options) });
+            app.manage(studio.clone());
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut tick = tokio::time::interval(REFRESH);
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    tick.tick().await;
+                    handle.emit("studio", studio.snapshot().await).ok();
+                }
+            });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building the app")
+        .run(|app, event| {
+            // The first request is the window closing; the second is ours.
+            if let RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                api.prevent_exit();
+                let (app, studio) = (app.clone(), app.state::<Studio>().inner().clone());
+                tauri::async_runtime::spawn(async move {
+                    match tokio::time::timeout(EXIT_TIMEOUT, studio.leave()).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => log::error!("leaving: {e:#}"),
+                        Err(_) => log::error!("leaving took too long"),
+                    }
+                    app.exit(0);
+                });
+            }
+        });
 }

@@ -76,7 +76,10 @@ impl LinkQuality {
 /// A participant's live, ephemeral state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PresenceState {
+    /// The participant's endpoint id: unique, unlike names.
     pub identity: String,
+    #[serde(default)]
+    pub name: String,
     /// Input level, 0.0..=1.0, for a live mic meter.
     pub mic_level: f32,
     pub is_recording: bool,
@@ -90,21 +93,26 @@ pub struct PresenceState {
     /// Connection quality to the host, if known.
     #[serde(default)]
     pub link: Option<LinkQuality>,
-    /// This participant's RPC endpoint id, so a host can send it prompts.
+    /// Muted on the call. Recording is unaffected.
     #[serde(default)]
-    pub rpc_addr: Option<String>,
+    pub muted: bool,
+    /// Sending video to the call.
+    #[serde(default)]
+    pub camera_on: bool,
 }
 
 impl PresenceState {
     pub fn new(identity: impl Into<String>) -> Self {
         Self {
             identity: identity.into(),
+            name: String::new(),
             mic_level: 0.0,
             is_recording: false,
             devices: Vec::new(),
             transfer: None,
             link: None,
-            rpc_addr: None,
+            muted: false,
+            camera_on: false,
         }
     }
 }
@@ -425,7 +433,7 @@ mod tests {
         assert!(!t.observe(state("alice", false), 1000)); // identical keep-alive
         assert!(t.observe(state("alice", true), 2000)); // changed (started recording)
         assert_eq!(t.len(), 1);
-        assert_eq!(t.get("alice").unwrap().is_recording, true);
+        assert!(t.get("alice").unwrap().is_recording);
     }
 
     #[test]

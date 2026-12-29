@@ -1,23 +1,14 @@
-//! A camera [`Source`] that captures with nokhwa and encodes with FFmpeg.
+//! The webcam, as a supply of raw frames.
 //!
-//! Ties raw-frame capture and H.264/fMP4 encoding into a single [`Source`], so a
-//! webcam plugs into the exact same recording pipeline as a microphone: the
-//! encoder's byte output *is* the source's [`FrameSink`], so fMP4 bytes flow
-//! through the chunker and out to the host progressively.
-//!
-//! Feature-gated (`camera`). The encoder half is covered by
-//! `tests/fmp4_roundtrip.rs`; the device half needs real hardware, so this
-//! module is written to fail loudly rather than quietly record nothing.
+//! Feature-gated (`camera`). Everything downstream of a frame is covered by
+//! tests using [`test_pattern_frame`](crate::test_pattern_frame); the device
+//! needs real hardware, so this fails loudly rather than quietly supplying
+//! nothing.
 
-use crate::{EncoderConfig, H264Encoder, RawFrame, crop_rgb24, even_dims};
+use crate::{EncodeError, RawFrame, crop_rgb24, even_dims};
 use nokhwa::Camera;
 use nokhwa::pixel_format::RgbFormat;
-use nokhwa::utils::{CameraIndex, RequestedFormat, RequestedFormatType};
-use spacetime_capture::{CaptureError, FrameSink, Source, SourceHandle, SourceInfo};
-use spacetime_core::manifest::VideoParams;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use nokhwa::utils::{ApiBackend, CameraFormat, CameraIndex, RequestedFormat, RequestedFormatType};
 use std::time::Duration;
 
 /// How many failed frames in a row end the capture. A camera that has been
@@ -30,215 +21,193 @@ const MAX_CONSECUTIVE_FRAME_ERRORS: u32 = 60;
 /// loop into a busy-wait.
 const ERROR_BACKOFF: Duration = Duration::from_millis(5);
 
-/// Record a failed frame. Returns `false` once failures have piled up without
-/// a single good frame in between, meaning the capture should give up.
-fn note_failure(what: &str, consecutive: &mut u32, dropped: &mut u64) -> bool {
-    *consecutive += 1;
-    *dropped += 1;
-    if *consecutive >= MAX_CONSECUTIVE_FRAME_ERRORS {
-        log::error!(
-            "camera capture stopping: {MAX_CONSECUTIVE_FRAME_ERRORS} consecutive failures ({what})"
-        );
-        return false;
-    }
-    log::warn!("camera {what}");
-    std::thread::sleep(ERROR_BACKOFF);
-    true
+fn camera_error(e: impl std::fmt::Display) -> EncodeError {
+    EncodeError::Camera(e.to_string())
 }
 
 fn requested_format() -> RequestedFormat<'static> {
     RequestedFormat::new::<RgbFormat>(RequestedFormatType::AbsoluteHighestFrameRate)
 }
 
-/// Captures the default camera and delivers an H.264 fragmented-MP4 byte stream.
-pub struct EncodedCameraSource {
-    index: u32,
-    /// What the camera reports; frames arrive at this size.
-    native_width: u32,
-    native_height: u32,
-    /// What gets encoded: the native size rounded down to even edges, which
-    /// 4:2:0 chroma requires. Frames are cropped to this when they differ.
-    width: u32,
-    height: u32,
-    fps: u32,
+/// The format to record in: the largest up to 1080p that still moves smoothly,
+/// at the rate nearest 30. Asking the camera for its fastest format instead
+/// gets 640x480 from the many webcams that only reach 60 fps there.
+fn best_format(formats: &[CameraFormat]) -> Option<CameraFormat> {
+    formats.iter().copied().max_by_key(|f| {
+        let smooth = f.frame_rate() >= 24;
+        let fits = f.width().max(f.height()) <= 1920 && f.width().min(f.height()) <= 1080;
+        let area = i64::from(f.width()) * i64::from(f.height());
+        // Of formats that are all too big, the smallest.
+        let size = if fits { area } else { -area };
+        let off = std::cmp::Reverse(f.frame_rate().abs_diff(30));
+        (smooth, fits, size, off)
+    })
 }
 
-impl EncodedCameraSource {
-    /// Probe the default camera (index 0) to learn its resolution and frame
-    /// rate, so the track manifest is known before capture starts.
-    pub fn default_camera() -> Result<Self, CaptureError> {
-        let cam = Camera::new(CameraIndex::Index(0), requested_format())
-            .map_err(|e| CaptureError::Backend(e.to_string()))?;
-        let res = cam.resolution();
-        let (native_width, native_height) = (res.width(), res.height());
-        let (width, height) = even_dims(native_width, native_height);
-        if width == 0 || height == 0 {
-            return Err(CaptureError::UnsupportedFormat);
+/// Linux lists every video device, including hardware codecs and scalers.
+#[cfg(target_os = "linux")]
+fn captures(index: u32) -> bool {
+    use v4l::capability::Flags;
+    v4l::Device::new(index as usize)
+        .and_then(|d| d.query_caps())
+        // One that can't be asked (in use, say) may still be a camera.
+        .map_or(true, |c| {
+            c.capabilities
+                .intersects(Flags::VIDEO_CAPTURE | Flags::VIDEO_CAPTURE_MPLANE)
+        })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn captures(_: u32) -> bool {
+    true
+}
+
+/// Cameras present, as `(index, name)`.
+pub fn camera_names() -> Vec<(u32, String)> {
+    nokhwa::query(ApiBackend::Auto)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|c| Some((c.index().as_index().ok()?, c.human_name())))
+        .filter(|(index, _)| captures(*index))
+        .collect()
+}
+
+/// An open camera.
+pub struct CameraFrames {
+    camera: Camera,
+    /// What the camera reports; frames arrive at this size.
+    native: (u32, u32),
+    /// The native size rounded down to even edges, which 4:2:0 chroma
+    /// requires. Frames are cropped to this when they differ.
+    size: (u32, u32),
+    fps: u32,
+    dropped: u64,
+}
+
+impl CameraFrames {
+    /// Open the camera at `index`, or the first that works.
+    pub fn open(index: Option<u32>) -> Result<Self, EncodeError> {
+        if let Some(index) = index {
+            return Self::open_one(index);
         }
-        if (width, height) != (native_width, native_height) {
-            log::info!(
-                "camera reports {native_width}x{native_height}; recording {width}x{height} \
-                 (4:2:0 needs even dimensions)"
-            );
+        let mut last = EncodeError::Camera("no camera found".into());
+        for (index, name) in camera_names() {
+            match Self::open_one(index) {
+                Ok(camera) => return Ok(camera),
+                // Some systems list codecs and scalers alongside cameras.
+                Err(e) => {
+                    log::info!("{name} is not usable as a camera: {e}");
+                    last = e;
+                }
+            }
         }
-        // Trust the camera's geometry, not its frame rate: some report 0.
-        let cfg = EncoderConfig::new(width, height, cam.frame_rate());
+        Err(last)
+    }
+
+    fn open_one(index: u32) -> Result<Self, EncodeError> {
+        let mut camera =
+            Camera::new(CameraIndex::Index(index), requested_format()).map_err(camera_error)?;
+        let formats = camera.compatible_camera_formats().unwrap_or_default();
+        if let Some(best) = best_format(&formats) {
+            let exactly = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Exact(best));
+            if let Err(e) = camera.set_camera_requset(exactly) {
+                log::warn!("camera refused {best}, using its own choice: {e}");
+            }
+        }
+        camera.open_stream().map_err(camera_error)?;
+        let native = (camera.resolution().width(), camera.resolution().height());
+        let size = even_dims(native.0, native.1);
+        if size.0 == 0 || size.1 == 0 {
+            return Err(camera_error("no picture"));
+        }
+        let fps = camera.frame_rate();
         Ok(Self {
-            index: 0,
-            native_width,
-            native_height,
-            width,
-            height,
-            fps: cfg.fps,
+            camera,
+            native,
+            size,
+            fps,
+            dropped: 0,
         })
     }
 
-    fn video_params(&self) -> VideoParams {
-        VideoParams {
-            width: self.width,
-            height: self.height,
-            frame_rate: self.fps as f32,
-            codec: "h264".into(),
-            container: "fmp4".into(),
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// As reported, which may be 0.
+    pub fn fps(&self) -> u32 {
+        self.fps
+    }
+
+    /// Wait for the next frame. An error means the camera is gone for good.
+    pub fn next_frame(&mut self) -> Result<RawFrame, EncodeError> {
+        let mut last = String::new();
+        for _ in 0..MAX_CONSECUTIVE_FRAME_ERRORS {
+            match self.try_frame() {
+                Ok(frame) => return Ok(frame),
+                Err(e) => {
+                    self.dropped += 1;
+                    log::warn!("camera frame dropped ({} so far): {e}", self.dropped);
+                    last = e.to_string();
+                    std::thread::sleep(ERROR_BACKOFF);
+                }
+            }
         }
+        Err(camera_error(format!(
+            "the camera stopped responding ({last})"
+        )))
+    }
+
+    fn try_frame(&mut self) -> Result<RawFrame, EncodeError> {
+        let rgb = self
+            .camera
+            .frame()
+            .and_then(|buffer| buffer.decode_image::<RgbFormat>())
+            .map_err(camera_error)?
+            .into_raw();
+        let (width, height) = self.size;
+        let rgb = if self.size == self.native {
+            let expected = RawFrame::expected_len(width, height);
+            if rgb.len() != expected {
+                return Err(EncodeError::FrameSize {
+                    expected,
+                    got: rgb.len(),
+                });
+            }
+            rgb
+        } else {
+            crop_rgb24(&rgb, self.native.0, self.native.1, width, height)?
+        };
+        Ok(RawFrame { width, height, rgb })
     }
 }
 
-impl Source for EncodedCameraSource {
-    fn info(&self) -> SourceInfo {
-        SourceInfo::video(self.video_params())
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nokhwa::utils::FrameFormat;
+
+    fn best(formats: &[(u32, u32, u32)]) -> (u32, u32, u32) {
+        let formats: Vec<_> = formats
+            .iter()
+            .map(|&(w, h, fps)| CameraFormat::new_from(w, h, FrameFormat::MJPEG, fps))
+            .collect();
+        let f = best_format(&formats).unwrap();
+        (f.width(), f.height(), f.frame_rate())
     }
 
-    fn start(self: Box<Self>, sink: FrameSink) -> Result<SourceHandle, CaptureError> {
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop_thread = stop.clone();
-        let this = *self;
-        let cfg = EncoderConfig::new(this.width, this.height, this.fps);
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
-
-        let join = std::thread::spawn(move || {
-            // The encoder's byte sink is the source's frame sink: fMP4 bytes go
-            // straight into the recording pipeline.
-            let mut encoder = match H264Encoder::new(cfg, sink) {
-                Ok(e) => e,
-                Err(e) => {
-                    let _ = ready_tx.send(Err(e.to_string()));
-                    return;
-                }
-            };
-            let mut cam = match Camera::new(CameraIndex::Index(this.index), requested_format()) {
-                Ok(c) => c,
-                Err(e) => {
-                    let _ = ready_tx.send(Err(e.to_string()));
-                    return;
-                }
-            };
-            // The manifest already promises the probed geometry, and every
-            // frame is validated against it below. A camera that negotiated a
-            // different mode this time would fail every one of those checks, so
-            // say so now instead of recording an empty track.
-            let res = cam.resolution();
-            if (res.width(), res.height()) != (this.native_width, this.native_height) {
-                let _ = ready_tx.send(Err(format!(
-                    "camera changed mode between probe and capture: {}x{}, expected {}x{}",
-                    res.width(),
-                    res.height(),
-                    this.native_width,
-                    this.native_height
-                )));
-                return;
-            }
-            if let Err(e) = cam.open_stream() {
-                let _ = ready_tx.send(Err(e.to_string()));
-                return;
-            }
-            let _ = ready_tx.send(Ok(()));
-
-            let native_len = RawFrame::expected_len(this.native_width, this.native_height);
-            let needs_crop = (this.width, this.height) != (this.native_width, this.native_height);
-            let mut consecutive_errors = 0u32;
-            let mut total_dropped = 0u64;
-
-            while !stop_thread.load(Ordering::SeqCst) {
-                let buffer = match cam.frame() {
-                    Ok(b) => b,
-                    Err(e) => {
-                        if note_failure(
-                            &format!("frame error: {e}"),
-                            &mut consecutive_errors,
-                            &mut total_dropped,
-                        ) {
-                            continue;
-                        }
-                        break;
-                    }
-                };
-                let rgb = match buffer.decode_image::<RgbFormat>() {
-                    Ok(img) => img.into_raw(),
-                    Err(e) => {
-                        if note_failure(
-                            &format!("frame decode error: {e}"),
-                            &mut consecutive_errors,
-                            &mut total_dropped,
-                        ) {
-                            continue;
-                        }
-                        break;
-                    }
-                };
-                if rgb.len() != native_len {
-                    if note_failure(
-                        &format!("frame is {} bytes, expected {native_len}", rgb.len()),
-                        &mut consecutive_errors,
-                        &mut total_dropped,
-                    ) {
-                        continue;
-                    }
-                    break;
-                }
-                consecutive_errors = 0;
-
-                let rgb = if needs_crop {
-                    match crop_rgb24(
-                        &rgb,
-                        this.native_width,
-                        this.native_height,
-                        this.width,
-                        this.height,
-                    ) {
-                        Ok(cropped) => cropped,
-                        Err(e) => {
-                            log::error!("camera capture stopping: {e}");
-                            break;
-                        }
-                    }
-                } else {
-                    rgb
-                };
-
-                let frame = RawFrame {
-                    width: this.width,
-                    height: this.height,
-                    rgb,
-                };
-                if let Err(e) = encoder.encode(&frame) {
-                    log::error!("camera capture stopping: encode error: {e}");
-                    break;
-                }
-            }
-
-            if total_dropped > 0 {
-                log::warn!("camera capture dropped {total_dropped} frame(s)");
-            }
-            if let Err(e) = encoder.finish() {
-                log::error!("encoder finish error: {e}");
-            }
-        });
-
-        match ready_rx.recv() {
-            Ok(Ok(())) => Ok(SourceHandle::new(stop, join)),
-            Ok(Err(e)) => Err(CaptureError::Backend(e)),
-            Err(_) => Err(CaptureError::Backend("camera thread died".into())),
-        }
+    #[test]
+    fn sharpness_beats_frame_rate_until_it_stutters() {
+        let webcam = [(640, 480, 60), (1920, 1080, 30), (1280, 720, 60)];
+        assert_eq!(best(&webcam), (1920, 1080, 30));
+        let usb2 = [(1920, 1080, 5), (1280, 720, 10), (640, 480, 30)];
+        assert_eq!(best(&usb2), (640, 480, 30));
+        let fast = [(1920, 1080, 60), (1920, 1080, 30), (3840, 2160, 30)];
+        assert_eq!(best(&fast), (1920, 1080, 30));
+        assert_eq!(
+            best(&[(3840, 2160, 30), (2560, 1440, 30)]),
+            (2560, 1440, 30)
+        );
+        assert!(best_format(&[]).is_none());
     }
 }

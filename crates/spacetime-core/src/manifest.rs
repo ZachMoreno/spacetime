@@ -115,6 +115,9 @@ pub struct TrackManifest {
     pub audio: Option<AudioParams>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub video: Option<VideoParams>,
+    /// Name of the track's media file, beside the manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     /// Ordered chunk list. `chunks[i].seq == i` holds for a well-formed track.
     pub chunks: Vec<ChunkMeta>,
     /// Sum of all chunk lengths; equals the reassembled file size.
@@ -128,6 +131,7 @@ impl TrackManifest {
             kind: TrackKind::Audio,
             audio: Some(params),
             video: None,
+            file: None,
             chunks: Vec::new(),
             total_bytes: 0,
         }
@@ -139,6 +143,7 @@ impl TrackManifest {
             kind: TrackKind::Video,
             audio: None,
             video: Some(params),
+            file: None,
             chunks: Vec::new(),
             total_bytes: 0,
         }

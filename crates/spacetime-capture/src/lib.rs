@@ -18,14 +18,16 @@ use std::thread::JoinHandle;
 use thiserror::Error;
 
 mod level;
+mod mic;
 mod sine;
 pub use level::rms_level;
+pub use mic::{Mic, MicTap};
 pub use sine::SineSource;
 
 #[cfg(feature = "cpal-backend")]
 mod cpal_source;
 #[cfg(feature = "cpal-backend")]
-pub use cpal_source::{CpalSource, default_input_name};
+pub use cpal_source::{CpalSource, Speakers, input_names, output_names};
 
 /// A callback the source invokes with each raw byte buffer it captures. For
 /// audio, buffers are interleaved PCM in the source's declared [`SampleFormat`].
@@ -116,7 +118,10 @@ impl SourceHandle {
 
     fn shutdown(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(join) = self.join.take() {
+        // The capture thread itself may drop the last reference to a source.
+        if let Some(join) = self.join.take()
+            && join.thread().id() != std::thread::current().id()
+        {
             let _ = join.join();
         }
     }

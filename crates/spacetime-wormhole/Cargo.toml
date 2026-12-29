@@ -3,13 +3,6 @@ name = "spacetime-wormhole"
 version.workspace = true
 edition = "2024"
 
-[features]
-# The LiveKit-backed MediaTransport ("the call"). On by default, but optional so
-# the iroh-backed Blobs transport can be built and tested without pulling in the
-# heavy webrtc-sys prebuilt (which some environments cannot download).
-default = ["livekit"]
-livekit = ["dep:livekit"]
-
 [dependencies]
 spacetime-core = { path = "../spacetime-core" }
 iroh = "1"
@@ -19,13 +12,13 @@ iroh-gossip = { version = "0.101", default-features = false, features = ["net"] 
 # the app crate fails to compile outright.
 yrs = { version = "0.21", features = ["sync"] }
 blake3 = "1"
+bytes = "1"
 tokio = { version = "1", features = ["sync", "rt", "io-util", "net", "time", "macros"] }
 futures-lite = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
 log = "0.4"
-livekit = { version = "0.7", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

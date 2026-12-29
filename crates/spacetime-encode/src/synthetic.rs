@@ -4,11 +4,10 @@
 //! the video path that cannot be exercised in a test or on a headless machine,
 //! and without a substitute *everything downstream of it* — chunking, transfer,
 //! host reassembly — goes untested for video too. This produces the same
-//! fragmented-MP4 byte stream [`EncodedCameraSource`] does, so the rest of the
+//! fragmented-MP4 byte stream the encoder helper does, so the rest of the
 //! pipeline can be driven end to end.
 //!
 //! [`SineSource`]: spacetime_capture::SineSource
-//! [`EncodedCameraSource`]: crate::EncodedCameraSource
 
 use crate::{EncoderConfig, H264Encoder, RawFrame};
 use spacetime_capture::{CaptureError, FrameSink, Source, SourceHandle, SourceInfo};

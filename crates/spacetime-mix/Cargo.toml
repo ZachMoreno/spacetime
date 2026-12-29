@@ -1,6 +1,18 @@
 [package]
 name = "spacetime-mix"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 
 [dependencies]
+bytes = "1"
+spacetime-core = { path = "../spacetime-core" }
+log = "0.4"
+thiserror = "2"
+# libopus, built from the source it carries (needs cmake).
+opusic-c = "1.6"
+# A pure-Rust port of WebRTC's audio processing: echo cancellation, noise
+# suppression and gain control.
+sonora = "0.3"
+# Call video only. Built from the source it carries.
+openh264 = "0.9"
+jpeg-encoder = "0.7"

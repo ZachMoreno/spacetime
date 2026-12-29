@@ -1,417 +1,300 @@
+import { Check, Copy, Crown, Mic, MicOff, PhoneOff, Settings } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { ParticipantInfo } from '../hooks/useRoom'
-import { useRecording, recordingLevel } from '../hooks/useRecording'
-import { useSession } from '../hooks/useSession'
-import {
-  useMesh,
-  setPresence,
-  publishTrack,
-  sendPrompt,
-  type PeerPresence,
-  type SharedTrack,
-  type LinkQuality,
-  type TransferProgress,
-  type Prompt,
-  type IncomingPrompt,
-} from '../hooks/usePresence'
+import type { Devices } from '../hooks/useDevices'
+import { loudness, ME, percent, studio, type Person, type Session, type Snapshot } from '../lib/studio'
+import { DevicePicker } from './DevicePicker'
+import { Picture } from './Picture'
+import { SaveStatus } from './SaveStatus'
 import { VuMeter } from './VuMeter'
 
-interface RoomProps {
-  participants: ParticipantInfo[]
-  localIdentity: string
-  onDisconnect: () => void
-}
-
-const btn =
-  'px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity disabled:opacity-40'
-
-type SessionApi = ReturnType<typeof useSession>
-
-function SessionControls({ session }: { session: SessionApi }) {
-  const { role, code, joinCode, busy, error, host, stopHosting, joinWith, leave } = session
+function InviteCode({ code, prominent = false }: { code: string; prominent?: boolean }) {
   const [copied, setCopied] = useState(false)
-  const [entry, setEntry] = useState('')
-
-  if (role === 'hosting') {
-    return (
-      <div className="flex items-center gap-2">
-        <span className="text-xs opacity-60" style={{ color: 'var(--text)' }}>
-          Session code
-        </span>
-        <code
-          className="text-xs px-2 py-1 rounded max-w-[16rem] truncate"
-          style={{ background: 'var(--code-bg)', color: 'var(--text)' }}
-          title={code ?? ''}
-        >
-          {code}
-        </code>
-        <button
-          className={btn}
-          style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}
-          onClick={() => {
-            if (code) {
-              navigator.clipboard.writeText(code)
-              setCopied(true)
-              setTimeout(() => setCopied(false), 1500)
-            }
-          }}
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-        <button className={btn} style={{ background: 'var(--code-bg)', color: 'var(--text)' }} onClick={stopHosting}>
-          End
-        </button>
-      </div>
-    )
-  }
-
-  if (role === 'guest') {
-    return (
-      <div className="flex items-center gap-2">
-        <span className="text-xs opacity-60" style={{ color: 'var(--text)' }}>
-          Streaming to host
-        </span>
-        <code className="text-xs px-2 py-1 rounded max-w-[10rem] truncate" style={{ background: 'var(--code-bg)', color: 'var(--text)' }} title={joinCode ?? ''}>
-          {joinCode}
-        </code>
-        <button className={btn} style={{ background: 'var(--code-bg)', color: 'var(--text)' }} onClick={leave}>
-          Leave
-        </button>
-      </div>
-    )
-  }
-
-  return (
-    <div className="flex items-center gap-2">
-      <button className={btn} style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }} disabled={busy} onClick={host}>
-        {busy ? 'Starting…' : 'Host session'}
-      </button>
-      <input
-        value={entry}
-        onChange={(e) => setEntry(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && joinWith(entry)}
-        placeholder="paste a code to join"
-        className="text-xs px-2 py-1.5 rounded w-44 outline-none"
-        style={{ background: 'var(--code-bg)', color: 'var(--text)', border: '1px solid var(--border)' }}
-      />
-      {error && (
-        <span className="text-xs" style={{ color: '#ef4444' }}>
-          {error}
-        </span>
-      )}
-    </div>
-  )
-}
-
-function RecordControls({ session, identity }: { session: SessionApi; identity: string }) {
-  const { role, joinCode } = session
-  const { state, summary, error, start, stop } = useRecording()
-  const recording = state === 'recording'
-
-  // While recording, poll the input level and broadcast it as presence so peers
-  // see a live mic meter.
   useEffect(() => {
-    if (!recording) return
-    const iv = setInterval(async () => {
-      await setPresence(await recordingLevel(), true)
-    }, 150)
-    return () => clearInterval(iv)
-  }, [recording])
-
-  async function toggle() {
-    if (recording) {
-      await stop()
-      await setPresence(0, false)
-    } else {
-      await start(role === 'guest' ? joinCode : undefined)
-      await setPresence(0, true)
-      // Announce this participant's audio track to the shared session list.
-      await publishTrack(`${identity}/0`, JSON.stringify({ kind: 'audio', participant: identity }))
-    }
-  }
-
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(t)
+  }, [copied])
   return (
-    <div className="flex items-center gap-3">
-      {summary && !recording && (
-        <span className="text-xs opacity-60" style={{ color: 'var(--text)' }}>
-          {(summary.total_bytes / 1024).toFixed(0)} KB · {summary.tracks} track
-          {summary.tracks !== 1 ? 's' : ''}
-        </span>
-      )}
-      {error && (
-        <span className="text-xs" style={{ color: '#ef4444' }}>
-          {error}
-        </span>
-      )}
+    <div className="flex items-center gap-2 min-w-0">
+      <code className={`truncate select-all ${prominent ? 'max-w-48 sm:max-w-md' : 'max-w-40 hidden sm:block'}`} title={code}>
+        {code}
+      </code>
       <button
-        onClick={toggle}
-        disabled={state === 'stopping'}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity"
-        style={{
-          background: recording ? '#ef4444' : 'var(--accent-bg)',
-          color: recording ? '#fff' : 'var(--accent)',
-        }}
+        className={`btn ${prominent ? 'btn-primary' : ''}`}
+        onClick={() => navigator.clipboard.writeText(code).then(() => setCopied(true))}
       >
-        <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: recording ? '#fff' : '#ef4444' }} />
-        {recording ? 'Stop' : state === 'stopping' ? 'Saving…' : 'Record'}
+        {copied ? <Check size={16} /> : <Copy size={16} />}
+        {copied ? 'Copied' : 'Copy code'}
       </button>
     </div>
   )
 }
 
-function linkBars(link: LinkQuality): number {
-  const { rtt_ms: r, relayed } = link
-  if (!relayed && r <= 80) return 3
-  if (r <= 160) return 2
-  if (r <= 400) return 1
-  return 0
+function initials(name: string) {
+  const words = name.trim().split(/\s+/)
+  return words
+    .slice(0, 2)
+    .map((w) => [...w][0] ?? '')
+    .join('')
+    .toUpperCase()
 }
 
-function LinkBars({ link }: { link: LinkQuality | null }) {
-  if (!link) return null
-  const bars = linkBars(link)
+/** Bars out of three, and the numbers behind them. */
+function LinkBars({ person }: { person: Person }) {
+  const { rtt_ms, loss, relayed } = person
+  const bars = rtt_ms > 350 || loss > 0.1 ? 1 : rtt_ms > 150 || loss > 0.03 ? 2 : 3
+  const title = `${rtt_ms} ms, ${(loss * 100).toFixed(1)}% lost, ${relayed ? 'via relay' : 'direct'}`
   return (
-    <span
-      className="flex items-end gap-px"
-      title={`${link.rtt_ms} ms${link.relayed ? ' · relayed' : ' · direct'}`}
-    >
-      {[0, 1, 2].map((i) => (
+    <span className="flex items-end gap-px" title={title} aria-label={`Connection: ${title}`}>
+      {[1, 2, 3].map((i) => (
         <span
           key={i}
           className="w-1 rounded-sm"
-          style={{ height: 4 + i * 3, background: i < bars ? '#22c55e' : 'var(--border)' }}
+          style={{ height: 2 + i * 3, background: i <= bars ? (bars > 1 ? '#22c55e' : '#f59e0b') : '#ffffff40' }}
         />
       ))}
     </span>
   )
 }
 
-function TransferBadge({ transfer, recording }: { transfer: TransferProgress | null; recording: boolean }) {
-  if (!transfer) return null
-  const kb = (transfer.sent_bytes / 1024).toFixed(0)
-  const done = !recording && transfer.sent_bytes > 0
+interface TileProps {
+  id: string
+  name: string
+  level: number
+  muted: boolean
+  cameraOn: boolean
+  recording: boolean
+  mirrored?: boolean
+  person?: Person
+}
+
+function Tile({ id, name, level, muted, cameraOn, recording, mirrored, person }: TileProps) {
+  const away = person !== undefined && !person.connected
+  const talking = !muted && loudness(level) > 0.4
+  const mic = person?.devices.find((d) => d.kind === 'audio')?.name
   return (
-    <span className="text-[10px]" style={{ color: 'var(--text)', opacity: 0.7 }}>
-      {done ? '✓' : '↑'} {kb} KB
+    <div className={`tile ${talking ? 'tile-talking' : ''}`}>
+      {cameraOn && !away ? (
+        <Picture id={id} mirrored={mirrored} />
+      ) : (
+        <div className="w-20 h-20 rounded-full flex items-center justify-center text-2xl font-semibold bg-(--accent-bg) text-(--accent)">
+          {initials(name)}
+        </div>
+      )}
+      {away && (
+        <div className="absolute inset-0 flex items-end justify-center pb-16 text-sm text-white/80">
+          Reconnecting…
+        </div>
+      )}
+      {recording && (
+        <div className="badge left-3 top-3 text-xs font-medium">
+          <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> Recording
+        </div>
+      )}
+      {person?.transfer && !recording && (
+        <div className="badge left-3 top-3 text-xs">Sending {percent(person.transfer)}%</div>
+      )}
+      <div className="badge left-3 bottom-3 text-sm" title={mic}>
+        {muted && <MicOff size={14} className="text-red-400" aria-label="Muted" />}
+        {person?.is_host && <Crown size={14} aria-label="Host" />}
+        <span className="truncate max-w-48">{person ? name : `${name} (you)`}</span>
+        {person && !away && <LinkBars person={person} />}
+      </div>
+      <div className="badge right-3 bottom-3">
+        <VuMeter level={muted ? 0 : level} />
+      </div>
+    </div>
+  )
+}
+
+function Elapsed() {
+  const [start] = useState(() => Date.now())
+  const [now, setNow] = useState(start)
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(t)
+  }, [])
+  const s = Math.floor((now - start) / 1000)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return (
+    <span className="tabular-nums">
+      {two(Math.floor(s / 3600))}:{two(Math.floor(s / 60) % 60)}:{two(s % 60)}
     </span>
   )
 }
 
-function ParticipantTile({
-  participant,
-  presence,
-  isHost,
-  onPrompt,
+/** Guests whose recording hasn't fully reached this host. */
+function unfinished(session: Session): string[] {
+  return [...new Set(session.incoming.filter((i) => !i.complete).map((i) => i.name))]
+}
+
+export function Room({
+  snapshot,
+  session,
+  devices,
 }: {
-  participant: ParticipantInfo
-  presence?: PeerPresence
-  isHost: boolean
-  onPrompt: (peer: PeerPresence) => void
+  snapshot: Snapshot
+  session: Session
+  devices: Devices
 }) {
-  const initials = participant.name
-    .split(' ')
-    .map((w) => w[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2)
-  const recording = presence?.is_recording ?? false
-  const canPrompt = isHost && !participant.isLocal && !!presence?.rpc_addr
+  const [settings, setSettings] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const { hosting, people, muted } = session
+  const { recording } = snapshot
+  const waitingFor = hosting ? unfinished(session) : []
 
-  return (
-    <div
-      className="relative flex flex-col items-center justify-center rounded-xl gap-2"
-      style={{
-        background: 'var(--code-bg)',
-        border: recording ? '1px solid #ef4444' : '1px solid var(--border)',
-        aspectRatio: '16/9',
-      }}
-    >
-      {recording && (
-        <span
-          className="absolute top-2 left-2 flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded"
-          style={{ background: '#ef4444', color: '#fff' }}
-        >
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-          REC
-        </span>
-      )}
-      {canPrompt && (
-        <button
-          className="absolute top-2 right-2 text-[10px] px-1.5 py-0.5 rounded hover:opacity-80"
-          style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}
-          onClick={() => onPrompt(presence!)}
-          title="Ask this guest to start/stop recording"
-        >
-          {recording ? 'Ask to stop' : 'Ask to record'}
-        </button>
-      )}
-      <div
-        className="w-14 h-14 rounded-full flex items-center justify-center text-lg font-semibold"
-        style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}
-      >
-        {initials}
-      </div>
-      <span className="text-sm" style={{ color: 'var(--text)' }}>
-        {participant.name}
-        {participant.isLocal && <span className="ml-1 text-xs opacity-60">(you)</span>}
-      </span>
-      {presence?.devices?.length ? (
-        <span className="text-[10px] text-center px-2 truncate max-w-full" style={{ color: 'var(--text)', opacity: 0.6 }}>
-          {presence.devices.map((d) => d.name).join(' · ')}
-        </span>
-      ) : null}
-      <div className="flex items-center gap-2">
-        <TransferBadge transfer={presence?.transfer ?? null} recording={recording} />
-        <LinkBars link={presence?.link ?? null} />
-      </div>
-      {recording && (
-        <div className="absolute bottom-2">
-          <VuMeter level={presence?.mic_level ?? 0} />
-        </div>
-      )}
-    </div>
-  )
-}
-
-function describePrompt(p: Prompt): string {
-  switch (p.kind) {
-    case 'StartRecording':
-      return 'start recording'
-    case 'StopRecording':
-      return 'stop recording'
-    case 'SwitchAudioDevice':
-      return `switch mic to "${p.value}"`
-    case 'SwitchVideoDevice':
-      return `switch camera to "${p.value}"`
-    case 'SetResolution':
-      return `set resolution to ${p.value.width}×${p.value.height}`
-    case 'Message':
-      return p.value
+  const act = async (action: Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(false)
+    }
   }
-}
-
-function PromptToast({
-  prompt,
-  onRespond,
-}: {
-  prompt: IncomingPrompt
-  onRespond: (id: string, accepted: boolean) => void
-}) {
-  return (
-    <div
-      className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-lg shadow-lg"
-      style={{ background: 'var(--code-bg)', border: '1px solid var(--border)', color: 'var(--text)' }}
-    >
-      <span className="text-sm">
-        The host asks you to <strong>{describePrompt(prompt.prompt)}</strong>
-      </span>
-      <button
-        className="px-2.5 py-1 rounded text-sm font-medium"
-        style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}
-        onClick={() => onRespond(prompt.id, true)}
-      >
-        Accept
-      </button>
-      <button
-        className="px-2.5 py-1 rounded text-sm font-medium"
-        style={{ background: 'var(--code-bg)', color: 'var(--text)', border: '1px solid var(--border)' }}
-        onClick={() => onRespond(prompt.id, false)}
-      >
-        Decline
-      </button>
-    </div>
-  )
-}
-
-function trackKind(meta: string): string {
-  try {
-    return JSON.parse(meta).kind ?? ''
-  } catch {
-    return ''
-  }
-}
-
-function TrackList({ tracks }: { tracks: SharedTrack[] }) {
-  if (tracks.length === 0) return null
-  return (
-    <div
-      className="mt-3 rounded-lg p-3 text-sm"
-      style={{ background: 'var(--code-bg)', border: '1px solid var(--border)' }}
-    >
-      <div className="text-xs font-medium mb-2 opacity-60" style={{ color: 'var(--text)' }}>
-        Session tracks ({tracks.length})
-      </div>
-      <ul className="flex flex-col gap-1">
-        {tracks.map((t) => {
-          const kind = trackKind(t.meta)
-          return (
-            <li key={t.id} className="flex items-center gap-2" style={{ color: 'var(--text)' }}>
-              <span className="font-mono text-xs">{t.id}</span>
-              {kind && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>
-                  {kind}
-                </span>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-    </div>
-  )
-}
-
-export function Room({ participants, localIdentity, onDisconnect }: RoomProps) {
-  const cols = Math.max(1, Math.ceil(Math.sqrt(participants.length)))
-  const session = useSession(localIdentity)
-  const { presence, tracks, prompt, respondPrompt } = useMesh()
-  const isHost = session.role === 'hosting'
-
-  const askPeer = (peer: PeerPresence) => {
-    if (!peer.rpc_addr) return
-    const p: Prompt = peer.is_recording ? { kind: 'StopRecording' } : { kind: 'StartRecording' }
-    sendPrompt(peer.rpc_addr, p).catch(() => {})
+  const leave = () => {
+    // Ending it now would cut off files still on their way.
+    if (hosting && (recording || waitingFor.length > 0) && !confirming) setConfirming(true)
+    else act(studio.leave())
   }
 
+  const count = people.length + 1
+  const columns =
+    count === 1
+      ? 'max-w-[760px]'
+      : count === 2
+        ? 'landscape:grid-cols-2'
+        : count <= 4
+          ? 'grid-cols-2'
+          : 'grid-cols-2 lg:grid-cols-3'
   return (
-    <div className="flex flex-col min-h-screen" style={{ background: 'var(--bg)' }}>
+    <>
       <header
-        className="flex items-center justify-between px-6 py-3 border-b"
-        style={{ borderColor: 'var(--border)' }}
+        className="flex items-center justify-between gap-3 px-3 sm:px-5 h-14 border-b border-(--border)"
+        data-tauri-drag-region
       >
-        <span className="text-sm font-medium" style={{ color: 'var(--text-h)' }}>
-          {participants.length} participant{participants.length !== 1 ? 's' : ''}
+        <span className="font-medium text-(--text-h) truncate">
+          {hosting ? 'Your session' : `${people.find((p) => p.is_host)?.name ?? 'Session'}`}
         </span>
-        <div className="flex items-center gap-3">
-          <SessionControls session={session} />
-          <RecordControls session={session} identity={localIdentity} />
-          <button
-            onClick={onDisconnect}
-            className="px-3 py-1.5 rounded-md text-sm font-medium hover:opacity-80 transition-opacity"
-            style={{ background: '#ef4444', color: '#fff' }}
-          >
-            Leave
-          </button>
-        </div>
+        {recording && (
+          <span className="flex items-center gap-2 text-red-500 font-medium">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> <Elapsed />
+          </span>
+        )}
+        {count > 1 ? <InviteCode code={session.code} /> : <span />}
       </header>
 
-      <main className="flex-1 p-4">
+      <main className="flex-1 min-h-0 flex flex-col items-center justify-center-safe gap-5 p-3 sm:p-5 overflow-auto">
+        {session.over && (
+          <p className="text-(--text-h)">The host ended the session.</p>
+        )}
         <div
-          className="grid gap-3 h-full"
-          style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}
+          className={`grid gap-3 sm:gap-4 w-full ${count > 1 ? "max-w-[1500px]" : ""} ${columns}`}
         >
-          {participants.map((p) => (
-            <ParticipantTile
-              key={p.identity}
-              participant={p}
-              presence={presence[p.identity]}
-              isHost={isHost}
-              onPrompt={askPeer}
+          {people.map((p) => (
+            <Tile
+              key={p.id}
+              id={p.id}
+              name={p.name}
+              level={p.level}
+              muted={p.muted}
+              cameraOn={p.camera_on}
+              recording={p.recording}
+              person={p}
             />
           ))}
+          <Tile
+            id={ME}
+            name={session.name}
+            level={snapshot.level}
+            muted={muted}
+            cameraOn={snapshot.camera_on}
+            recording={recording}
+            mirrored={devices.facingMe}
+          />
         </div>
-        <TrackList tracks={tracks} />
+        {count === 1 && !session.over && (
+          <div className="flex flex-col items-center gap-3">
+            <p>{hosting ? 'Send this code to your guests.' : 'Connecting to the host…'}</p>
+            {hosting && <InviteCode code={session.code} prominent />}
+          </div>
+        )}
+        {settings && (
+          <div className="w-full max-w-3xl">
+            <DevicePicker devices={devices} snapshot={snapshot} />
+          </div>
+        )}
       </main>
-      {prompt && <PromptToast prompt={prompt} onRespond={respondPrompt} />}
-    </div>
+
+      <footer className="flex flex-col md:grid md:grid-cols-[1fr_auto_1fr] items-center gap-3 px-3 sm:px-5 py-3 border-t border-(--border)">
+        <div>
+          <SaveStatus snapshot={snapshot} />
+          {!recording && waitingFor.length > 0 && (
+            <p className="text-sm text-amber-500 text-left">
+              Still receiving files from {waitingFor.join(', ')}.
+            </p>
+          )}
+          {error && <p className="text-sm text-red-500 text-left">{error}</p>}
+        </div>
+        <div className="flex flex-wrap justify-center items-center gap-2">
+          <button
+            className={`btn ${muted ? 'btn-danger' : ''}`}
+            onClick={() => act(studio.mute(!muted))}
+            title="Mutes you on the call. Recording isn't affected."
+          >
+            {muted ? <MicOff size={18} /> : <Mic size={18} />}
+            {muted ? 'Unmute' : 'Mute'}
+          </button>
+          {hosting ? (
+            <button
+              className={`btn ${recording ? 'btn-danger' : 'btn-primary'}`}
+              disabled={busy}
+              onClick={() => act(studio.record(!recording))}
+            >
+              <span className={`w-3 h-3 bg-current ${recording ? 'rounded-xs' : 'rounded-full'}`} />
+              {recording ? 'Stop recording' : 'Record everyone'}
+            </button>
+          ) : (
+            recording &&
+            // With the host gone, nobody else can stop it.
+            !people.some((p) => p.is_host && p.connected) && (
+              <button className="btn btn-danger" disabled={busy} onClick={() => act(studio.record(false))}>
+                Stop recording
+              </button>
+            )
+          )}
+          <button
+            className="btn"
+            aria-label="Devices"
+            aria-pressed={settings}
+            onClick={() => setSettings(!settings)}
+          >
+            <Settings size={18} />
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center justify-center md:justify-end gap-2">
+          {confirming && (
+            <>
+              <span className="text-sm text-(--text)">
+                {recording
+                  ? 'This stops the recording before guests finish sending.'
+                  : `Files from ${waitingFor.join(', ')} are incomplete.`}
+              </span>
+              <button className="btn" onClick={() => setConfirming(false)}>
+                Stay
+              </button>
+            </>
+          )}
+          <button className="btn btn-danger" disabled={busy} onClick={leave}>
+            <PhoneOff size={18} />
+            {confirming ? 'End anyway' : hosting ? 'End session' : 'Leave'}
+          </button>
+        </div>
+      </footer>
+    </>
   )
 }

@@ -1,0 +1,948 @@
+//! A whole recording studio, minus the window.
+//!
+//! [`Studio`] ties the pieces together: devices, the live call, recording, and
+//! collecting everyone's files on the host. The app is a thin layer of buttons
+//! over it, and because it needs no window, tests can run entire sessions.
+//!
+//! ```text
+//!   microphone ─┬─▶ recording ──▶ disk ──▶ upload to host
+//!               └─▶ call audio ─▶ everyone
+//!   camera ─────┬─▶ recording (full quality)
+//!               └─▶ call video (small)
+//! ```
+//!
+//! The two branches share a device and nothing else. Whatever the call goes
+//! through, the recording doesn't notice.
+//!
+//! Recording follows the host: its "recording" state reaches every guest, and
+//! their studios start and stop to match, including anyone who joins late.
+
+use anyhow::{Context, Result, anyhow, ensure};
+use serde::{Deserialize, Serialize};
+#[cfg(feature = "devices")]
+use spacetime_capture::{CpalSource, Speakers};
+use spacetime_capture::{Mic, MicTap, SineSource, Source};
+use spacetime_core::manifest::SampleFormat;
+use spacetime_mix::LiveAudio;
+use spacetime_record::{
+    Collector, CollectorHandle, Pace, Recorder, RecorderConfig, Upload, UploadStatus,
+};
+use spacetime_wormhole::{
+    CallEvent, DeviceInfo, EndpointAddr, EndpointId, Node, NodeConfig, PresenceState,
+    TransferProgress, bind_endpoint,
+};
+use std::collections::BTreeMap;
+use std::hash::{BuildHasher, RandomState};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
+
+pub mod camera;
+mod fmp4;
+mod pictures;
+mod video;
+pub use camera::{Camera, CameraName, CameraSystem, locate_helper};
+pub use pictures::Pictures;
+pub use video::ME;
+use video::{VideoIn, VideoOut};
+
+/// How often presence is refreshed and the network's health considered.
+const HEARTBEAT: Duration = Duration::from_millis(100);
+/// How long someone who dropped out stays on screen, in case they're back.
+const MISSED_FOR: Duration = Duration::from_secs(20);
+/// Extra round-trip time that means our own upload is hurting the call.
+const SUFFERING: Duration = Duration::from_millis(120);
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Recordings go here, in a folder per hosted session.
+    pub out_dir: PathBuf,
+    /// The `spacetime-encoder` helper. Without one there is no camera.
+    pub encoder: PathBuf,
+    /// Used instead of the helper, where the app reaches cameras itself.
+    pub cameras: Option<Arc<dyn CameraSystem>>,
+    /// Stay on this machine: no relays, no discovery. For tests.
+    pub local: bool,
+    /// Use a generated tone and test pattern instead of real devices.
+    pub synthetic: bool,
+}
+
+/// Which camera to use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraChoice {
+    /// The first that works.
+    #[default]
+    Auto,
+    Off,
+    Index(u32),
+}
+
+/// Devices to use. `None` means the system default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub microphone: Option<String>,
+    pub speaker: Option<String>,
+    pub camera: CameraChoice,
+}
+
+/// Devices there are to choose from.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Available {
+    pub microphones: Vec<String>,
+    pub speakers: Vec<String>,
+    pub cameras: Vec<CameraName>,
+}
+
+/// Someone else in the session.
+#[derive(Clone, Debug, Serialize)]
+pub struct PersonView {
+    pub id: String,
+    pub name: String,
+    pub is_host: bool,
+    /// False while they've dropped out and may return.
+    pub connected: bool,
+    pub level: f32,
+    pub muted: bool,
+    pub camera_on: bool,
+    pub recording: bool,
+    pub devices: Vec<DeviceInfo>,
+    pub transfer: Option<TransferProgress>,
+    pub rtt_ms: u32,
+    pub relayed: bool,
+    /// Fraction of their voice lost on the way here.
+    pub loss: f32,
+}
+
+/// A guest's recording as it has arrived at this host.
+#[derive(Clone, Debug, Serialize)]
+pub struct Incoming {
+    pub name: String,
+    pub bytes: u64,
+    pub complete: bool,
+}
+
+/// Everything a UI shows.
+#[derive(Clone, Debug, Serialize)]
+pub struct Snapshot {
+    /// `None` outside a session.
+    pub session: Option<SessionView>,
+    pub microphone: Option<String>,
+    pub level: f32,
+    pub camera_on: bool,
+    /// Why a device isn't working, by kind.
+    pub device_problems: BTreeMap<&'static str, String>,
+    pub recording: bool,
+    /// What has gone wrong with the recording under way.
+    pub recording_problems: Vec<String>,
+    /// Our own uploads that haven't finished, and why if they are stuck.
+    pub uploading: Option<TransferProgress>,
+    pub upload_problem: Option<String>,
+    pub saved: Option<Saved>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SessionView {
+    pub code: String,
+    pub hosting: bool,
+    pub name: String,
+    pub muted: bool,
+    /// A guest whose host has ended the session.
+    pub over: bool,
+    pub people: Vec<PersonView>,
+    pub incoming: Vec<Incoming>,
+}
+
+/// The last finished recording.
+#[derive(Clone, Debug, Serialize)]
+pub struct Saved {
+    pub folder: PathBuf,
+    pub tracks: usize,
+    pub bytes: u64,
+    pub problems: Vec<String>,
+}
+
+#[derive(Default)]
+struct Devices {
+    choice: Choice,
+    mic: Option<Mic>,
+    camera: Option<Camera>,
+    problems: BTreeMap<&'static str, String>,
+}
+
+struct Person {
+    name: String,
+    state: PresenceState,
+    lost_at: Option<Instant>,
+}
+
+type People = Arc<Mutex<BTreeMap<EndpointId, Person>>>;
+type Audio = LiveAudio<EndpointId>;
+
+struct Session {
+    node: Node,
+    name: String,
+    code: String,
+    /// The host, if that isn't us.
+    host: Option<EndpointAddr>,
+    muted: bool,
+    over: Arc<Mutex<bool>>,
+    people: People,
+    collector: Option<CollectorHandle>,
+    dir: PathBuf,
+    audio: Arc<Audio>,
+    mic_tap: Option<MicTap>,
+    #[cfg(feature = "devices")]
+    speakers: Option<Speakers>,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.tasks.iter().for_each(|t| t.abort());
+    }
+}
+
+struct Inner {
+    options: Options,
+    pictures: Pictures,
+    video: VideoOut,
+    /// Locked in this order, when more than one is needed.
+    session: AsyncMutex<Option<Session>>,
+    recorder: AsyncMutex<Option<Recorder>>,
+    devices: AsyncMutex<Devices>,
+    uploads: Mutex<Vec<Upload>>,
+    saved: Mutex<Option<Saved>>,
+    pace: Pace,
+}
+
+/// The app's one studio. Cheap to clone; must be created inside a tokio
+/// runtime.
+#[derive(Clone)]
+pub struct Studio(Arc<Inner>);
+
+/// Readable and unique, so two people pressing record at once don't collide.
+fn new_id() -> String {
+    let nonce = RandomState::new().hash_one(0u8) as u16;
+    let now = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    format!("{now}-{nonce:04x}")
+}
+
+/// What the host reads out to guests: its id, or `id@ip:port` when there is no
+/// discovery to look the address up.
+fn code_for(addr: &EndpointAddr, local: bool) -> String {
+    match addr.ip_addrs().next().filter(|_| local) {
+        Some(ip) => format!("{}@{ip}", addr.id),
+        None => addr.id.to_string(),
+    }
+}
+
+fn parse_code(code: &str) -> Result<EndpointAddr> {
+    let code = code.trim();
+    let (id, ip) = match code.split_once('@') {
+        Some((id, ip)) => (id, Some(ip)),
+        None => (code, None),
+    };
+    let wrong = "That session code isn't right. Paste the whole code from the host.";
+    let mut addr = EndpointAddr::new(id.parse().map_err(|_| anyhow!(wrong))?);
+    if let Some(ip) = ip {
+        addr = addr.with_ip_addr(ip.parse().map_err(|_| anyhow!(wrong))?);
+    }
+    Ok(addr)
+}
+
+impl Studio {
+    pub fn new(options: Options) -> Self {
+        let pictures = Pictures::default();
+        let studio = Self(Arc::new(Inner {
+            video: VideoOut::start(pictures.clone()),
+            pictures,
+            options,
+            session: AsyncMutex::default(),
+            recorder: AsyncMutex::default(),
+            devices: AsyncMutex::default(),
+            uploads: Mutex::default(),
+            saved: Mutex::default(),
+            pace: Pace::default(),
+        }));
+        tokio::spawn(heartbeat(Arc::downgrade(&studio.0)));
+        studio
+    }
+
+    pub fn pictures(&self) -> &Pictures {
+        &self.0.pictures
+    }
+
+    /// Devices to choose from.
+    pub async fn available(&self) -> Available {
+        let options = self.0.options.clone();
+        blocking(move || {
+            let mut found = Available {
+                cameras: match &options.cameras {
+                    Some(system) => system.list(),
+                    None => camera::list(&options.encoder),
+                },
+                ..Default::default()
+            };
+            #[cfg(feature = "devices")]
+            if !options.synthetic {
+                found.microphones = spacetime_capture::input_names();
+                found.speakers = spacetime_capture::output_names();
+            }
+            if options.synthetic {
+                found.microphones = vec!["Synthetic tone".into()];
+                found.cameras = vec![CameraName {
+                    index: 0,
+                    name: "Synthetic pattern".into(),
+                }];
+            }
+            Ok(found)
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// Open these devices and close any others. Problems with individual
+    /// devices are reported in the snapshot, since the rest still work.
+    pub async fn choose(&self, choice: Choice) -> Result<()> {
+        let mut session = self.0.session.lock().await;
+        let recording = self.0.recorder.lock().await.is_some();
+        let mut devices = self.0.devices.lock().await;
+        let new_mic = devices.mic.is_none() || choice.microphone != devices.choice.microphone;
+        let dead_camera = devices
+            .camera
+            .as_ref()
+            .is_some_and(|c| c.failure().is_some());
+        let new_camera = choice.camera != devices.choice.camera
+            || dead_camera
+            || (devices.camera.is_none() && choice.camera != CameraChoice::Off);
+        ensure!(
+            !recording || !(new_mic || new_camera),
+            "Stop recording before changing the microphone or camera."
+        );
+
+        if new_mic {
+            if let Some(session) = session.as_mut() {
+                session.mic_tap = None;
+            }
+            // Closed first: some systems won't open a device twice.
+            devices.mic = None;
+            let (name, synthetic) = (choice.microphone.clone(), self.0.options.synthetic);
+            let opened = blocking(move || open_mic(name.as_deref(), synthetic)).await;
+            devices.mic = keep(&mut devices.problems, "microphone", opened);
+        }
+        if new_camera {
+            devices.camera = None;
+            self.0.pictures.clear(ME);
+            devices.problems.remove("camera");
+            let index = match choice.camera {
+                CameraChoice::Off => None,
+                CameraChoice::Auto => Some(None),
+                CameraChoice::Index(n) => Some(Some(n)),
+            };
+            if let Some(index) = index {
+                let (options, video) = (self.0.options.clone(), self.0.video.clone());
+                let opened = blocking(move || {
+                    let show = move |picture| video.picture(picture);
+                    if let Some(system) = &options.cameras {
+                        return Ok(Camera::open_builtin(system.as_ref(), index, show)?);
+                    }
+                    ensure!(options.encoder.exists(), "this build has no video support");
+                    Ok(Camera::open(
+                        &options.encoder,
+                        index,
+                        options.synthetic,
+                        show,
+                    )?)
+                })
+                .await;
+                devices.camera = keep(&mut devices.problems, "camera", opened);
+            }
+        }
+        let new_speaker = choice.speaker != devices.choice.speaker;
+        devices.choice = choice;
+        if let Some(session) = session.as_mut() {
+            connect_devices(session, &mut devices, new_mic, new_speaker).await;
+        }
+        Ok(())
+    }
+
+    /// Start a session of our own. Returns the code that lets others in.
+    pub async fn host(&self, name: String) -> Result<String> {
+        self.enter(name, None).await
+    }
+
+    /// Join the session `code` belongs to.
+    pub async fn join(&self, name: String, code: &str) -> Result<()> {
+        let host = parse_code(code)?;
+        self.enter(name, Some(host)).await.map(drop)
+    }
+
+    async fn enter(&self, name: String, host: Option<EndpointAddr>) -> Result<String> {
+        let name = name.trim().to_string();
+        ensure!(!name.is_empty(), "Enter your name first.");
+        let mut session = self.0.session.lock().await;
+        ensure!(session.is_none(), "Already in a session.");
+
+        let options = &self.0.options;
+        let mut dir = options.out_dir.clone();
+        let (mut collector, mut recordings) = (None, None);
+        if host.is_none() {
+            dir = dir.join(format!("session-{}", new_id()));
+            let (handle, receiver) = Collector::shared(&dir)?;
+            (collector, recordings) = (Some(handle), Some(receiver));
+        }
+
+        // The engine needs the call to send to, which needs the engine to
+        // deliver to. The call holds it weakly, so leaving frees both.
+        let call = Arc::new(OnceLock::<spacetime_wormhole::Call>::new());
+        let audio = {
+            let call = call.clone();
+            Arc::new(LiveAudio::start(move |packet| {
+                if let Some(call) = call.get() {
+                    call.send_audio(packet);
+                }
+            })?)
+        };
+        let people = People::default();
+        let (events_tx, events) = mpsc::unbounded_channel();
+        let on_call = {
+            let audio = Arc::downgrade(&audio);
+            let (video_out, call) = (self.0.video.clone(), Arc::downgrade(&call));
+            let video_in = VideoIn::new(self.0.pictures.clone());
+            Arc::new(move |event: CallEvent| match event {
+                CallEvent::Audio { peer, packet } => {
+                    if let Some(audio) = audio.upgrade() {
+                        audio.receive(peer, packet);
+                    }
+                }
+                CallEvent::Video { peer, frame } => {
+                    let call = call.upgrade();
+                    if let Some(call) = call.as_ref().and_then(|c| c.get())
+                        && !video_in.receive(peer, frame, call)
+                    {
+                        call.want_keyframe(peer);
+                    }
+                }
+                CallEvent::KeyframeWanted => video_out.want_keyframe(),
+                other => {
+                    if let CallEvent::Left { peer, .. } = &other {
+                        video_in.left(*peer);
+                        if let Some(audio) = audio.upgrade() {
+                            audio.left(*peer);
+                        }
+                    }
+                    let _ = events_tx.send(other);
+                }
+            })
+        };
+        let endpoint = bind_endpoint(options.local).await?;
+        let node = Node::spawn(
+            endpoint,
+            options.local,
+            NodeConfig {
+                name: name.clone(),
+                on_call,
+                recordings,
+            },
+        );
+        let _ = call.set(node.call().clone());
+        let code = match &host {
+            Some(host) => code_for(host, options.local),
+            None => match node.addr().await {
+                Ok(addr) => code_for(&addr, options.local),
+                Err(e) => {
+                    node.close().await;
+                    let _ = std::fs::remove_dir(&dir);
+                    return Err(e.context("Couldn't start a session"));
+                }
+            },
+        };
+
+        let over = Arc::new(Mutex::new(false));
+        let follow = tokio::spawn(follow(
+            Arc::downgrade(&self.0),
+            host.as_ref().map(|h| h.id),
+            people.clone(),
+            over.clone(),
+            events,
+        ));
+        let mut new = Session {
+            node,
+            name,
+            code: code.clone(),
+            host: host.clone(),
+            muted: false,
+            over,
+            people,
+            collector,
+            dir,
+            audio,
+            mic_tap: None,
+            #[cfg(feature = "devices")]
+            speakers: None,
+            // Keeps the call reachable from the callbacks until we leave.
+            tasks: vec![
+                follow,
+                tokio::spawn(async move {
+                    let _call = call;
+                    std::future::pending::<()>().await
+                }),
+            ],
+        };
+        connect_devices(&mut new, &mut *self.0.devices.lock().await, true, true).await;
+        self.0.video.set_call(Some(new.node.call().clone()));
+        if let Some(host) = host {
+            new.node.call().join(host);
+        }
+        *session = Some(new);
+        Ok(code)
+    }
+
+    /// Leave, or as host, end the session. Finishes any recording first. Our
+    /// own uploads carry on; guests' uploads to us can't.
+    pub async fn leave(&self) -> Result<()> {
+        let stopped = self.stop_recording().await;
+        let Some(mut session) = self.0.session.lock().await.take() else {
+            return stopped;
+        };
+        self.0.video.set_call(None);
+        session.mic_tap = None;
+        session.node.close().await;
+        if let Some(collector) = session.collector.take() {
+            collector.finalize().await?;
+            // Only succeeds if nothing was ever recorded.
+            let _ = std::fs::remove_dir(&session.dir);
+        }
+        stopped
+    }
+
+    pub async fn mute(&self, muted: bool) {
+        if let Some(session) = self.0.session.lock().await.as_mut() {
+            session.muted = muted;
+            session.audio.set_muted(muted);
+        }
+    }
+
+    /// Record our microphone and camera. When hosting, everyone else's studio
+    /// follows.
+    pub async fn start_recording(&self) -> Result<()> {
+        let session = self.0.session.lock().await;
+        let mut recorder = self.0.recorder.lock().await;
+        if recorder.is_some() {
+            return Ok(());
+        }
+        let session = session.as_ref().context("Not in a session.")?;
+        let devices = self.0.devices.lock().await;
+        let mic = devices
+            .mic
+            .as_ref()
+            .context("There is no microphone to record.")?;
+        let mut sources = vec![mic.source()];
+        if let Some(camera) = devices.camera.as_ref().filter(|c| c.failure().is_none()) {
+            sources.push(camera.source());
+        }
+        let mut cfg = RecorderConfig::new(new_id(), &session.name, &session.dir)
+            .local_transport(self.0.options.local);
+        cfg.pace = self.0.pace.clone();
+        if let Some(host) = &session.host {
+            let links = session.node.call().links();
+            cfg.clock_offset_ms = links
+                .iter()
+                .find(|l| l.peer == host.id)
+                .and_then(|l| l.clock_offset_us)
+                .map_or(0, |us| us / 1000);
+            cfg = cfg.with_host(host.clone());
+        }
+        *recorder = Some(Recorder::start(cfg, sources).await?);
+        *self.0.saved.lock().unwrap() = None;
+        Ok(())
+    }
+
+    /// Stop and finalize the files. Uploading continues in the background.
+    pub async fn stop_recording(&self) -> Result<()> {
+        // Held throughout, so nothing starts another until this one is saved.
+        let mut slot = self.0.recorder.lock().await;
+        let Some(recorder) = slot.take() else {
+            return Ok(());
+        };
+        let folder = recorder.folder().to_path_buf();
+        let finished = recorder.stop().await?;
+        self.0.uploads.lock().unwrap().extend(finished.upload);
+        let tracks = &finished.manifest.tracks;
+        *self.0.saved.lock().unwrap() = Some(Saved {
+            folder,
+            tracks: tracks.len(),
+            bytes: tracks.values().map(|t| t.total_bytes).sum(),
+            problems: finished.problems,
+        });
+        Ok(())
+    }
+
+    pub async fn snapshot(&self) -> Snapshot {
+        let session = self.0.session.lock().await;
+        let recorder = self.0.recorder.lock().await;
+        let devices = self.0.devices.lock().await;
+        let mut device_problems = devices.problems.clone();
+        let camera_failure = devices.camera.as_ref().map(Camera::failure);
+        if let Some(Some(why)) = &camera_failure {
+            device_problems.insert("camera", why.clone());
+        }
+        let current = recorder.as_ref().and_then(Recorder::upload);
+        let uploads = self.0.uploads.lock().unwrap();
+        let mut upload_problem = None;
+        for upload in uploads.iter().chain(current) {
+            match upload.status() {
+                UploadStatus::Connecting(Some(why)) | UploadStatus::Failed(why) => {
+                    upload_problem.get_or_insert(why);
+                }
+                _ => {}
+            }
+        }
+        Snapshot {
+            session: session.as_ref().map(Session::view),
+            microphone: devices.mic.as_ref().map(|m| m.name().to_string()),
+            level: devices.mic.as_ref().map_or(0.0, Mic::level),
+            camera_on: camera_failure == Some(None),
+            device_problems,
+            recording: recorder.is_some(),
+            recording_problems: recorder
+                .as_ref()
+                .map(Recorder::problems)
+                .unwrap_or_default(),
+            uploading: total(uploads.iter().chain(current)),
+            upload_problem,
+            saved: self.0.saved.lock().unwrap().clone(),
+        }
+    }
+}
+
+impl Session {
+    fn view(&self) -> SessionView {
+        let links: BTreeMap<_, _> = self
+            .node
+            .call()
+            .links()
+            .into_iter()
+            .map(|l| (l.peer, l))
+            .collect();
+        let heard = self.audio.stats();
+        let people = self.people.lock().unwrap();
+        let mut people: Vec<_> = people
+            .iter()
+            .map(|(id, p)| {
+                let link = links.get(id);
+                let heard = heard.get(id).copied().unwrap_or_default();
+                PersonView {
+                    id: id.to_string(),
+                    name: p.name.clone(),
+                    is_host: self.host.as_ref().is_some_and(|h| h.id == *id),
+                    connected: p.lost_at.is_none(),
+                    level: heard.level,
+                    muted: p.state.muted,
+                    camera_on: p.state.camera_on,
+                    recording: p.state.is_recording,
+                    devices: p.state.devices.clone(),
+                    transfer: p.state.transfer,
+                    rtt_ms: link.map_or(0, |l| l.rtt.as_millis() as u32),
+                    relayed: link.is_some_and(|l| l.relayed),
+                    loss: heard.loss,
+                }
+            })
+            .collect();
+        people.sort_by(|a, b| (!a.is_host, &a.name, &a.id).cmp(&(!b.is_host, &b.name, &b.id)));
+        let received = self.collector.iter().flat_map(CollectorHandle::received);
+        SessionView {
+            code: self.code.clone(),
+            hosting: self.host.is_none(),
+            name: self.name.clone(),
+            muted: self.muted,
+            over: *self.over.lock().unwrap(),
+            people,
+            incoming: received
+                .map(|r| Incoming {
+                    name: r.participant,
+                    bytes: r.bytes,
+                    complete: r.complete,
+                })
+                .collect(),
+        }
+    }
+}
+
+fn total<'a>(uploads: impl Iterator<Item = &'a Upload>) -> Option<TransferProgress> {
+    uploads
+        .filter(|u| u.status() != UploadStatus::Complete)
+        .map(Upload::progress)
+        .reduce(|a, b| TransferProgress {
+            sent_bytes: a.sent_bytes + b.sent_bytes,
+            total_bytes: a.total_bytes + b.total_bytes,
+        })
+}
+
+fn keep<T>(
+    problems: &mut BTreeMap<&'static str, String>,
+    kind: &'static str,
+    opened: Result<T>,
+) -> Option<T> {
+    match opened {
+        Ok(device) => {
+            problems.remove(kind);
+            Some(device)
+        }
+        Err(e) => {
+            log::warn!("{kind}: {e:#}");
+            problems.insert(kind, format!("{e:#}"));
+            None
+        }
+    }
+}
+
+fn open_mic(name: Option<&str>, synthetic: bool) -> Result<Mic> {
+    if synthetic {
+        let tone: Box<dyn Source> = Box::new(SineSource::tone(48_000, SampleFormat::F32));
+        return Ok(Mic::open("Synthetic tone", tone)?);
+    }
+    #[cfg(feature = "devices")]
+    {
+        let device = CpalSource::open(name)?;
+        let name = device.name();
+        Ok(Mic::open(name, Box::new(device))?)
+    }
+    #[cfg(not(feature = "devices"))]
+    {
+        let _ = name;
+        anyhow::bail!("this build has no audio support")
+    }
+}
+
+/// Plug whatever has changed into the call.
+async fn connect_devices(
+    session: &mut Session,
+    devices: &mut Devices,
+    new_mic: bool,
+    new_speaker: bool,
+) {
+    if new_mic {
+        session.mic_tap = devices.mic.as_ref().map(|mic| {
+            let mut inlet = session.audio.microphone(mic.params().clone());
+            mic.listen(Box::new(move |pcm| inlet.push(&pcm)))
+        });
+    }
+    #[cfg(feature = "devices")]
+    if new_speaker {
+        session.speakers = None;
+        let (audio, name) = (session.audio.clone(), devices.choice.speaker.clone());
+        let opened = blocking(move || {
+            let opened = Speakers::open(name.as_deref(), |rate, channels| {
+                let mut feed = audio.speaker(rate, channels);
+                move |out: &mut [f32]| feed.fill(out)
+            });
+            if opened.is_err() {
+                audio.no_speaker();
+            }
+            Ok(opened?)
+        });
+        // The synthetic studio is silent: nobody asked to hear a tone.
+        session.speakers = if devices.is_synthetic() {
+            None
+        } else {
+            keep(&mut devices.problems, "speaker", opened.await)
+        };
+    }
+    #[cfg(not(feature = "devices"))]
+    let _ = new_speaker;
+}
+
+impl Devices {
+    #[cfg(feature = "devices")]
+    fn is_synthetic(&self) -> bool {
+        self.mic
+            .as_ref()
+            .is_some_and(|m| m.name() == "Synthetic tone")
+    }
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| anyhow!("device thread panicked: {e}"))?
+}
+
+/// Keep track of who is here, and record when the host does.
+async fn follow(
+    studio: std::sync::Weak<Inner>,
+    host: Option<EndpointId>,
+    people: People,
+    over: Arc<Mutex<bool>>,
+    mut events: mpsc::UnboundedReceiver<CallEvent>,
+) {
+    let mut host_recording = false;
+    while let Some(event) = events.recv().await {
+        let mut recording = host_recording;
+        match event {
+            CallEvent::Joined { peer, name } => {
+                let mut people = people.lock().unwrap();
+                let state = people
+                    .remove(&peer)
+                    .map_or_else(|| PresenceState::new(peer.to_string()), |p| p.state);
+                let person = Person {
+                    name,
+                    state,
+                    lost_at: None,
+                };
+                people.insert(peer, person);
+            }
+            CallEvent::Left { peer, hung_up } => {
+                if hung_up {
+                    people.lock().unwrap().remove(&peer);
+                    if Some(peer) == host {
+                        *over.lock().unwrap() = true;
+                        recording = false;
+                    }
+                } else if let Some(p) = people.lock().unwrap().get_mut(&peer) {
+                    // Losing the host's connection is no reason to stop.
+                    p.lost_at = Some(Instant::now());
+                }
+            }
+            CallEvent::State { peer, state } => {
+                if Some(peer) == host {
+                    recording = state.is_recording;
+                }
+                if let Some(p) = people.lock().unwrap().get_mut(&peer) {
+                    p.state = *state;
+                }
+            }
+            _ => {}
+        }
+        if recording != host_recording {
+            host_recording = recording;
+            let Some(studio) = studio.upgrade().map(Studio) else {
+                return;
+            };
+            let result = if recording {
+                studio.start_recording().await
+            } else {
+                studio.stop_recording().await
+            };
+            if let Err(e) = result {
+                log::error!("following the host's recording: {e:#}");
+                *studio.0.saved.lock().unwrap() = Some(Saved {
+                    folder: studio.0.options.out_dir.clone(),
+                    tracks: 0,
+                    bytes: 0,
+                    problems: vec![format!("{e:#}")],
+                });
+            }
+        }
+    }
+}
+
+/// Tell everyone how we're doing, and keep our upload from spoiling the call.
+async fn heartbeat(studio: std::sync::Weak<Inner>) {
+    let mut tick = tokio::time::interval(HEARTBEAT);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut told = None;
+    // The quickest round trip to each person: what the path is capable of.
+    let mut best: BTreeMap<EndpointId, Duration> = BTreeMap::new();
+    let mut sent: std::collections::VecDeque<u64> = Default::default();
+    loop {
+        tick.tick().await;
+        let Some(studio) = studio.upgrade() else {
+            return;
+        };
+        let session = studio.session.lock().await;
+        let recorder = studio.recorder.lock().await;
+        let transfer = {
+            let mut uploads = studio.uploads.lock().unwrap();
+            uploads.retain(|u| u.status() != UploadStatus::Complete);
+            total(
+                uploads
+                    .iter()
+                    .chain(recorder.as_ref().and_then(Recorder::upload)),
+            )
+        };
+        let Some(session) = session.as_ref() else {
+            told = None;
+            best.clear();
+            studio.pace.adjust(false, 0);
+            continue;
+        };
+
+        let devices = studio.devices.lock().await;
+        let camera_on = devices
+            .camera
+            .as_ref()
+            .is_some_and(|c| c.failure().is_none());
+        let mut state = PresenceState::new(session.node.id().to_string());
+        state.name = session.name.clone();
+        state.is_recording = recorder.is_some();
+        state.muted = session.muted;
+        state.camera_on = camera_on;
+        state.transfer = transfer;
+        state.devices = devices
+            .mic
+            .iter()
+            .map(|m| DeviceInfo {
+                kind: "audio".into(),
+                name: m.name().to_string(),
+            })
+            .collect();
+        drop(devices);
+        if told.as_ref() != Some(&state) {
+            session.node.call().set_state(state.clone());
+            told = Some(state);
+        }
+
+        let links = session.node.call().links();
+        let mut suffering = false;
+        for link in links.iter().filter(|l| !l.rtt.is_zero()) {
+            let best = best.entry(link.peer).or_insert(link.rtt);
+            *best = (*best).min(link.rtt);
+            suffering |= link.rtt > *best * 2 && link.rtt > *best + SUFFERING;
+        }
+        sent.push_back(transfer.map_or(0, |t| t.sent_bytes));
+        if sent.len() > 20 {
+            sent.pop_front();
+        }
+        let moved = sent
+            .back()
+            .unwrap_or(&0)
+            .saturating_sub(*sent.front().unwrap_or(&0));
+        studio
+            .pace
+            .adjust(suffering, moved * 10 / sent.len() as u64);
+
+        let mut people = session.people.lock().unwrap();
+        people.retain(|_, p| p.lost_at.is_none_or(|at| at.elapsed() < MISSED_FOR));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn codes_roundtrip_and_bad_ones_are_explained() {
+        let id = bind_endpoint(true).await.unwrap().id();
+        let addr = EndpointAddr::new(id).with_ip_addr("127.0.0.1:4000".parse().unwrap());
+        assert_eq!(
+            parse_code(&format!(" {}\n", code_for(&addr, true))).unwrap(),
+            addr
+        );
+        assert_eq!(
+            parse_code(&code_for(&addr, false)).unwrap(),
+            EndpointAddr::new(id)
+        );
+        for bad in ["", "hello", &format!("{id}@nowhere"), &id.to_string()[1..]] {
+            assert!(
+                parse_code(bad)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("isn't right")
+            );
+        }
+    }
+}

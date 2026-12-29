@@ -170,7 +170,11 @@ pub fn run_vendor(force: bool) {
 fn verify_h264_encoder(src_dir: &Path) {
     const H264_ENCODERS: &[&str] = &["H264_VIDEOTOOLBOX", "H264_MF", "LIBOPENH264", "H264_VAAPI"];
 
-    let config_h = std::fs::read_to_string(src_dir.join("config.h")).unwrap_or_default();
+    // FFmpeg 5.1 moved the per-codec flags out of config.h; read both.
+    let config_h: String = ["config_components.h", "config.h"]
+        .iter()
+        .filter_map(|name| std::fs::read_to_string(src_dir.join(name)).ok())
+        .collect();
     let found: Vec<&str> = H264_ENCODERS
         .iter()
         .copied()

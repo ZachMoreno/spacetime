@@ -9,6 +9,7 @@ members = [
     "crates/spacetime-encoder",
     "crates/spacetime-mix",
     "crates/spacetime-record",
+    "crates/spacetime-session",
     "crates/spacetime-storage",
     "crates/spacetime-wormhole",
     "xtask",
@@ -21,3 +22,19 @@ authors = ["Zachariah Moreno"]
 license = "Apache-2.0"
 
 [workspace.dependencies]
+
+# Live media has deadlines even in a debug build.
+[profile.dev.package]
+jpeg-encoder.opt-level = 3
+openh264-sys2.opt-level = 3
+opusic-sys.opt-level = 3
+sonora.opt-level = 3
+sonora-aec3.opt-level = 3
+sonora-agc2.opt-level = 3
+sonora-common-audio.opt-level = 3
+sonora-fft.opt-level = 3
+sonora-ns.opt-level = 3
+sonora-simd.opt-level = 3
+openh264.opt-level = 3
+spacetime-encode.opt-level = 3
+spacetime-mix.opt-level = 3

@@ -4,17 +4,20 @@
 //! - [`ChunkStore`] — a content-addressed blob store (`root/<blake3>`). Writes
 //!   are idempotent and verified, which is exactly what a resumable, dedup-ing
 //!   transfer needs on both ends of the wire.
-//! - [`SegmentFile`] — sequential reassembly: append chunk bytes in `seq` order
-//!   to reproduce a track's exact byte stream (the local-first copy, and the
-//!   host's accumulated copy). Format-agnostic: works for PCM and fMP4 alike.
-//! - [`wav`] and [`manifest`] — turn a reassembled PCM stream into a real WAV,
-//!   and persist/load the [`SessionManifest`].
+//! - [`TrackFile`] — the media file itself, appended to as bytes arrive and
+//!   playable at every checkpoint. Used for a participant's own recording and
+//!   for the host's accumulating copy alike.
+//! - [`manifest`] — persist/load the [`SessionManifest`].
+//!
+//! [`SessionManifest`]: spacetime_core::SessionManifest
 
 pub mod manifest;
-pub mod wav;
+pub mod track;
+
+pub use track::TrackFile;
 
 use spacetime_core::Chunk;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -25,8 +28,6 @@ pub enum StorageError {
     Io(#[from] io::Error),
     #[error("chunk {hash} failed verification")]
     CorruptChunk { hash: String },
-    #[error("wav error: {0}")]
-    Wav(#[from] hound::Error),
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
 }
@@ -85,60 +86,6 @@ impl ChunkStore {
     }
 }
 
-/// Sequential file that reassembles a track by appending chunk bytes in order.
-///
-/// Tracks the next expected `seq` so an out-of-order append is rejected rather
-/// than silently producing a scrambled file.
-#[derive(Debug)]
-pub struct SegmentFile {
-    file: File,
-    next_seq: u64,
-    bytes_written: u64,
-}
-
-impl SegmentFile {
-    /// Create (or truncate) the reassembly file at `path`.
-    pub fn create(path: impl AsRef<Path>) -> Result<Self, StorageError> {
-        if let Some(parent) = path.as_ref().parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(path)?;
-        Ok(Self {
-            file,
-            next_seq: 0,
-            bytes_written: 0,
-        })
-    }
-
-    /// Append a chunk. Enforces dense, monotonic ordering.
-    pub fn append(&mut self, chunk: &Chunk) -> Result<(), StorageError> {
-        if chunk.meta.seq != self.next_seq {
-            return Err(StorageError::Io(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("expected seq {}, got {}", self.next_seq, chunk.meta.seq),
-            )));
-        }
-        self.file.write_all(&chunk.bytes)?;
-        self.next_seq += 1;
-        self.bytes_written += chunk.bytes.len() as u64;
-        Ok(())
-    }
-
-    pub fn bytes_written(&self) -> u64 {
-        self.bytes_written
-    }
-
-    /// Flush to the OS.
-    pub fn flush(&mut self) -> Result<(), StorageError> {
-        self.file.flush()?;
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,30 +122,5 @@ mod tests {
             Err(StorageError::CorruptChunk { .. })
         ));
         assert!(!store.has(&c.meta.hash));
-    }
-
-    #[test]
-    fn segment_file_reassembles_in_order() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("track.pcm");
-        let input: Vec<u8> = (0..500).map(|i| (i % 256) as u8).collect();
-        let cs = chunks(&input, 64);
-        let mut seg = SegmentFile::create(&path).unwrap();
-        for c in &cs {
-            seg.append(c).unwrap();
-        }
-        seg.flush().unwrap();
-        assert_eq!(seg.bytes_written(), input.len() as u64);
-        assert_eq!(fs::read(&path).unwrap(), input);
-    }
-
-    #[test]
-    fn segment_file_rejects_out_of_order() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("track.pcm");
-        let cs = chunks(&[0u8; 200], 64); // seq 0,1,2,3
-        let mut seg = SegmentFile::create(&path).unwrap();
-        seg.append(&cs[0]).unwrap();
-        assert!(seg.append(&cs[2]).is_err());
     }
 }

@@ -1,157 +1,209 @@
-//! `spacetime-encoder` — camera capture and H.264 encoding, in its own process.
+//! `spacetime-encoder` — owns the camera, in its own process.
 //!
-//! # Why this is a separate binary
+//! The app links no FFmpeg. Keeping it here means a camera driver or codec that
+//! crashes takes the picture with it and nothing else, and the LGPL libraries
+//! stay replaceable.
 //!
-//! The app links LiveKit, whose `libwebrtc.a` statically contains its own
-//! FFmpeg and exports its symbols globally: `avcodec_open2`, `av_frame_alloc`
-//! and friends. Link FFmpeg into the same binary and those symbols win — the
-//! app's encoder calls bind to WebRTC's copy, which is a decode-only build with
-//! no H.264 encoder in it, compiled against different headers than the ones the
-//! bindings were generated from. The result is video that silently never
-//! records, on top of struct layouts that do not agree.
-//!
-//! No amount of link ordering makes two FFmpeg copies in one address space
-//! safe. So the app links none: it runs this binary and reads the encoded bytes
-//! off its stdout, exactly as it would read them from a callback.
+//! Most systems let only one program open a camera, so this one opens it once
+//! and serves both uses: a small live picture all the time, and a full-quality
+//! recording on request.
 //!
 //! # Protocol
 //!
-//! - `spacetime-encoder probe` — print the camera's geometry as JSON and exit,
-//!   so the caller can write the track manifest before capture starts.
-//! - `spacetime-encoder stream` — write a fragmented-MP4 byte stream to stdout
-//!   until stdin closes.
+//! `spacetime-encoder run [--camera N]` writes frames to stdout, each a tag
+//! byte, a big-endian `u32` length, and that many bytes:
 //!
-//! Both accept `--synthetic` (or `SPACETIME_ENCODER_SYNTHETIC=1`) to generate a
-//! test pattern instead of opening a camera.
+//! - `I` — once, first: the camera's geometry, as JSON.
+//! - `P` — a live picture: `u16` width, `u16` height, then I420 planes.
+//! - `M` — recorded fragmented-MP4 bytes.
+//! - `E` — the recording is finished; its content is the reason, if it failed.
 //!
-//! Closing stdin is the stop signal, rather than a signal proper: it works the
-//! same on Windows, and it lets the encoder finish its current fragment and
-//! write the container's trailer instead of dying mid-file.
+//! It reads single-byte commands from stdin: `r` starts a recording, `s` stops
+//! it. Closing stdin finishes any recording and exits, which works the same on
+//! every platform and leaves no orphan holding the camera if the app dies.
+//!
+//! `spacetime-encoder list` prints the cameras as JSON.
+//!
+//! `--synthetic` (or `SPACETIME_ENCODER_SYNTHETIC=1`) substitutes a generated
+//! test pattern, for machines with no camera.
 
-use spacetime_capture::{Source, SourceHandle};
-use spacetime_encode::{EncodedCameraSource, SyntheticVideoSource};
+use spacetime_encode::{
+    CameraFrames, EncodeError, EncoderConfig, H264Encoder, RawFrame, camera_names, rgb_to_i420,
+    shrink, test_pattern_frame,
+};
 use std::io::{Read, Write};
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
-/// Frame geometry, printed by `probe` and used to build the track manifest.
-struct Geometry {
-    width: u32,
-    height: u32,
-    fps: f32,
+const PREVIEW_WIDTH: u32 = 640;
+const MAX_PREVIEW_FPS: u32 = 30;
+
+enum Frames {
+    Camera(CameraFrames),
+    Pattern { index: usize, next: Instant },
 }
 
-impl Geometry {
-    fn to_json(&self) -> String {
-        format!(
-            r#"{{"width":{},"height":{},"fps":{}}}"#,
-            self.width, self.height, self.fps
-        )
+impl Frames {
+    fn geometry(&self) -> EncoderConfig {
+        match self {
+            // Trust the camera's size, not its frame rate: some report 0.
+            Self::Camera(c) => EncoderConfig::new(c.size().0, c.size().1, c.fps()),
+            Self::Pattern { .. } => EncoderConfig::new(1280, 720, 30),
+        }
     }
+
+    fn next(&mut self) -> Result<RawFrame, EncodeError> {
+        match self {
+            Self::Camera(c) => c.next_frame(),
+            Self::Pattern { index, next } => {
+                std::thread::sleep(next.saturating_duration_since(Instant::now()));
+                *next = (*next + Duration::from_micros(33_333)).max(Instant::now());
+                *index += 1;
+                Ok(test_pattern_frame(1280, 720, *index))
+            }
+        }
+    }
+}
+
+/// The only writer to stdout.
+fn emit(tag: u8, parts: &[&[u8]]) -> std::io::Result<()> {
+    let len: usize = parts.iter().map(|p| p.len()).sum();
+    let mut out = std::io::stdout().lock();
+    out.write_all(&[tag])?;
+    out.write_all(&(len as u32).to_be_bytes())?;
+    for part in parts {
+        out.write_all(part)?;
+    }
+    out.flush()
+}
+
+fn emit_preview(frame: &RawFrame) -> Result<(), String> {
+    let small = shrink(frame, PREVIEW_WIDTH);
+    let yuv = rgb_to_i420(&small.rgb, small.width, small.height).map_err(|e| e.to_string())?;
+    let size = [
+        (small.width as u16).to_be_bytes(),
+        (small.height as u16).to_be_bytes(),
+    ]
+    .concat();
+    emit(b'P', &[&size, &yuv.y, &yuv.u, &yuv.v]).map_err(|e| e.to_string())
+}
+
+fn start_recording(cfg: EncoderConfig) -> Result<H264Encoder, EncodeError> {
+    H264Encoder::new(
+        cfg,
+        Box::new(|bytes| {
+            // A closed pipe also closes stdin, which ends the main loop.
+            let _ = emit(b'M', &[&bytes]);
+        }),
+    )
+}
+
+fn finish(recording: Option<H264Encoder>) -> std::io::Result<()> {
+    match recording.map(H264Encoder::finish) {
+        None => Ok(()),
+        Some(Ok(())) => emit(b'E', &[]),
+        Some(Err(e)) => emit(b'E', &[e.to_string().as_bytes()]),
+    }
+}
+
+fn run(mut frames: Frames) -> Result<(), String> {
+    let cfg = frames.geometry();
+    let info = format!(
+        r#"{{"width":{},"height":{},"fps":{}}}"#,
+        cfg.width, cfg.height, cfg.fps
+    );
+    emit(b'I', &[info.as_bytes()]).map_err(|e| e.to_string())?;
+
+    let (tx, commands) = mpsc::channel();
+    std::thread::spawn(move || {
+        for byte in std::io::stdin().lock().bytes() {
+            let Ok(byte) = byte else { break };
+            if tx.send(byte).is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut recording: Option<H264Encoder> = None;
+    let every = (cfg.fps.div_ceil(MAX_PREVIEW_FPS)).max(1) as u64;
+    for n in 0u64.. {
+        loop {
+            match commands.try_recv() {
+                Ok(b'r') if recording.is_none() => match start_recording(cfg) {
+                    Ok(encoder) => recording = Some(encoder),
+                    Err(e) => {
+                        emit(b'E', &[e.to_string().as_bytes()]).map_err(|e| e.to_string())?;
+                    }
+                },
+                Ok(b's') => finish(recording.take()).map_err(|e| e.to_string())?,
+                Ok(_) => {}
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    return finish(recording).map_err(|e| e.to_string());
+                }
+            }
+        }
+        let frame = match frames.next() {
+            Ok(frame) => frame,
+            Err(e) => {
+                finish(recording).ok();
+                return Err(e.to_string());
+            }
+        };
+        // The recording comes first; the preview can wait a few milliseconds.
+        if let Some(encoder) = &mut recording
+            && let Err(e) = encoder.encode(&frame)
+        {
+            recording = None;
+            emit(b'E', &[e.to_string().as_bytes()]).map_err(|e| e.to_string())?;
+        }
+        if n.is_multiple_of(every) {
+            emit_preview(&frame)?;
+        }
+    }
+    Ok(())
+}
+
+fn list() {
+    let cameras: Vec<_> = camera_names()
+        .into_iter()
+        .map(|(index, name)| serde_json::json!({ "index": index, "name": name }))
+        .collect();
+    println!("{}", serde_json::Value::from(cameras));
 }
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  \
-         spacetime-encoder probe [--synthetic]\n  \
-         spacetime-encoder stream [--synthetic]\n\n\
-         `--synthetic` substitutes a generated test pattern for the camera, for\n\
-         machines that have none."
+        "usage: spacetime-encoder run [--camera N] [--synthetic]\n       spacetime-encoder list"
     );
     std::process::exit(2)
-}
-
-fn synthetic_source() -> SyntheticVideoSource {
-    SyntheticVideoSource::pattern(1280, 720, 30)
-}
-
-fn geometry(synthetic: bool) -> Result<Geometry, String> {
-    let info = if synthetic {
-        synthetic_source().info()
-    } else {
-        EncodedCameraSource::default_camera()
-            .map_err(|e| e.to_string())?
-            .info()
-    };
-    let params = info.video.ok_or("source reported no video parameters")?;
-    Ok(Geometry {
-        width: params.width,
-        height: params.height,
-        fps: params.frame_rate,
-    })
-}
-
-/// Start the source, writing everything it produces to stdout.
-fn stream(synthetic: bool) -> Result<(), String> {
-    // Every write goes straight out: the app is reading this pipe live, and a
-    // buffer here would reintroduce exactly the latency the encoder settings
-    // were tuned to avoid.
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    let sink = Box::new(move |bytes: Vec<u8>| {
-        let _ = tx.send(bytes);
-    });
-
-    let handle: SourceHandle = if synthetic {
-        Box::new(synthetic_source()).start(sink)
-    } else {
-        Box::new(EncodedCameraSource::default_camera().map_err(|e| e.to_string())?).start(sink)
-    }
-    .map_err(|e| e.to_string())?;
-
-    // Closing stdin means "stop". Watch it on its own thread so the byte pump
-    // below stays responsive.
-    let (stop_tx, stop_rx) = mpsc::channel::<()>();
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 64];
-        loop {
-            match std::io::stdin().read(&mut buf) {
-                Ok(0) | Err(_) => break, // EOF or a broken pipe: the app is done
-                Ok(_) => continue,       // nothing is sent to us; ignore it
-            }
-        }
-        let _ = stop_tx.send(());
-    });
-
-    let mut out = std::io::stdout().lock();
-    loop {
-        // Stop as soon as stdin closes, but drain whatever is already encoded.
-        if stop_rx.try_recv().is_ok() {
-            break;
-        }
-        match rx.recv_timeout(std::time::Duration::from_millis(100)) {
-            Ok(bytes) => {
-                out.write_all(&bytes).map_err(|e| e.to_string())?;
-                out.flush().map_err(|e| e.to_string())?;
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-        }
-    }
-
-    // Stopping the source flushes the encoder, which emits the last fragment
-    // and the container trailer through the same channel.
-    handle.stop();
-    while let Ok(bytes) = rx.try_recv() {
-        out.write_all(&bytes).map_err(|e| e.to_string())?;
-    }
-    out.flush().map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 fn main() {
     env_logger::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // The environment variable exists so a caller that does not control the
-    // command line — the app, or a test driving it — can still ask for the
-    // test pattern on a machine with no camera.
     let synthetic = args.iter().any(|a| a == "--synthetic")
         || std::env::var("SPACETIME_ENCODER_SYNTHETIC").as_deref() == Ok("1");
+    let camera = args
+        .iter()
+        .position(|a| a == "--camera")
+        .map(|i| args.get(i + 1).and_then(|n| n.parse().ok()))
+        .map(|n| n.unwrap_or_else(|| usage()));
 
     let result = match args.first().map(String::as_str) {
-        Some("probe") => geometry(synthetic).map(|g| println!("{}", g.to_json())),
-        Some("stream") => stream(synthetic),
+        Some("list") => {
+            list();
+            Ok(())
+        }
+        Some("run") if synthetic => run(Frames::Pattern {
+            index: 0,
+            next: Instant::now(),
+        }),
+        Some("run") => CameraFrames::open(camera)
+            .map_err(|e| e.to_string())
+            .and_then(|c| run(Frames::Camera(c))),
         _ => usage(),
     };
-
     if let Err(e) = result {
         eprintln!("{e}");
         std::process::exit(1);

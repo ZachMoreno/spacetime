@@ -1,0 +1,274 @@
+//! Entire sessions: several studios, one machine, generated tone and picture.
+
+use spacetime_session::{CameraChoice, Choice, ME, Options, Snapshot, Studio};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The helper, if a build of it is around. Without it these tests cover audio
+/// only; `SPACETIME_ENCODER` points at one built elsewhere.
+fn encoder() -> Option<PathBuf> {
+    std::env::var_os("SPACETIME_ENCODER").map(PathBuf::from)
+}
+
+async fn studio(dir: &Path) -> Studio {
+    let studio = Studio::new(Options {
+        out_dir: dir.to_path_buf(),
+        encoder: encoder().unwrap_or_default(),
+        cameras: None,
+        local: true,
+        synthetic: true,
+    });
+    let camera = match encoder() {
+        Some(_) => CameraChoice::Auto,
+        None => CameraChoice::Off,
+    };
+    let choice = Choice {
+        camera,
+        ..Default::default()
+    };
+    studio.choose(choice).await.unwrap();
+    let snapshot = studio.snapshot().await;
+    assert!(snapshot.device_problems.is_empty(), "{snapshot:?}");
+    studio
+}
+
+async fn until(studio: &Studio, what: &str, mut ok: impl FnMut(&Snapshot) -> bool) -> Snapshot {
+    for _ in 0..300 {
+        let snapshot = studio.snapshot().await;
+        if ok(&snapshot) {
+            return snapshot;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("never saw: {what}\n{:#?}", studio.snapshot().await);
+}
+
+fn files(dir: &Path, ext: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        if entry.path().is_dir() {
+            found.extend(files(&entry.path(), ext));
+        } else if entry.path().extension().is_some_and(|e| e == ext) {
+            found.push(entry.path());
+        }
+    }
+    found.sort();
+    found
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_from_hello_to_everyones_files() {
+    let dirs: [_; 3] = std::array::from_fn(|_| tempfile::tempdir().unwrap());
+    let host = studio(dirs[0].path()).await;
+    let ana = studio(dirs[1].path()).await;
+    let ben = studio(dirs[2].path()).await;
+
+    let code = host.host("Hana".into()).await.unwrap();
+    ana.join("Ana".into(), &code).await.unwrap();
+    // Everyone hears and sees everyone.
+    let talking = |n: usize| {
+        move |s: &Snapshot| {
+            let people = &s.session.as_ref().unwrap().people;
+            people.len() == n && people.iter().all(|p| p.connected && p.level > 0.01)
+        }
+    };
+    until(&host, "Ana talking", talking(1)).await;
+    until(&ana, "Hana talking", talking(1)).await;
+    if encoder().is_some() {
+        let second = Duration::from_secs(5);
+        assert!(ana.pictures().next(ME, second).await.is_some());
+        let id = ana.snapshot().await.session.unwrap().people[0].id.clone();
+        for _ in 0..10 {
+            let jpeg = ana.pictures().next(&id, second).await.expect("video");
+            assert!(jpeg.starts_with(&[0xff, 0xd8]));
+        }
+    }
+
+    // One button records everyone, even someone who turns up late.
+    host.start_recording().await.unwrap();
+    until(&ana, "Ana recording", |s| s.recording).await;
+    ben.join("Ben".into(), &code).await.unwrap();
+    until(&ben, "Ben recording and talking to both", |s| {
+        s.recording && talking(2)(s)
+    })
+    .await;
+    until(&host, "both guests recording", |s| {
+        let people = &s.session.as_ref().unwrap().people;
+        people.len() == 2 && people.iter().all(|p| p.recording)
+    })
+    .await;
+
+    // Muting reaches the others and silences the call, not the recording.
+    ana.mute(true).await;
+    until(&host, "Ana muted", |s| {
+        let people = &s.session.as_ref().unwrap().people;
+        people
+            .iter()
+            .any(|p| p.name == "Ana" && p.muted && p.level < 0.001)
+    })
+    .await;
+    assert!(ana.snapshot().await.recording);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+
+    host.stop_recording().await.unwrap();
+    until(&ana, "Ana stopped", |s| !s.recording && s.saved.is_some()).await;
+    until(&ben, "Ben stopped", |s| !s.recording && s.saved.is_some()).await;
+    let end = until(&host, "both uploads complete", |s| {
+        let incoming = &s.session.as_ref().unwrap().incoming;
+        incoming.len() == 2 && incoming.iter().all(|i| i.complete)
+    })
+    .await;
+    assert!(end.saved.unwrap().problems.is_empty());
+
+    host.leave().await.unwrap();
+    let after = until(&ana, "session over", |s| s.session.as_ref().unwrap().over).await;
+    // Hana is gone, and Ben is still there to talk to.
+    let left: Vec<_> = after
+        .session
+        .unwrap()
+        .people
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(left, ["Ben"]);
+    ana.leave().await.unwrap();
+    ben.leave().await.unwrap();
+
+    // The host has an exact copy of every guest's files, beside its own.
+    let video = if encoder().is_some() { 1 } else { 0 };
+    assert_eq!(files(dirs[0].path(), "wav").len(), 3);
+    assert_eq!(files(dirs[0].path(), "mp4").len(), 3 * video);
+    for dir in &dirs[1..] {
+        for ext in ["wav", "mp4"] {
+            for local in files(dir.path(), ext) {
+                let received = files(dirs[0].path(), ext)
+                    .into_iter()
+                    .find(|p| p.file_name() == local.file_name())
+                    .expect("on the host too");
+                let bytes = std::fs::read(&local).unwrap();
+                assert!(bytes.len() > 10_000);
+                let magic: &[u8] = if ext == "wav" { b"RIFF" } else { b"ftyp" };
+                assert!(bytes[..8].windows(4).any(|w| w == magic));
+                assert!(bytes == std::fs::read(received).unwrap(), "{local:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guest_keeps_recording_when_the_host_vanishes() {
+    let dirs: [_; 2] = std::array::from_fn(|_| tempfile::tempdir().unwrap());
+    // The host lives on a runtime of its own, to be killed without goodbyes.
+    let doomed = tokio::runtime::Runtime::new().unwrap();
+    let host_dir = dirs[0].path().to_path_buf();
+    let (host, code) = doomed
+        .spawn(async move {
+            let host = studio(&host_dir).await;
+            let code = host.host("Hana".into()).await.unwrap();
+            host.start_recording().await.unwrap();
+            (host, code)
+        })
+        .await
+        .unwrap();
+    let guest = studio(dirs[1].path()).await;
+    guest.join("Gus".into(), &code).await.unwrap();
+    until(&guest, "recording", |s| s.recording).await;
+
+    std::mem::forget(host);
+    doomed.shutdown_background();
+    until(&guest, "host missing", |s| {
+        let people = &s.session.as_ref().unwrap().people;
+        people.iter().all(|p| !p.connected)
+    })
+    .await;
+    let snapshot = guest.snapshot().await;
+    assert!(snapshot.recording && !snapshot.session.unwrap().over);
+    guest.stop_recording().await.unwrap();
+    let saved = guest.snapshot().await.saved.unwrap();
+    assert!(
+        saved.problems.is_empty() && saved.bytes > 100_000,
+        "{saved:?}"
+    );
+    guest.leave().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mistakes_are_explained() {
+    let dir = tempfile::tempdir().unwrap();
+    let studio = studio(dir.path()).await;
+    assert!(studio.start_recording().await.is_err());
+    assert!(studio.host("  ".into()).await.is_err());
+    assert!(studio.join("Gus".into(), "nope").await.is_err());
+    studio.host("Hana".into()).await.unwrap();
+    assert!(studio.host("Hana".into()).await.is_err());
+    studio.start_recording().await.unwrap();
+    let change = Choice {
+        microphone: Some("another".into()),
+        ..Default::default()
+    };
+    let e = studio.choose(change).await.unwrap_err();
+    assert!(e.to_string().contains("Stop recording"), "{e}");
+    studio.leave().await.unwrap();
+    assert_eq!(files(dir.path(), "wav").len(), 1);
+
+    // A session where nothing was recorded leaves nothing behind.
+    let empty = tempfile::tempdir().unwrap();
+    let quiet = self::studio(empty.path()).await;
+    quiet.host("Hana".into()).await.unwrap();
+    quiet.leave().await.unwrap();
+    assert_eq!(std::fs::read_dir(empty.path()).unwrap().count(), 0);
+}
+
+/// Uses the public relays and discovery, so it only runs when asked for:
+/// `cargo test -p spacetime-session -- --ignored`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the internet"]
+async fn a_bare_code_is_enough_over_the_real_network() {
+    let dirs: [_; 2] = std::array::from_fn(|_| tempfile::tempdir().unwrap());
+    let [host, guest] = std::array::from_fn(|i| {
+        Studio::new(Options {
+            out_dir: dirs[i].path().to_path_buf(),
+            encoder: PathBuf::new(),
+            cameras: None,
+            local: false,
+            synthetic: true,
+        })
+    });
+    for studio in [&host, &guest] {
+        let camera = CameraChoice::Off;
+        let choice = Choice {
+            camera,
+            ..Default::default()
+        };
+        studio.choose(choice).await.unwrap();
+    }
+    let started = std::time::Instant::now();
+    let code = host.host("Hana".into()).await.unwrap();
+    assert!(!code.contains('@'));
+    println!("hosting after {:?}", started.elapsed());
+    let started = std::time::Instant::now();
+    guest.join("Gus".into(), &code).await.unwrap();
+    let heard = until(&guest, "Hana talking", |s| {
+        let people = &s.session.as_ref().unwrap().people;
+        people.iter().any(|p| p.level > 0.01)
+    })
+    .await;
+    let hana = &heard.session.unwrap().people[0];
+    println!(
+        "heard after {:?}; {} ms, relayed: {}",
+        started.elapsed(),
+        hana.rtt_ms,
+        hana.relayed
+    );
+    host.start_recording().await.unwrap();
+    until(&guest, "recording", |s| s.recording).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    host.stop_recording().await.unwrap();
+    until(&host, "upload complete", |s| {
+        let incoming = &s.session.as_ref().unwrap().incoming;
+        !incoming.is_empty() && incoming.iter().all(|i| i.complete)
+    })
+    .await;
+    guest.leave().await.unwrap();
+    host.leave().await.unwrap();
+}

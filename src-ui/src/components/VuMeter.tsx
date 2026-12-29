@@ -1,25 +1,22 @@
-const SEGMENTS = 12
+import { loudness } from '../lib/studio'
+
+const SEGMENTS = 14
 
 export function VuMeter({ level }: { level: number }) {
+  const loud = loudness(level)
   return (
-    <div className="flex items-end gap-px" style={{ height: 24 }}>
-      {Array.from({ length: SEGMENTS }, (_, i) => {
-        const threshold = (i + 1) / SEGMENTS
-        const active = level >= threshold * 0.75
-        const color = i < 8 ? '#22c55e' : i < 10 ? '#eab308' : '#ef4444'
-        return (
-          <div
-            key={i}
-            className="w-1.5 rounded-sm"
-            style={{
-              height: `${40 + (i / SEGMENTS) * 60}%`,
-              background: color,
-              opacity: active ? 1 : 0.2,
-              transition: 'opacity 60ms linear',
-            }}
-          />
-        )
-      })}
+    <div className="flex items-end gap-px h-5" role="meter" aria-label="Level" aria-valuenow={Math.round(loud * 100)}>
+      {Array.from({ length: SEGMENTS }, (_, i) => (
+        <div
+          key={i}
+          className="w-1 rounded-sm transition-opacity duration-75"
+          style={{
+            height: `${40 + (i / SEGMENTS) * 60}%`,
+            background: i < 10 ? '#22c55e' : i < 12 ? '#eab308' : '#ef4444',
+            opacity: loud > i / SEGMENTS ? 1 : 0.2,
+          }}
+        />
+      ))}
     </div>
   )
 }
