@@ -80,8 +80,9 @@ order and you have the original stream back.
   supplies both the live preview and, on request, the full-quality recording;
   starting a recording never reopens the camera. Closing its stdin is the stop
   signal, so it flushes the trailer instead of dying mid-file.
-- **Android has no helper.** The app drives the camera and the phone's hardware
-  encoder itself (`PhoneCamera.kt`), speaking the helper's protocol over pipes.
+- **Phones have no helper.** The app drives the camera and the phone's hardware
+  encoder itself (`PhoneCamera.kt`, `phone.m`), speaking the helper's protocol
+  over pipes.
   The rest of the studio can't tell the difference.
 - **The microphone is opened once** and fanned out (`Mic`) to the call, the
   recording and the level meter, which therefore can't disagree about the device.

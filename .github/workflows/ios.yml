@@ -25,7 +25,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   TAURI_CLI: 2.11.0
-  IPHONEOS_DEPLOYMENT_TARGET: "15.0"
 
 jobs:
   simulator:
@@ -49,7 +48,9 @@ jobs:
           rustup target add aarch64-apple-ios-sim
           (cd src-ui && npm ci)
           curl -fsSL "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-aarch64-apple-darwin.zip" -o cli.zip
-          unzip -o cli.zip -d ~/.cargo/bin && rm cli.zip
+          mkdir -p ~/.cargo/bin
+          unzip -o cli.zip cargo-tauri -d ~/.cargo/bin && rm cli.zip
+          echo ~/.cargo/bin >> "$GITHUB_PATH"
       - name: Start a simulator
         run: |
           device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
@@ -76,6 +77,7 @@ jobs:
           xcrun simctl spawn "$DEVICE" launchctl list | grep "$id"
       - name: Test the camera
         env:
+          IPHONEOS_DEPLOYMENT_TARGET: "15.0"
           CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER: xcrun simctl spawn booted
         run: cargo test -p spacetime-app --lib --target aarch64-apple-ios-sim
       - uses: actions/upload-artifact@v4
@@ -107,7 +109,9 @@ jobs:
           rustup target add aarch64-apple-ios
           (cd src-ui && npm ci)
           curl -fsSL "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-aarch64-apple-darwin.zip" -o cli.zip
-          unzip -o cli.zip -d ~/.cargo/bin && rm cli.zip
+          mkdir -p ~/.cargo/bin
+          unzip -o cli.zip cargo-tauri -d ~/.cargo/bin && rm cli.zip
+          echo ~/.cargo/bin >> "$GITHUB_PATH"
       - name: Build without signing
         if: ${{ !inputs.upload }}
         working-directory: crates/spacetime-app
