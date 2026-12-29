@@ -5,7 +5,16 @@ import { pictureUrl } from '../lib/studio'
  * Someone's live video. Each frame is requested once the last has been drawn,
  * so a busy window shows fewer frames instead of older ones.
  */
-export function Picture({ id, mirrored = false }: { id: string; mirrored?: boolean }) {
+export function Picture({
+  id,
+  mirrored = false,
+  whole = false,
+}: {
+  id: string
+  mirrored?: boolean
+  /** Fit all of it in, rather than filling the space. */
+  whole?: boolean
+}) {
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -38,7 +47,7 @@ export function Picture({ id, mirrored = false }: { id: string; mirrored?: boole
   return (
     <canvas
       ref={canvas}
-      className="absolute inset-0 w-full h-full object-cover"
+      className={`absolute inset-0 w-full h-full ${whole ? 'object-contain' : 'object-cover'}`}
       style={mirrored ? { transform: 'scaleX(-1)' } : undefined}
     />
   )

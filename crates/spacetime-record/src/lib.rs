@@ -17,13 +17,13 @@
 
 use anyhow::{Context, Result, anyhow};
 use spacetime_capture::{Source, SourceHandle, rms_level};
-use spacetime_core::manifest::{SampleFormat, TrackId, TrackKind, TrackManifest};
+use spacetime_core::manifest::{AudioParams, SampleFormat, TrackId, TrackKind, TrackManifest};
 use spacetime_core::{Chunker, DEFAULT_CHUNK_SIZE, RecordingSession, SessionManifest};
 use spacetime_storage::track::read_data;
 use spacetime_storage::{TrackFile, manifest as manifest_io};
 use spacetime_wormhole::{Hello, MAX_CHUNK_LEN, TransferProgress};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::task::JoinHandle;
@@ -172,8 +172,20 @@ pub struct Finished {
     pub upload: Option<Upload>,
 }
 
+/// One track of a recording, as it is on disk.
+#[derive(Clone, Debug)]
+pub struct RecordedTrack {
+    pub source: u32,
+    pub kind: TrackKind,
+    pub audio: Option<AudioParams>,
+    /// Within the recording's folder.
+    pub file: String,
+    pub bytes: u64,
+}
+
 struct WriterTrack {
     id: TrackId,
+    written: Arc<AtomicU64>,
     file: TrackFile,
     chunker: Option<Chunker>,
     meter: Option<SampleFormat>,
@@ -233,6 +245,9 @@ impl Writer {
         if let Err(e) = track.file.append(data) {
             return self.fail(idx, e);
         }
+        track
+            .written
+            .store(track.file.data_len(), Ordering::Relaxed);
         let chunks = match &mut self.tracks[idx].chunker {
             Some(chunker) => chunker.push(data),
             None => return,
@@ -280,6 +295,8 @@ pub struct Recorder {
     problems: Arc<Mutex<Vec<String>>>,
     upload: Option<Upload>,
     folder: PathBuf,
+    started_at_ms: u64,
+    tracks: Vec<(RecordedTrack, Arc<AtomicU64>)>,
 }
 
 impl Recorder {
@@ -294,6 +311,7 @@ impl Recorder {
         let started_at_ms = now_ms().saturating_add_signed(cfg.clock_offset_ms);
         let mut session = RecordingSession::new(cfg.session_id.clone(), started_at_ms);
         let mut tracks = Vec::new();
+        let mut watched = Vec::new();
         for (idx, src) in sources.iter().enumerate() {
             let id = TrackId::new(&cfg.participant, idx as u32);
             let info = src.info();
@@ -310,11 +328,21 @@ impl Recorder {
             let name = track_file_name(&id, info.kind, &cfg.session_id);
             let file = TrackFile::create(cfg.out_dir.join(&name), info.audio.as_ref())
                 .with_context(|| format!("creating {name}"))?;
+            let written = Arc::new(AtomicU64::new(0));
+            let seen = RecordedTrack {
+                source: idx as u32,
+                kind: info.kind,
+                audio: info.audio.clone(),
+                file: name.clone(),
+                bytes: 0,
+            };
+            watched.push((seen, written.clone()));
             track.file = Some(name);
             session.register_track(track)?;
             tracks.push(WriterTrack {
                 chunker: Some(Chunker::with_chunk_size(id.clone(), cfg.chunk_size)),
                 id,
+                written,
                 file,
                 meter: info.audio.map(|a| a.format),
                 failed: false,
@@ -392,6 +420,8 @@ impl Recorder {
             problems,
             upload,
             folder: cfg.out_dir,
+            started_at_ms,
+            tracks: watched,
         })
     }
 
@@ -409,6 +439,20 @@ impl Recorder {
     /// Where the files are being written.
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// By the host's clock, near enough.
+    pub fn started_at_ms(&self) -> u64 {
+        self.started_at_ms
+    }
+
+    /// Every track, with what has been written of it so far.
+    pub fn tracks(&self) -> Vec<RecordedTrack> {
+        let now = |(track, written): &(RecordedTrack, Arc<AtomicU64>)| RecordedTrack {
+            bytes: written.load(Ordering::Relaxed),
+            ..track.clone()
+        };
+        self.tracks.iter().map(now).collect()
     }
 
     pub fn upload(&self) -> Option<&Upload> {

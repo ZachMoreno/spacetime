@@ -5877,6 +5877,7 @@ dependencies = [
  "spacetime-core",
  "spacetime-mix",
  "spacetime-record",
+ "spacetime-storage",
  "spacetime-wormhole",
  "tempfile",
  "tokio",

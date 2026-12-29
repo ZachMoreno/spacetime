@@ -87,9 +87,6 @@ pub struct PresenceState {
     /// visibility — the host can see what everyone is using).
     #[serde(default)]
     pub devices: Vec<DeviceInfo>,
-    /// Upload progress of this participant's tracks to the host, if transferring.
-    #[serde(default)]
-    pub transfer: Option<TransferProgress>,
     /// Connection quality to the host, if known.
     #[serde(default)]
     pub link: Option<LinkQuality>,
@@ -109,7 +106,6 @@ impl PresenceState {
             mic_level: 0.0,
             is_recording: false,
             devices: Vec::new(),
-            transfer: None,
             link: None,
             muted: false,
             camera_on: false,
@@ -416,11 +412,7 @@ mod tests {
         let mut t = PresenceTracker::new(3000);
         let mut s = state("alice", true);
         assert!(t.observe(s.clone(), 0));
-        // Transfer progress changing counts as a change worth reporting.
-        s.transfer = Some(TransferProgress {
-            sent_bytes: 10,
-            total_bytes: 100,
-        });
+        s.muted = true;
         assert!(t.observe(s.clone(), 100));
         // Same again is a keep-alive.
         assert!(!t.observe(s, 200));

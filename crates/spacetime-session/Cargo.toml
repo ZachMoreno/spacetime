@@ -20,6 +20,7 @@ spacetime-capture = { path = "../spacetime-capture" }
 spacetime-core = { path = "../spacetime-core" }
 spacetime-mix = { path = "../spacetime-mix" }
 spacetime-record = { path = "../spacetime-record" }
+spacetime-storage = { path = "../spacetime-storage" }
 spacetime-wormhole = { path = "../spacetime-wormhole" }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 

@@ -1,6 +1,8 @@
 //! Entire sessions: several studios, one machine, generated tone and picture.
 
-use spacetime_session::{CameraChoice, Choice, ME, Options, Snapshot, Studio};
+use spacetime_session::{
+    CameraChoice, Choice, FileState, FileView, ME, Options, PLAYER, Snapshot, Studio,
+};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -41,6 +43,13 @@ async fn until(studio: &Studio, what: &str, mut ok: impl FnMut(&Snapshot) -> boo
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("never saw: {what}\n{:#?}", studio.snapshot().await);
+}
+
+/// Everything guests recorded has reached this host.
+fn all_here(s: &Snapshot, guests: usize) -> bool {
+    let theirs: Vec<_> = s.files.iter().filter(|f| !f.mine).collect();
+    let people: std::collections::BTreeSet<_> = theirs.iter().map(|f| &f.person).collect();
+    people.len() == guests && theirs.iter().all(|f| f.state == FileState::Done)
 }
 
 fn files(dir: &Path, ext: &str) -> Vec<PathBuf> {
@@ -84,6 +93,7 @@ async fn a_session_from_hello_to_everyones_files() {
         }
     }
 
+    let tracks = if encoder().is_some() { 2 } else { 1 };
     // One button records everyone, even someone who turns up late.
     host.start_recording().await.unwrap();
     until(&ana, "Ana recording", |s| s.recording).await;
@@ -110,17 +120,72 @@ async fn a_session_from_hello_to_everyones_files() {
     assert!(ana.snapshot().await.recording);
     tokio::time::sleep(Duration::from_millis(1500)).await;
 
+    // The host watches everyone's files grow and arrive; guests only theirs.
+    let growing = until(&host, "progress from everyone", |s| {
+        let theirs: Vec<_> = s.files.iter().filter(|f| !f.mine).collect();
+        let moving = |f: &&FileView| {
+            f.state == FileState::Recording && f.bytes > 0 && f.total >= Some(f.bytes)
+        };
+        theirs.len() == 2 * tracks && theirs.iter().all(moving)
+    })
+    .await;
+    assert_eq!(growing.files.len(), 3 * tracks);
+    assert!(growing.files.iter().all(|f| f.take == 1 && !f.playable));
+    let own = ana.snapshot().await.files;
+    assert!(own.len() == tracks && own.iter().all(|f| f.mine && f.person == "Ana"));
+    assert!(host.play(&growing.files[0].file).await.is_err());
+
     host.stop_recording().await.unwrap();
     until(&ana, "Ana stopped", |s| !s.recording && s.saved.is_some()).await;
     until(&ben, "Ben stopped", |s| !s.recording && s.saved.is_some()).await;
-    let end = until(&host, "both uploads complete", |s| {
-        let incoming = &s.session.as_ref().unwrap().incoming;
-        incoming.len() == 2 && incoming.iter().all(|i| i.complete)
+    let end = until(&host, "both uploads complete", |s| all_here(s, 2)).await;
+    assert!(end.saved.unwrap().problems.is_empty());
+    assert!(
+        end.files
+            .iter()
+            .all(|f| f.playable && f.total == Some(f.bytes))
+    );
+
+    // Only the host can play them, and only what is in the list.
+    let bens = end.files.iter().find(|f| f.person == "Ben").unwrap();
+    assert!(ben.play(&bens.file).await.is_err());
+    assert!(host.play("../secret.wav").await.is_err());
+    host.play(&bens.file).await.unwrap();
+    let playing = until(&host, "time passing", |s| {
+        s.playback.as_ref().is_some_and(|p| p.at > 0.3)
     })
     .await;
-    assert!(end.saved.unwrap().problems.is_empty());
+    let playing = playing.playback.unwrap();
+    assert!(playing.playing && playing.seconds > 1.0 && playing.problem.is_none());
+    assert!(playing.has_sound && playing.has_video == encoder().is_some());
+    if encoder().is_some() {
+        let jpeg = host.pictures().next(PLAYER, Duration::from_secs(5)).await;
+        assert!(jpeg.expect("a picture").starts_with(&[0xff, 0xd8]));
+    }
+    host.set_playing(false).await;
+    host.seek(0.5).await;
+    let paused = host.snapshot().await.playback.unwrap();
+    assert!(!paused.playing && (paused.at - 0.5).abs() < 0.001);
+    host.set_playing(true).await;
+    until(&host, "the end", |s| {
+        s.playback
+            .as_ref()
+            .is_some_and(|p| !p.playing && p.at == p.seconds)
+    })
+    .await;
+    host.close_player().await;
 
     host.leave().await.unwrap();
+    // They can still be played once everyone has gone.
+    let over = host.snapshot().await;
+    assert!(over.session.is_none() && over.files.len() == 3 * tracks);
+    assert!(
+        over.files
+            .iter()
+            .all(|f| f.playable && f.state == FileState::Done)
+    );
+    host.play(&over.files[0].file).await.unwrap();
+    host.close_player().await;
     let after = until(&ana, "session over", |s| s.session.as_ref().unwrap().over).await;
     // Hana is gone, and Ben is still there to talk to.
     let left: Vec<_> = after
@@ -264,11 +329,7 @@ async fn a_bare_code_is_enough_over_the_real_network() {
     until(&guest, "recording", |s| s.recording).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     host.stop_recording().await.unwrap();
-    until(&host, "upload complete", |s| {
-        let incoming = &s.session.as_ref().unwrap().incoming;
-        !incoming.is_empty() && incoming.iter().all(|i| i.complete)
-    })
-    .await;
+    until(&host, "upload complete", |s| all_here(s, 1)).await;
     guest.leave().await.unwrap();
     host.leave().await.unwrap();
 }

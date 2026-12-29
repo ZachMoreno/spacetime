@@ -6,9 +6,11 @@
   --bg: #fff;
   --border: #e5e4e7;
   --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
+  --accent: #2b3a45;
+  --accent-bg: rgba(43, 58, 69, 0.1);
+  --accent-border: rgba(43, 58, 69, 0.5);
+  --primary: #1c262d;
+  --on-primary: #fff;
   --social-bg: rgba(244, 243, 236, 0.5);
   --shadow:
     rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
@@ -36,9 +38,11 @@
     --bg: #16171d;
     --border: #2e303a;
     --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
+    --accent: #b8c7d3;
+    --accent-bg: rgba(184, 199, 211, 0.15);
+    --accent-border: rgba(184, 199, 211, 0.5);
+    --primary: #f3f4f6;
+    --on-primary: #11181d;
     --social-bg: rgba(47, 48, 58, 0.5);
     --shadow:
       rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
@@ -136,9 +140,9 @@ code {
   }
 
   .btn-primary {
-    background: #8b2be2;
+    background: var(--primary);
     border-color: transparent;
-    color: #fff;
+    color: var(--on-primary);
   }
 
   .btn-danger {
@@ -165,6 +169,13 @@ code {
     background: #101116;
     box-shadow: 0 0 0 1px var(--border);
     transition: box-shadow 120ms;
+  }
+
+  /* On a call, fill the cell; the picture is cropped to fit. */
+  .tile-cell {
+    height: 100%;
+    min-height: 140px;
+    aspect-ratio: auto;
   }
 
   .tile-talking {

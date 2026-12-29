@@ -17,7 +17,6 @@ export interface Person {
   camera_on: boolean
   recording: boolean
   devices: { kind: string; name: string }[]
-  transfer: Progress | null
   rtt_ms: number
   relayed: boolean
   loss: number
@@ -30,7 +29,29 @@ export interface Session {
   muted: boolean
   over: boolean
   people: Person[]
-  incoming: { name: string; bytes: number; complete: boolean }[]
+}
+
+export interface RecordedFile {
+  file: string
+  person: string
+  mine: boolean
+  kind: 'audio' | 'video'
+  take: number
+  state: 'recording' | 'sending' | 'done' | 'incomplete'
+  /** What the host has, or what is recorded if this is the host's own. */
+  bytes: number
+  total: number | null
+  playable: boolean
+}
+
+export interface Playback {
+  file: string
+  has_video: boolean
+  has_sound: boolean
+  playing: boolean
+  at: number
+  seconds: number
+  problem: string | null
 }
 
 export interface Snapshot {
@@ -44,6 +65,10 @@ export interface Snapshot {
   uploading: Progress | null
   upload_problem: string | null
   saved: { folder: string; tracks: number; bytes: number; problems: string[] } | null
+  /** `files` are from a session of our own. */
+  hosted: boolean
+  files: RecordedFile[]
+  playback: Playback | null
 }
 
 export type CameraChoice = 'auto' | 'off' | { index: number }
@@ -62,6 +87,8 @@ export interface Available {
 
 /** Our own picture's id. */
 export const ME = 'me'
+/** The picture being played back. */
+export const PLAYER = 'player'
 
 export const studio = {
   host: (name: string) => invoke<string>('host', { name }),
@@ -70,6 +97,10 @@ export const studio = {
   mute: (muted: boolean) => invoke<void>('mute', { muted }),
   record: (on: boolean) => invoke<void>('record', { on }),
   choose: (choice: Choice) => invoke<void>('choose_devices', { choice }),
+  play: (file: string) => invoke<void>('play', { file }),
+  setPlaying: (playing: boolean) => invoke<void>('set_playing', { playing }),
+  seek: (seconds: number) => invoke<void>('seek', { seconds }),
+  closePlayer: () => invoke<void>('close_player'),
   available: () => invoke<Available>('available_devices'),
 }
 
@@ -78,9 +109,6 @@ let serial = 0
 export const pictureUrl = (id: string) => `${convertFileSrc(id, 'live')}?${serial++}`
 
 export const megabytes = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
-
-export const percent = (p: Progress) =>
-  p.total_bytes === 0 ? 0 : Math.floor((100 * p.sent_bytes) / p.total_bytes)
 
 /** Speech sits around 2–20% RMS, so show decibels: -54 dB to full scale. */
 export function loudness(level: number): number {

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Devices } from '../hooks/useDevices'
 import { ME, studio, type Snapshot } from '../lib/studio'
 import { DevicePicker } from './DevicePicker'
+import { FileList } from './FileList'
 import { Picture } from './Picture'
 import { SaveStatus } from './SaveStatus'
 import { VuMeter } from './VuMeter'
@@ -91,6 +92,16 @@ export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devi
           </p>
           {error && <p className="text-sm text-red-500">{error}</p>}
           <SaveStatus snapshot={snapshot} />
+          {snapshot.files.length > 0 && (
+            <div className="border-t border-(--border) pt-4">
+              <h2 className="text-base!">Last session</h2>
+              <FileList
+                snapshot={snapshot}
+                hosting={snapshot.hosted}
+                onError={setError}
+              />
+            </div>
+          )}
         </form>
       </div>
     </main>

@@ -22,7 +22,7 @@ mod voice;
 pub use jitter::{JitterBuffer, Playout};
 pub use live::{LiveAudio, Microphone, SpeakerFeed, SpeakerStats};
 pub use resample::Resampler;
-pub use video::{Picture, VideoReceiver, VideoSender};
+pub use video::{FilmDecoder, Look, Picture, VideoReceiver, VideoSender};
 pub use voice::{VoiceReceiver, VoiceSender, soft_limit};
 
 /// Sample rate of everything between the devices.

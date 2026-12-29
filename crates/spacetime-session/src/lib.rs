@@ -25,7 +25,7 @@ use spacetime_capture::{Mic, MicTap, SineSource, Source};
 use spacetime_core::manifest::SampleFormat;
 use spacetime_mix::LiveAudio;
 use spacetime_record::{
-    Collector, CollectorHandle, Pace, Recorder, RecorderConfig, Upload, UploadStatus,
+    Collector, CollectorHandle, Pace, Received, Recorder, RecorderConfig, Upload, UploadStatus,
 };
 use spacetime_wormhole::{
     CallEvent, DeviceInfo, EndpointAddr, EndpointId, Node, NodeConfig, PresenceState,
@@ -39,11 +39,18 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 pub mod camera;
+mod film;
 mod fmp4;
 mod pictures;
+mod player;
+mod shelf;
 mod video;
 pub use camera::{Camera, CameraName, CameraSystem, locate_helper};
 pub use pictures::Pictures;
+use player::Player;
+pub use player::{PLAYER, Playback};
+use shelf::Take;
+pub use shelf::{FileState, FileView};
 pub use video::ME;
 use video::{VideoIn, VideoOut};
 
@@ -109,19 +116,10 @@ pub struct PersonView {
     pub camera_on: bool,
     pub recording: bool,
     pub devices: Vec<DeviceInfo>,
-    pub transfer: Option<TransferProgress>,
     pub rtt_ms: u32,
     pub relayed: bool,
     /// Fraction of their voice lost on the way here.
     pub loss: f32,
-}
-
-/// A guest's recording as it has arrived at this host.
-#[derive(Clone, Debug, Serialize)]
-pub struct Incoming {
-    pub name: String,
-    pub bytes: u64,
-    pub complete: bool,
 }
 
 /// Everything a UI shows.
@@ -141,6 +139,12 @@ pub struct Snapshot {
     pub uploading: Option<TransferProgress>,
     pub upload_problem: Option<String>,
     pub saved: Option<Saved>,
+    /// Everything recorded in this session, or in the last one until another
+    /// begins. Everyone's for the host; for a guest, only their own.
+    pub files: Vec<FileView>,
+    /// They are from a session of our own.
+    pub hosted: bool,
+    pub playback: Option<Playback>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -152,7 +156,6 @@ pub struct SessionView {
     /// A guest whose host has ended the session.
     pub over: bool,
     pub people: Vec<PersonView>,
-    pub incoming: Vec<Incoming>,
 }
 
 /// The last finished recording.
@@ -213,7 +216,13 @@ struct Inner {
     session: AsyncMutex<Option<Session>>,
     recorder: AsyncMutex<Option<Recorder>>,
     devices: AsyncMutex<Devices>,
-    uploads: Mutex<Vec<Upload>>,
+    /// Our own finished recordings, and their uploads.
+    takes: Mutex<Vec<Take>>,
+    /// What guests had sent when the last session we hosted ended.
+    received: Mutex<Vec<Received>>,
+    /// The folder of the session we host, or last hosted.
+    hosted: Mutex<Option<PathBuf>>,
+    player: AsyncMutex<Option<Player>>,
     saved: Mutex<Option<Saved>>,
     pace: Pace,
 }
@@ -263,7 +272,10 @@ impl Studio {
             session: AsyncMutex::default(),
             recorder: AsyncMutex::default(),
             devices: AsyncMutex::default(),
-            uploads: Mutex::default(),
+            takes: Mutex::default(),
+            received: Mutex::default(),
+            hosted: Mutex::default(),
+            player: AsyncMutex::default(),
             saved: Mutex::default(),
             pace: Pace::default(),
         }));
@@ -497,6 +509,11 @@ impl Studio {
         if let Some(host) = host {
             new.node.call().join(host);
         }
+        // The last session's files make way, except what is still being sent.
+        *self.0.player.lock().await = None;
+        self.0.received.lock().unwrap().clear();
+        self.0.takes.lock().unwrap().retain(Take::is_sending);
+        *self.0.hosted.lock().unwrap() = new.collector.is_some().then(|| new.dir.clone());
         *session = Some(new);
         Ok(code)
     }
@@ -512,7 +529,8 @@ impl Studio {
         session.mic_tap = None;
         session.node.close().await;
         if let Some(collector) = session.collector.take() {
-            collector.finalize().await?;
+            let received = collector.finalize().await?;
+            *self.0.received.lock().unwrap() = received;
             // Only succeeds if nothing was ever recorded.
             let _ = std::fs::remove_dir(&session.dir);
         }
@@ -544,6 +562,8 @@ impl Studio {
         if let Some(camera) = devices.camera.as_ref().filter(|c| c.failure().is_none()) {
             sources.push(camera.source());
         }
+        // It would end up in the recording.
+        *self.0.player.lock().await = None;
         let mut cfg = RecorderConfig::new(new_id(), &session.name, &session.dir)
             .local_transport(self.0.options.local);
         cfg.pace = self.0.pace.clone();
@@ -568,17 +588,67 @@ impl Studio {
         let Some(recorder) = slot.take() else {
             return Ok(());
         };
-        let folder = recorder.folder().to_path_buf();
+        let (mut take, folder) = (Take::of(&recorder), recorder.folder().to_path_buf());
         let finished = recorder.stop().await?;
-        self.0.uploads.lock().unwrap().extend(finished.upload);
-        let tracks = &finished.manifest.tracks;
+        take.finish(&finished.manifest, finished.upload);
         *self.0.saved.lock().unwrap() = Some(Saved {
             folder,
-            tracks: tracks.len(),
-            bytes: tracks.values().map(|t| t.total_bytes).sum(),
+            tracks: take.tracks.len(),
+            bytes: take.tracks.iter().map(|t| t.bytes).sum(),
             problems: finished.problems,
         });
+        self.0.takes.lock().unwrap().push(take);
         Ok(())
+    }
+
+    /// Play one of the files from the session we host, or last hosted. A
+    /// camera comes with the sound of the same person's microphone.
+    pub async fn play(&self, file: &str) -> Result<()> {
+        let session = self.0.session.lock().await;
+        let recorder = self.0.recorder.lock().await;
+        ensure!(
+            recorder.is_none(),
+            "Stop recording first, or it would record the playback."
+        );
+        let dir = self.0.hosted.lock().unwrap().clone();
+        let dir = dir.context("Only the host can play files here.")?;
+        let reel = {
+            let takes = self.0.takes.lock().unwrap();
+            let received = self.received(session.as_ref());
+            shelf::reel(file, &dir, &takes, &received).context("That file isn't here.")?
+        };
+        let devices = self.0.devices.lock().await;
+        let (speaker, pictures) = (devices.choice.speaker.clone(), self.0.pictures.clone());
+        let aloud = !self.0.options.synthetic;
+        let mut player = self.0.player.lock().await;
+        // Closed first: some systems won't open a device twice.
+        *player = None;
+        *player = Some(blocking(move || Player::start(reel, speaker, aloud, pictures)).await?);
+        Ok(())
+    }
+
+    /// Resume or pause what is being played.
+    pub async fn set_playing(&self, playing: bool) {
+        if let Some(player) = &*self.0.player.lock().await {
+            player.set_playing(playing);
+        }
+    }
+
+    pub async fn seek(&self, seconds: f64) {
+        if let Some(player) = &*self.0.player.lock().await {
+            player.seek(seconds);
+        }
+    }
+
+    pub async fn close_player(&self) {
+        *self.0.player.lock().await = None;
+    }
+
+    fn received(&self, session: Option<&Session>) -> Vec<Received> {
+        match session.and_then(|s| s.collector.as_ref()) {
+            Some(collector) => collector.received(),
+            None => self.0.received.lock().unwrap().clone(),
+        }
     }
 
     pub async fn snapshot(&self) -> Snapshot {
@@ -591,9 +661,25 @@ impl Studio {
             device_problems.insert("camera", why.clone());
         }
         let current = recorder.as_ref().and_then(Recorder::upload);
-        let uploads = self.0.uploads.lock().unwrap();
+        let playback = self.0.player.lock().await.as_ref().map(Player::view);
+        let received = self.received(session.as_ref());
+        let takes = self.0.takes.lock().unwrap();
+        let uploads = || {
+            takes
+                .iter()
+                .filter_map(|t| t.upload.as_ref())
+                .chain(current)
+        };
+        let files = shelf::list(&shelf::Shelf {
+            me: session.as_ref().map(|s| s.name.as_str()),
+            takes: &takes,
+            recording: recorder.as_ref(),
+            received: &received,
+            hosting: self.0.hosted.lock().unwrap().is_some(),
+            open: session.is_some(),
+        });
         let mut upload_problem = None;
-        for upload in uploads.iter().chain(current) {
+        for upload in uploads() {
             match upload.status() {
                 UploadStatus::Connecting(Some(why)) | UploadStatus::Failed(why) => {
                     upload_problem.get_or_insert(why);
@@ -612,9 +698,12 @@ impl Studio {
                 .as_ref()
                 .map(Recorder::problems)
                 .unwrap_or_default(),
-            uploading: total(uploads.iter().chain(current)),
+            uploading: total(uploads()),
             upload_problem,
             saved: self.0.saved.lock().unwrap().clone(),
+            files,
+            hosted: self.0.hosted.lock().unwrap().is_some(),
+            playback,
         }
     }
 }
@@ -645,7 +734,6 @@ impl Session {
                     camera_on: p.state.camera_on,
                     recording: p.state.is_recording,
                     devices: p.state.devices.clone(),
-                    transfer: p.state.transfer,
                     rtt_ms: link.map_or(0, |l| l.rtt.as_millis() as u32),
                     relayed: link.is_some_and(|l| l.relayed),
                     loss: heard.loss,
@@ -653,7 +741,6 @@ impl Session {
             })
             .collect();
         people.sort_by(|a, b| (!a.is_host, &a.name, &a.id).cmp(&(!b.is_host, &b.name, &b.id)));
-        let received = self.collector.iter().flat_map(CollectorHandle::received);
         SessionView {
             code: self.code.clone(),
             hosting: self.host.is_none(),
@@ -661,13 +748,6 @@ impl Session {
             muted: self.muted,
             over: *self.over.lock().unwrap(),
             people,
-            incoming: received
-                .map(|r| Incoming {
-                    name: r.participant,
-                    bytes: r.bytes,
-                    complete: r.complete,
-                })
-                .collect(),
         }
     }
 }
@@ -856,12 +936,13 @@ async fn heartbeat(studio: std::sync::Weak<Inner>) {
         let session = studio.session.lock().await;
         let recorder = studio.recorder.lock().await;
         let transfer = {
-            let mut uploads = studio.uploads.lock().unwrap();
-            uploads.retain(|u| u.status() != UploadStatus::Complete);
+            let takes = studio.takes.lock().unwrap();
+            let current = recorder.as_ref().and_then(Recorder::upload);
             total(
-                uploads
+                takes
                     .iter()
-                    .chain(recorder.as_ref().and_then(Recorder::upload)),
+                    .filter_map(|t| t.upload.as_ref())
+                    .chain(current),
             )
         };
         let Some(session) = session.as_ref() else {
@@ -881,7 +962,6 @@ async fn heartbeat(studio: std::sync::Weak<Inner>) {
         state.is_recording = recorder.is_some();
         state.muted = session.muted;
         state.camera_on = camera_on;
-        state.transfer = transfer;
         state.devices = devices
             .mic
             .iter()

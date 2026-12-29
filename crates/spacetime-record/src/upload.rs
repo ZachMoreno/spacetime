@@ -11,7 +11,9 @@ use iroh::EndpointAddr;
 use spacetime_core::Chunk;
 use spacetime_core::manifest::{AudioParams, ChunkMeta, TrackId};
 use spacetime_storage::track::read_data;
-use spacetime_wormhole::{Ack, BlobNode, ChunkCounts, Hello, TransferProgress, UploadError};
+use spacetime_wormhole::{
+    Ack, BlobNode, ChunkCounts, Hello, Recorded, TransferProgress, UploadError,
+};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,6 +25,8 @@ use tokio::task::JoinHandle;
 const FIRST_RETRY: Duration = Duration::from_millis(250);
 const MAX_RETRY: Duration = Duration::from_secs(5);
 const DIAL_TIMEOUT: Duration = Duration::from_secs(15);
+/// How often the host hears how much there is to come.
+const REPORT_EVERY: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UploadStatus {
@@ -109,18 +113,32 @@ impl Outbox {
         }
     }
 
-    fn progress(&self) -> TransferProgress {
+    /// Per source: bytes the host has, out of those recorded.
+    fn tracks(&self) -> BTreeMap<u32, TransferProgress> {
         let state = self.state.lock().unwrap();
-        let bytes = |chunks: &[ChunkMeta]| chunks.iter().map(|c| c.len as u64).sum::<u64>();
-        let mut progress = TransferProgress {
-            sent_bytes: 0,
-            total_bytes: 0,
+        // Every chunk but a track's last is full-sized, so there is no need to
+        // add up hours of them.
+        let bytes = |chunks: &[ChunkMeta]| match chunks {
+            [] => 0,
+            [full @ .., last] => (full.len() * self.chunk_size) as u64 + u64::from(last.len),
         };
-        for t in state.tracks.values() {
-            progress.total_bytes += bytes(&t.chunks);
-            progress.sent_bytes += bytes(&t.chunks[..t.acked as usize]);
+        let progress = |t: &OutboxTrack| TransferProgress {
+            total_bytes: bytes(&t.chunks),
+            sent_bytes: bytes(&t.chunks[..t.acked as usize]),
+        };
+        state
+            .tracks
+            .iter()
+            .map(|(s, t)| (*s, progress(t)))
+            .collect()
+    }
+
+    fn recorded(&self) -> Recorded {
+        let tracks = self.tracks();
+        Recorded {
+            bytes: tracks.iter().map(|(s, p)| (*s, p.total_bytes)).collect(),
+            ended: self.state.lock().unwrap().ended,
         }
-        progress
     }
 
     /// The next unsent chunk, choosing the track that is furthest behind so
@@ -241,7 +259,19 @@ impl Upload {
 
     /// Bytes the host has confirmed writing, out of those recorded so far.
     pub fn progress(&self) -> TransferProgress {
-        self.outbox.progress()
+        let zero = TransferProgress {
+            sent_bytes: 0,
+            total_bytes: 0,
+        };
+        self.tracks().values().fold(zero, |a, b| TransferProgress {
+            sent_bytes: a.sent_bytes + b.sent_bytes,
+            total_bytes: a.total_bytes + b.total_bytes,
+        })
+    }
+
+    /// The same for each track, by source index.
+    pub fn tracks(&self) -> BTreeMap<u32, TransferProgress> {
+        self.outbox.tracks()
     }
 
     /// Wait until the host has everything, or the upload fails for good.
@@ -339,6 +369,20 @@ async fn attempt(
         outbox.ack(source, chunks);
     }
 
+    let mut reports = sender.progress().await?;
+    let report = async {
+        let mut told = None;
+        let mut tick = tokio::time::interval(REPORT_EVERY);
+        loop {
+            tick.tick().await;
+            let now = outbox.recorded();
+            if told.as_ref() != Some(&now) {
+                reports.send(&now).await?;
+                told = Some(now);
+            }
+        }
+    };
+
     let read_acks = async {
         loop {
             match acks.next().await? {
@@ -403,6 +447,7 @@ async fn attempt(
     tokio::select! {
         done = read_acks => done,
         failed = send => failed,
+        failed = report => failed,
     }
 }
 

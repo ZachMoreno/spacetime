@@ -17,7 +17,7 @@ pub mod rpc;
 pub mod sync;
 pub use blobs::{
     Ack, AckReader, BLOB_ALPN, BlobNode, BlobReceiver, ChunkCounts, ChunkReceiver, ChunkSender,
-    Hello, MAX_CHUNK_LEN, UploadError,
+    Hello, MAX_CHUNK_LEN, ProgressSender, Recorded, UploadError,
 };
 pub use call::{Call, CallEvent, CallSink, PeerLink, VideoFrame};
 pub use gossip::{GossipNode, topic_for};

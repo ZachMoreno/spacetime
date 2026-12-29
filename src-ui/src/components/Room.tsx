@@ -1,8 +1,9 @@
-import { Check, Copy, Crown, Mic, MicOff, PhoneOff, Settings } from 'lucide-react'
+import { Check, Copy, Crown, Files, Mic, MicOff, PhoneOff, Settings } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Devices } from '../hooks/useDevices'
-import { loudness, ME, percent, studio, type Person, type Session, type Snapshot } from '../lib/studio'
+import { loudness, ME, studio, type Person, type RecordedFile, type Session, type Snapshot } from '../lib/studio'
 import { DevicePicker } from './DevicePicker'
+import { FileList } from './FileList'
 import { Picture } from './Picture'
 import { SaveStatus } from './SaveStatus'
 import { VuMeter } from './VuMeter'
@@ -66,14 +67,15 @@ interface TileProps {
   recording: boolean
   mirrored?: boolean
   person?: Person
+  className?: string
 }
 
-function Tile({ id, name, level, muted, cameraOn, recording, mirrored, person }: TileProps) {
+function Tile({ id, name, level, muted, cameraOn, recording, mirrored, person, className = '' }: TileProps) {
   const away = person !== undefined && !person.connected
   const talking = !muted && loudness(level) > 0.4
   const mic = person?.devices.find((d) => d.kind === 'audio')?.name
   return (
-    <div className={`tile ${talking ? 'tile-talking' : ''}`}>
+    <div className={`tile tile-cell ${talking ? 'tile-talking' : ''} ${className}`}>
       {cameraOn && !away ? (
         <Picture id={id} mirrored={mirrored} />
       ) : (
@@ -90,9 +92,6 @@ function Tile({ id, name, level, muted, cameraOn, recording, mirrored, person }:
         <div className="badge left-3 top-3 text-xs font-medium">
           <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> Recording
         </div>
-      )}
-      {person?.transfer && !recording && (
-        <div className="badge left-3 top-3 text-xs">Sending {percent(person.transfer)}%</div>
       )}
       <div className="badge left-3 bottom-3 text-sm" title={mic}>
         {muted && <MicOff size={14} className="text-red-400" aria-label="Muted" />}
@@ -124,8 +123,8 @@ function Elapsed() {
 }
 
 /** Guests whose recording hasn't fully reached this host. */
-function unfinished(session: Session): string[] {
-  return [...new Set(session.incoming.filter((i) => !i.complete).map((i) => i.name))]
+function unfinished(files: RecordedFile[]): string[] {
+  return [...new Set(files.filter((f) => !f.mine && f.state !== 'done').map((f) => f.person))]
 }
 
 export function Room({
@@ -138,12 +137,14 @@ export function Room({
   devices: Devices
 }) {
   const [settings, setSettings] = useState(false)
+  const [showFiles, setShowFiles] = useState(true)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { hosting, people, muted } = session
   const { recording } = snapshot
-  const waitingFor = hosting ? unfinished(session) : []
+  const waitingFor = hosting ? unfinished(snapshot.files) : []
+  const hasFiles = snapshot.files.length > 0
 
   const act = async (action: Promise<void>) => {
     setBusy(true)
@@ -165,12 +166,19 @@ export function Room({
   const count = people.length + 1
   const columns =
     count === 1
-      ? 'max-w-[760px]'
+      ? ''
       : count === 2
         ? 'landscape:grid-cols-2'
         : count <= 4
           ? 'grid-cols-2'
           : 'grid-cols-2 lg:grid-cols-3'
+  // The last tile takes whatever is left of its row.
+  const last =
+    count < 3
+      ? ''
+      : `${count % 2 ? 'col-span-2' : ''} ${
+          count <= 4 ? '' : ['lg:col-span-1', 'lg:col-span-3', 'lg:col-span-2'][count % 3]
+        }`
   return (
     <>
       <header
@@ -188,47 +196,58 @@ export function Room({
         {count > 1 ? <InviteCode code={session.code} /> : <span />}
       </header>
 
-      <main className="flex-1 min-h-0 flex flex-col items-center justify-center-safe gap-5 p-3 sm:p-5 overflow-auto">
-        {session.over && (
-          <p className="text-(--text-h)">The host ended the session.</p>
-        )}
-        <div
-          className={`grid gap-3 sm:gap-4 w-full ${count > 1 ? "max-w-[1500px]" : ""} ${columns}`}
-        >
-          {people.map((p) => (
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col items-center gap-3 p-3 overflow-auto">
+          {session.over && (
+            <p className="text-(--text-h)">The host ended the session.</p>
+          )}
+          <div
+            className={`grid auto-rows-fr flex-1 gap-3 w-full ${columns}`}
+          >
+            {people.map((p) => (
+              <Tile
+                key={p.id}
+                id={p.id}
+                name={p.name}
+                level={p.level}
+                muted={p.muted}
+                cameraOn={p.camera_on}
+                recording={p.recording}
+                person={p}
+              />
+            ))}
             <Tile
-              key={p.id}
-              id={p.id}
-              name={p.name}
-              level={p.level}
-              muted={p.muted}
-              cameraOn={p.camera_on}
-              recording={p.recording}
-              person={p}
+              id={ME}
+              name={session.name}
+              level={snapshot.level}
+              muted={muted}
+              cameraOn={snapshot.camera_on}
+              recording={recording}
+              mirrored={devices.facingMe}
+              className={last}
             />
-          ))}
-          <Tile
-            id={ME}
-            name={session.name}
-            level={snapshot.level}
-            muted={muted}
-            cameraOn={snapshot.camera_on}
-            recording={recording}
-            mirrored={devices.facingMe}
-          />
-        </div>
-        {count === 1 && !session.over && (
-          <div className="flex flex-col items-center gap-3">
-            <p>{hosting ? 'Send this code to your guests.' : 'Connecting to the host…'}</p>
-            {hosting && <InviteCode code={session.code} prominent />}
           </div>
+          {count === 1 && !session.over && (
+            <div className="flex flex-col items-center gap-3">
+              <p>{hosting ? 'Send this code to your guests.' : 'Connecting to the host…'}</p>
+              {hosting && <InviteCode code={session.code} prominent />}
+            </div>
+          )}
+          {settings && (
+            <div className="w-full max-w-3xl">
+              <DevicePicker devices={devices} snapshot={snapshot} />
+            </div>
+          )}
+        </main>
+        {hasFiles && showFiles && (
+          <aside
+            className="shrink-0 overflow-auto p-4 max-h-[45%] border-t lg:max-h-none lg:w-80 lg:border-t-0 lg:border-l border-(--border)"
+            aria-label="Files"
+          >
+            <FileList snapshot={snapshot} hosting={hosting} onError={setError} />
+          </aside>
         )}
-        {settings && (
-          <div className="w-full max-w-3xl">
-            <DevicePicker devices={devices} snapshot={snapshot} />
-          </div>
-        )}
-      </main>
+      </div>
 
       <footer className="flex flex-col md:grid md:grid-cols-[1fr_auto_1fr] items-center gap-3 px-3 sm:px-5 py-3 border-t border-(--border)">
         <div>
@@ -266,6 +285,11 @@ export function Room({
                 Stop recording
               </button>
             )
+          )}
+          {hasFiles && (
+            <button className="btn" aria-pressed={showFiles} onClick={() => setShowFiles(!showFiles)}>
+              <Files size={18} /> Files
+            </button>
           )}
           <button
             className="btn"

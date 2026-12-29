@@ -142,6 +142,9 @@ connections, so bulk transfer and speech never share a stream or a queue.
   choose a path, and frame sizes are bounded. Production uses the n0
   relay + discovery preset so peers connect across NATs; `bind_local()` disables
   relays for hermetic tests.
+  Guests also say how much they have recorded, on a stream beside the chunks, so
+  the host can show progress. Only the host hears it: guests see their own files
+  and nobody else's.
 - **Sync**: a `yrs` document replicated over gossip. Local edits broadcast;
   remote updates apply under a `"remote"` transaction origin so they aren't
   echoed back; a new neighbor receives full state to catch up.
@@ -175,6 +178,15 @@ What holds that up:
 Known limits: an upload doesn't survive quitting the app (the guest's own files
 do), and a restarted host gets a new session code, so uploads can't resume into
 it.
+
+## Playback
+
+The host plays files from the session it runs, or last ran. The app decodes them
+itself (`film.rs`, `player.rs` in `spacetime-session`), because what a webview
+can play on Linux depends on which system packages are installed. The sound card
+keeps time and pictures follow it. Guests' files are untrusted input, so every
+size and offset in them is checked. Playback is refused while recording, which
+would pick it up.
 
 ## Testing strategy
 

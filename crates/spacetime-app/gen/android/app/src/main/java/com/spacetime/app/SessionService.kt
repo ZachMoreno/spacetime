@@ -28,7 +28,7 @@ class SessionService : Service() {
     val notification = Notification.Builder(this, "session")
       .setContentTitle("In a session")
       .setContentText("Your microphone and camera may be in use.")
-      .setSmallIcon(android.R.drawable.presence_video_online)
+      .setSmallIcon(R.drawable.ic_notification)
       .setContentIntent(open)
       .setOngoing(true)
       .build()

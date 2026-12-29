@@ -188,6 +188,108 @@ impl VideoReceiver {
     }
 }
 
+/// How a recorded picture is to be shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// Clockwise degrees, in quarter turns.
+    pub rotation: u16,
+    /// Black is 0 and white 255, rather than 16 and 235.
+    pub full_range: bool,
+    /// Coloured by BT.709, rather than BT.601.
+    pub bt709: bool,
+}
+
+/// Decodes recorded video for playback. Unlike [`VideoReceiver`] it is told
+/// which pictures are wanted, as seeking passes many that aren't.
+pub struct FilmDecoder {
+    decoder: Decoder,
+}
+
+/// Largest recorded edge played.
+const MAX_FILM_EDGE: usize = 4096;
+/// Largest edge drawn.
+const SHOWN_EDGE: usize = 1280;
+
+impl FilmDecoder {
+    pub fn new() -> Result<Self, Error> {
+        Ok(Self {
+            decoder: Decoder::new().map_err(err)?,
+        })
+    }
+
+    /// Decode one frame, and draw it as a JPEG if `look` says how.
+    pub fn decode(&mut self, annex_b: &[u8], look: Option<Look>) -> Result<Option<Vec<u8>>, Error> {
+        let decoded = self.decoder.decode(annex_b).map_err(err)?;
+        let (Some(yuv), Some(look)) = (decoded, look) else {
+            return Ok(None);
+        };
+        let (w, h) = yuv.dimensions();
+        if !(2..=MAX_FILM_EDGE).contains(&w) || !(2..=MAX_FILM_EDGE).contains(&h) {
+            return Err(Error::Codec(format!("{w}x{h} video")));
+        }
+        let (rgb, w, h) = draw((yuv.y(), yuv.u(), yuv.v()), yuv.strides(), (w, h), look);
+        jpeg(&rgb, w, h).map(Some)
+    }
+}
+
+/// Turn, shrink to fit and colour a picture, in one pass.
+fn draw(
+    (ys, us, vs): (&[u8], &[u8], &[u8]),
+    (y_stride, u_stride, v_stride): (usize, usize, usize),
+    (w, h): (usize, usize),
+    look: Look,
+) -> (Vec<u8>, usize, usize) {
+    let long = w.max(h).max(SHOWN_EDGE);
+    let (sw, sh) = (w * SHOWN_EDGE / long, h * SHOWN_EDGE / long);
+    let sideways = matches!(look.rotation, 90 | 270);
+    let (sw, sh) = (sw.max(1), sh.max(1));
+    let (out_w, out_h) = if sideways { (sh, sw) } else { (sw, sh) };
+
+    // For each step along a source axis: the two samples to blend, how much of
+    // the second (of 256), and the chroma sample.
+    let axis = |shown: usize, size: usize, backwards: bool| -> Vec<(usize, usize, i32, usize)> {
+        (0..shown)
+            .map(|i| {
+                let i = if backwards { shown - 1 - i } else { i };
+                let at = ((2 * i + 1) * size * 128 / shown).saturating_sub(128);
+                let first = (at / 256).min(size - 1);
+                let chroma = (first / 2).min((size / 2).max(1) - 1);
+                (first, (first + 1).min(size - 1), (at % 256) as i32, chroma)
+            })
+            .collect()
+    };
+    let columns = axis(sw, w, matches!(look.rotation, 180 | 270));
+    let rows = axis(sh, h, matches!(look.rotation, 90 | 180));
+
+    // 8.8 fixed point: luma gain, then red from V, green from U and V, blue
+    // from U.
+    let (gain, black) = if look.full_range { (256, 0) } else { (298, 16) };
+    let [rv, gu, gv, bu] = match (look.bt709, look.full_range) {
+        (false, false) => [409, 100, 208, 516],
+        (false, true) => [359, 88, 183, 454],
+        (true, false) => [459, 55, 136, 541],
+        (true, true) => [403, 48, 120, 475],
+    };
+    let mut rgb = vec![0; out_w * out_h * 3];
+    for (i, px) in rgb.chunks_exact_mut(3).enumerate() {
+        let (col, row) = (i % out_w, i / out_w);
+        let (x, y) = if sideways { (row, col) } else { (col, row) };
+        let ((x0, x1, fx, cx), (y0, y1, fy, cy)) = (columns[x], rows[y]);
+        let line = |y: usize| {
+            let row = &ys[y * y_stride..];
+            i32::from(row[x0]) * (256 - fx) + i32::from(row[x1]) * fx
+        };
+        let luma = (line(y0) * (256 - fy) + line(y1) * fy) >> 16;
+        let u = i32::from(us[cy * u_stride + cx]) - 128;
+        let v = i32::from(vs[cy * v_stride + cx]) - 128;
+        let luma = (luma - black) * gain + 128;
+        px[0] = ((luma + rv * v) >> 8).clamp(0, 255) as u8;
+        px[1] = ((luma - gu * u - gv * v) >> 8).clamp(0, 255) as u8;
+        px[2] = ((luma + bu * u) >> 8).clamp(0, 255) as u8;
+    }
+    (rgb, out_w, out_h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +336,43 @@ mod tests {
             None => false,
         });
         assert!(shown);
+    }
+
+    /// A white top-left quarter lands where each turn puts it.
+    #[test]
+    fn recorded_pictures_are_turned_and_shrunk() {
+        let (w, h) = (1920, 1080);
+        let ys: Vec<u8> = (0..w * h)
+            .map(|i| {
+                if i % w < w / 2 && i / w < h / 2 {
+                    255
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let chroma = vec![128; w * h / 4];
+        for (rotation, size, corner) in [
+            (0, (1280, 720), (0, 0)),
+            (90, (720, 1280), (1, 0)),
+            (180, (1280, 720), (1, 1)),
+            (270, (720, 1280), (0, 1)),
+        ] {
+            let look = Look {
+                rotation,
+                full_range: true,
+                bt709: true,
+            };
+            let planes = (&ys[..], &chroma[..], &chroma[..]);
+            let (rgb, ow, oh) = draw(planes, (w, w / 2, w / 2), (w, h), look);
+            assert_eq!((ow, oh), size);
+            for (cx, cy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (x, y) = (ow / 4 + cx * ow / 2, oh / 4 + cy * oh / 2);
+                let white = rgb[(y * ow + x) * 3];
+                let expected = if (cx, cy) == corner { 255 } else { 0 };
+                assert_eq!(white, expected, "turned {rotation}, corner {cx},{cy}");
+            }
+        }
     }
 
     #[test]

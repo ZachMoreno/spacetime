@@ -86,6 +86,29 @@ async fn available_devices(studio: State<'_, Studio>) -> Reply<Available> {
     Ok(studio.available().await)
 }
 
+#[tauri::command]
+async fn play(file: String, studio: State<'_, Studio>) -> Reply {
+    reply(studio.play(&file).await)
+}
+
+#[tauri::command]
+async fn set_playing(playing: bool, studio: State<'_, Studio>) -> Reply {
+    studio.set_playing(playing).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn seek(seconds: f64, studio: State<'_, Studio>) -> Reply {
+    studio.seek(seconds).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_player(studio: State<'_, Studio>) -> Reply {
+    studio.close_player().await;
+    Ok(())
+}
+
 fn is_set(variable: &str) -> bool {
     std::env::var_os(variable).is_some_and(|v| !v.is_empty() && v != "0")
 }
@@ -148,6 +171,10 @@ pub fn run() {
             record,
             choose_devices,
             available_devices,
+            play,
+            set_playing,
+            seek,
+            close_player,
         ])
         .register_asynchronous_uri_scheme_protocol("live", |ctx, request, responder| {
             let studio = ctx.app_handle().state::<Studio>().inner().clone();

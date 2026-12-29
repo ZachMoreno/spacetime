@@ -5,13 +5,13 @@
 //! guest's track is an ordinary, playable WAV or MP4 on the host while the
 //! session is still being recorded.
 
-use crate::{manifest_name, track_file_name};
+use crate::{RecordedTrack, manifest_name, track_file_name};
 use anyhow::{Context, Result, anyhow, ensure};
 use iroh::{EndpointAddr, EndpointId};
 use spacetime_core::manifest::{TrackId, TrackKind};
 use spacetime_core::{Chunk, SessionManifest};
 use spacetime_storage::{TrackFile, manifest as manifest_io};
-use spacetime_wormhole::{BlobNode, BlobReceiver, ChunkCounts, ChunkReceiver, Hello};
+use spacetime_wormhole::{BlobNode, BlobReceiver, ChunkCounts, ChunkReceiver, Hello, Recorded};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -21,11 +21,16 @@ use tokio::task::JoinHandle;
 const MAX_TRACKS: usize = 32;
 
 /// One guest recording, as held by the host.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Received {
     pub recording_id: String,
     pub participant: String,
+    pub started_at_ms: u64,
     pub bytes: u64,
+    /// What has arrived of each track.
+    pub tracks: Vec<RecordedTrack>,
+    /// How much there is on the guest's side, if they've said.
+    pub recorded: Option<Recorded>,
     /// The guest finished and every chunk is here.
     pub complete: bool,
 }
@@ -35,6 +40,7 @@ struct Recording {
     manifest_path: PathBuf,
     participant: String,
     files: BTreeMap<u32, TrackFile>,
+    recorded: Option<Recorded>,
     complete: bool,
 }
 
@@ -115,6 +121,7 @@ impl Shelf {
                 .join(manifest_name(&hello.participant, &hello.recording_id)),
             participant: hello.participant.clone(),
             files,
+            recorded: None,
             complete: false,
         };
         recording.save()?;
@@ -184,6 +191,12 @@ impl ChunkReceiver for Shelf {
         rec.save()?;
         rec.complete = true;
         Ok(())
+    }
+
+    fn recorded(&self, peer: EndpointId, recording_id: &str, so_far: Recorded) {
+        if let Ok(recording) = self.find(peer, recording_id) {
+            recording.lock().unwrap().recorded = Some(so_far);
+        }
     }
 }
 
@@ -266,6 +279,17 @@ impl CollectorHandle {
                 Received {
                     recording_id: r.manifest.session_id.clone(),
                     participant: r.participant.clone(),
+                    started_at_ms: r.manifest.started_at_ms,
+                    tracks: (r.manifest.tracks.values())
+                        .map(|t| RecordedTrack {
+                            source: t.track_id.source,
+                            kind: t.kind,
+                            audio: t.audio.clone(),
+                            file: t.file.clone().unwrap_or_default(),
+                            bytes: t.total_bytes,
+                        })
+                        .collect(),
+                    recorded: r.recorded.clone(),
                     bytes: r.manifest.tracks.values().map(|t| t.total_bytes).sum(),
                     complete: r.complete,
                 }

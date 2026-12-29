@@ -15,6 +15,10 @@
 //! host  -> guest  complete   everything arrived and the files are finalized
 //! ```
 //!
+//! Beside it, a unidirectional stream carries [`Recorded`] whenever it changes:
+//! how much there is to come, which only the guest knows. It is for display and
+//! nothing depends on it; hosts that don't know it never look.
+//!
 //! Resuming is not a special case. Every connection starts by asking the host
 //! what it holds, so a reconnect simply sends less. The end is an explicit frame
 //! rather than end-of-stream, because QUIC also ends a stream cleanly when its
@@ -68,6 +72,15 @@ pub struct Hello {
     pub tracks: Vec<TrackManifest>,
 }
 
+/// How much a guest has recorded, sent or not.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recorded {
+    /// Bytes per source index.
+    pub bytes: BTreeMap<u32, u64>,
+    /// Nothing more will be recorded.
+    pub ended: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum HelloReply {
     Resume(ChunkCounts),
@@ -86,6 +99,8 @@ pub trait ChunkReceiver: Send + Sync + 'static {
     fn chunk(&self, peer: EndpointId, recording_id: &str, chunk: &Chunk) -> Result<u64>;
     /// The guest has sent everything; finalize, or fail if chunks are missing.
     fn end(&self, peer: EndpointId, recording_id: &str, totals: &ChunkCounts) -> Result<()>;
+    /// The guest says how much it has recorded so far.
+    fn recorded(&self, _peer: EndpointId, _recording_id: &str, _so_far: Recorded) {}
 }
 
 /// Receives recordings on a participant's shared endpoint; see
@@ -227,7 +242,7 @@ impl BlobNode {
         match read_json(&mut recv).await? {
             HelloReply::Resume(held) => Ok((
                 ChunkSender {
-                    _conn: conn.clone(),
+                    conn: conn.clone(),
                     send,
                 },
                 AckReader { _conn: conn, recv },
@@ -261,11 +276,16 @@ impl From<anyhow::Error> for UploadError {
 /// Guest side: sends chunks to the host.
 pub struct ChunkSender {
     // Held so the connection outlives the stream.
-    _conn: Connection,
+    conn: Connection,
     send: SendStream,
 }
 
 impl ChunkSender {
+    /// Open the side stream that says how much there is to come.
+    pub async fn progress(&self) -> Result<ProgressSender> {
+        Ok(ProgressSender(self.conn.open_uni().await?))
+    }
+
     /// Send one chunk. Returns once the transport has accepted the bytes; the
     /// host having them is reported by [`AckReader`].
     pub async fn send_chunk(&mut self, chunk: &Chunk) -> Result<()> {
@@ -286,6 +306,15 @@ impl ChunkSender {
     pub async fn end(&mut self, totals: &ChunkCounts) -> Result<()> {
         self.send.write_all(&[FRAME_END]).await?;
         write_json(&mut self.send, totals).await
+    }
+}
+
+/// Guest side: keeps the host's progress bars honest.
+pub struct ProgressSender(SendStream);
+
+impl ProgressSender {
+    pub async fn send(&mut self, recorded: &Recorded) -> Result<()> {
+        write_json(&mut self.0, recorded).await
     }
 }
 
@@ -345,12 +374,35 @@ async fn receive(conn: &Connection, receiver: Arc<dyn ChunkReceiver>) -> Result<
         }
     }
 
+    let progress = async {
+        if let Ok(mut recv) = conn.accept_uni().await {
+            while let Ok(so_far) = read_json(&mut recv).await {
+                receiver.recorded(peer, &id, so_far);
+            }
+        }
+        std::future::pending().await
+    };
+    let chunks = receive_chunks(peer, &participant, id.clone(), &receiver, send, recv);
+    tokio::select! {
+        done = chunks => done,
+        never = progress => never,
+    }
+}
+
+async fn receive_chunks(
+    peer: EndpointId,
+    participant: &str,
+    id: Arc<str>,
+    receiver: &Arc<dyn ChunkReceiver>,
+    mut send: SendStream,
+    mut recv: RecvStream,
+) -> Result<()> {
     loop {
         let mut tag = [0u8; 1];
         recv.read_exact(&mut tag).await?;
         match tag[0] {
             FRAME_CHUNK => {
-                let chunk = read_chunk(&mut recv, &participant).await?;
+                let chunk = read_chunk(&mut recv, participant).await?;
                 let source = chunk.track_id.source;
                 let (r, id) = (receiver.clone(), id.clone());
                 let held = blocking(move || {
