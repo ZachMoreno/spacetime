@@ -13,12 +13,18 @@ test -f Externals/arm64/release/libapp.a
 rm -rf build ./*.xcodeproj Externals/arm64/debug Externals/x86_64
 # Pressing Run builds the debug configuration. Give it the same library.
 ln -s release Externals/arm64/debug
-# The library is already built, so don't try to build it again.
+# The library is already built, so don't try to build it again. The source isn't
+# here to list. And Info.plist is complete already: made afresh from the spec, it
+# would lack what Info.ios.plist adds.
 ruby -ryaml -e '
   spec = YAML.load_file("project.yml")
   spec["targets"].each_value do |target|
     target.delete("preBuildScripts")
+    base = target["settings"]["base"]
+    base["INFOPLIST_FILE"] = target.delete("info")["path"]
+    base["CODE_SIGN_ENTITLEMENTS"] = target.delete("entitlements")["path"]
   end
+  spec.delete("fileGroups")
   File.write("project.yml", spec.to_yaml)'
 xcodegen generate --spec project.yml
 cat > "READ ME.txt" <<'END'
@@ -46,7 +52,12 @@ scheme=$(xcodebuild -list -json -project "$project" | ruby -rjson -e 'puts JSON.
 xcodebuild -quiet -project "$project" -scheme "$scheme" -configuration debug \
   -destination generic/platform=iOS -derivedDataPath "$work/derived" \
   CODE_SIGNING_ALLOWED=NO build
-find "$work/derived" -name '*.app' -type d | grep .
+app=$(find "$work/derived" -name '*.app' -type d | head -1)
+# iOS kills an app that asks for these without saying why.
+for key in NSCameraUsageDescription NSMicrophoneUsageDescription UIBackgroundModes; do
+  plutil -extract "$key" xml1 -o - "$app/Info.plist" > /dev/null
+done
+plutil -p "$app/Info.plist"
 cd "$work"
 rm -f "$root/spacetime-iphone.zip"
 zip -qry "$root/spacetime-iphone.zip" "$(basename "$kit")"
