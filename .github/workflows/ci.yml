@@ -29,23 +29,25 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
 
-      # The verifiable crates without system libraries: no LiveKit/webrtc, no
-      # FFmpeg, no audio backend. spacetime-app and default spacetime-wormhole
-      # link webrtc-sys and are exercised on real machines, not here; the
-      # FFmpeg-backed half of spacetime-encode has its own job below.
+      # Everything that needs no system libraries: no FFmpeg, no audio backend,
+      # no webview. The FFmpeg-backed half of spacetime-encode and the app each
+      # have a job of their own below.
       - name: Clippy
         run: |
-          cargo clippy \
+          cargo clippy --all-targets \
             -p spacetime-core -p spacetime-capture -p spacetime-storage \
-            -p spacetime-record -p spacetime-encode -- -D warnings
-          cargo clippy -p spacetime-wormhole --no-default-features -- -D warnings
+            -p spacetime-record -p spacetime-encode -p spacetime-wormhole \
+            -p spacetime-mix -p xtask -- -D warnings
+          cargo clippy --all-targets -p spacetime-session \
+            --no-default-features -- -D warnings
 
       - name: Test
         run: |
           cargo test \
             -p spacetime-core -p spacetime-capture -p spacetime-storage \
-            -p spacetime-record -p spacetime-encode
-          cargo test -p spacetime-wormhole --no-default-features
+            -p spacetime-record -p spacetime-encode -p spacetime-wormhole \
+            -p spacetime-mix
+          cargo test -p spacetime-session --no-default-features
 
   video:
     name: Video (FFmpeg FFI, encode round-trip)
@@ -77,6 +79,25 @@ jobs:
 
       - name: Test
         run: cargo test -p spacetime-encode --features camera,ffmpeg6
+
+  app:
+    name: App (compile check)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # The app needs a webview and an audio backend, so it gets its own job.
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf file libxdo-dev libasound2-dev
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check
+        run: cargo check -p spacetime-app --all-targets
 
   frontend:
     name: Frontend (typecheck, lint, build)

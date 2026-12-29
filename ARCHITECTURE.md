@@ -19,10 +19,13 @@ spacetime/
 │   ├── spacetime-core/       # data model + recording state machine (no I/O, no native deps)
 │   ├── spacetime-capture/    # Source trait; cpal (audio), synthetic sine
 │   ├── spacetime-encode/     # rsmpeg H.264 → fragmented MP4; nokhwa camera source
-│   ├── spacetime-storage/    # content-addressed chunk store, WAV mux, manifests
-│   ├── spacetime-record/     # orchestration: capture → chunk → local + transfer
+│   ├── spacetime-encoder/    # the above as a helper process (see below)
+│   ├── spacetime-storage/    # track files (always-playable WAV/MP4), chunk store, manifests
+│   ├── spacetime-record/     # orchestration: capture → local files; upload follows behind
 │   ├── spacetime-wormhole/   # the connection layer (see below)
-│   └── spacetime-app/        # Tauri 2 entrypoint, IPC commands, window management
+│   ├── spacetime-mix/        # the live call's voice and video processing
+│   ├── spacetime-session/    # devices + call + recording as one studio, no UI
+│   └── spacetime-app/        # Tauri 2 shell: buttons in, snapshots out
 ├── src-ui/                   # React + Vite + TypeScript + Tailwind + shadcn/ui
 └── xtask/                    # Rust build automation (dev harness, vendor-ffmpeg)
 ```
@@ -30,7 +33,8 @@ spacetime/
 Dependency direction is strictly downward: `core` depends on nothing in the
 workspace; `capture`, `storage`, and `wormhole` depend on `core`; `encode`
 depends on `capture` + `core`; `record` depends on `capture`/`encode`/`storage`/
-`wormhole`; `app` sits on top. `core` never gains a workspace dependency — that
+`wormhole`; `mix` depends on `core`; `session` combines them all, and `app` sits
+on top. `core` never gains a workspace dependency — that
 is what keeps it (and its tests) free of native libraries.
 
 ## The central data model (`spacetime-core`)
@@ -70,32 +74,77 @@ order and you have the original stream back.
 - Every source implements one `Source` trait and delivers bytes through a
   `FrameSink`, so the pipeline is oblivious to whether bytes came from a mic, a
   webcam, or a generator.
+- **The camera lives in its own process.** `spacetime-encoder` owns the device and
+  is the only thing that links FFmpeg, so a codec or driver crash costs the
+  picture and nothing else. Most systems let one program open a camera, so it
+  supplies both the live preview and, on request, the full-quality recording;
+  starting a recording never reopens the camera. Closing its stdin is the stop
+  signal, so it flushes the trailer instead of dying mid-file.
+- **Android has no helper.** The app drives the camera and the phone's hardware
+  encoder itself (`PhoneCamera.kt`), speaking the helper's protocol over pipes.
+  The rest of the studio can't tell the difference.
+- **The microphone is opened once** and fanned out (`Mic`) to the call, the
+  recording and the level meter, which therefore can't disagree about the device.
+
+## The live call
+
+There is no media server. Everyone connects directly to everyone over iroh, which
+suits 2–4 people; each participant's upload grows with the room.
+
+| Media | Carried by | When the network misbehaves |
+|---|---|---|
+| Voice | Opus in QUIC datagrams, each repeating the previous 20 ms | never retransmitted; single losses are repaired from the copy, longer ones concealed |
+| Video | H.264 (640 px), one QUIC stream per group of pictures | a peer that falls behind is skipped ahead to a fresh keyframe |
+| Presence | JSON on one control stream | reconnects and resends |
+
+- **`spacetime-mix`** does echo cancellation, noise suppression, leveling, adaptive
+  jitter buffering and mixing. It touches neither devices nor sockets, so tests
+  measure what a listener would hear. Nothing in it is in the recording path.
+- **Introductions.** The code identifies only the host. The host tells guests about
+  each other over the call; guests accept calls only from people so introduced.
+  They stay connected to each other if the host drops.
+- **Recording follows the host.** "Recording" is part of the host's presence, and
+  guests' studios match it. Late joiners and reconnections need no special case.
+  Losing the host does *not* stop a guest's recording; the host leaving does.
+- **Clocks.** Pings on the control stream measure how far each guest's clock is
+  from the host's, and recordings are stamped in host time.
+- **The upload yields.** When round trips to anyone inflate, uploads slow down
+  sharply and then creep back up, so moving files doesn't spoil the conversation.
+- **Pictures reach the UI as JPEGs**, fetched one at a time from a `live:` scheme.
+  Webviews vary too much in what video they can decode, and pulling means a slow
+  window drops frames instead of falling behind.
 
 ## The Wormhole (`spacetime-wormhole`)
 
 Wormhole is the connection layer between participants. Its defining commitment:
 **bulk data, real-time CRDT state, ephemeral presence, and media are always
-separate concerns, routed independently** — the factoring used by Figma, Zed,
-and LiveKit, and the one whose absence Figma's own postmortems blame for the
+separate concerns, routed independently** — the factoring used by Figma and Zed,
+and the one whose absence Figma's own postmortems blame for the
 category's biggest mistakes.
 
 | Responsibility | What it carries | Tech | Status |
 |---|---|---|---|
-| **MediaTransport** | the live call | LiveKit | ✅ (feature-gated) |
+| **Call** | live voice, video and presence | iroh QUIC datagrams and streams | ✅ |
 | **Blobs** | recording chunks (BLAKE3, resumable, idempotent) | iroh QUIC streams | ✅ |
-| **Presence** | ephemeral awareness (online, mic level, "is recording"); heartbeat + timeout, never persisted | iroh-gossip | ✅ |
-| **Sync** | converged session state (track list, settings); opaque CRDT updates | yrs (Y-CRDT) over gossip | ✅ |
-| **Admission** | identity, capabilities, join/approve/kick | custom over data transport | ⏳ |
-| **Rpc** | request/response between peers | custom over data transport | ⏳ |
+| **Sync** | converged session state; opaque CRDT updates | yrs (Y-CRDT) over gossip | built, not used by the app |
+| **Rpc** | request/response between peers | iroh QUIC streams | built, not used by the app |
+| **Admission** | approve or remove participants | — | ⏳ |
 
-- **Blobs**: a guest streams each finalized chunk over an iroh bi-stream; the
-  host verifies it against its advertised hash (content-addressed) and persists
-  it. Re-sending an already-seen chunk is idempotent. Production uses the n0
+Each participant runs one iroh endpoint (`Node`) that serves the call and, on the
+host, receives recordings. Protocols are told apart by ALPN and keep separate
+connections, so bulk transfer and speech never share a stream or a queue.
+
+- **Blobs**: a guest opens an iroh bi-stream by describing its tracks, and the
+  host answers with how many chunks of each it already holds. The guest sends the
+  rest; the host verifies each against its hash, writes it, and only then acks.
+  Reconnecting is the same handshake, so resuming is not a special case.
+  Recordings are keyed by the guest's endpoint id, names from the wire never
+  choose a path, and frame sizes are bounded. Production uses the n0
   relay + discovery preset so peers connect across NATs; `bind_local()` disables
   relays for hermetic tests.
-- **Presence**: participants broadcast heartbeats; peers expire on timeout. The
-  bug-prone last-seen/timeout bookkeeping is the pure, unit-tested
-  `PresenceTracker`.
+  Guests also say how much they have recorded, on a stream beside the chunks, so
+  the host can show progress. Only the host hears it: guests see their own files
+  and nobody else's.
 - **Sync**: a `yrs` document replicated over gossip. Local edits broadcast;
   remote updates apply under a `"remote"` transaction origin so they aren't
   echoed back; a new neighbor receives full state to catch up.
@@ -104,20 +153,49 @@ category's biggest mistakes.
 
 A session code is the host's **iroh endpoint id** — self-contained, with no
 rendezvous server (per the no-cloud principle). Guests dial it; n0 discovery
-resolves the host's live addresses. The Blobs, Presence, and Sync transports all
-key off it (the gossip topic is derived from it via BLAKE3).
+resolves the host's live addresses. Anyone holding the code can join, so treat it
+like a meeting link; it stops working when the session ends.
 
 ## Local-first invariant
 
-Every participant keeps a complete local copy of their own tracks (PCM/WAV for
+Every participant keeps a complete local copy of their own tracks (WAV for
 audio, fMP4 for video) regardless of transfer. Transfer accumulates copies on
 the host; it is never the only copy. A dropped connection or a host crash costs
 zero recorded audio or video.
 
+What holds that up:
+
+- **Recording never waits for the network.** One writer thread owns the local
+  files. The upload is a separate task that reads finished chunks back from
+  disk, so an outage costs neither memory nor audio, and stopping a recording
+  returns as soon as the local files are done.
+- **Files are playable at every moment.** Media is appended straight into its
+  final container, and the WAV header is re-patched and synced every second, so
+  a crash costs about a second. Past 4 GB the header becomes RF64.
+- **No recording can replace another.** File names carry a unique recording id
+  and files are only ever created, never truncated.
+
+Known limits: an upload doesn't survive quitting the app (the guest's own files
+do), and a restarted host gets a new session code, so uploads can't resume into
+it.
+
+## Playback
+
+The host plays files from the session it runs, or last ran. The app decodes them
+itself (`film.rs`, `player.rs` in `spacetime-session`), because what a webview
+can play on Linux depends on which system packages are installed. The sound card
+keeps time and pictures follow it. Guests' files are untrusted input, so every
+size and offset in them is checked. Playback is refused while recording, which
+would pick it up.
+
+Each file is listed as its own timeline, bars for sound and a strip of pictures
+for video (`previews.rs`), which grows as the file does. Only what is new is read
+each time, and pictures come from keyframes, so this stays cheap during a call.
+
 ## Testing strategy
 
 Logic that can be wrong is tested where it lives: chunking/reassembly, the
-recording state machine, WAV muxing, RGB→I420 conversion, presence
+recording state machine, WAV headers, resuming after an outage, RGB→I420 conversion, presence
 timeout/change tracking, and CRDT convergence all have unit or in-process
 loopback tests.
 
@@ -129,6 +207,8 @@ without a camera — the video counterpart to `SineSource` — so the pipeline b
 the device runs for real too: encoded video is chunked, streamed over a loopback
 iroh connection to a `Collector`, and the host's reassembled copy must be
 byte-identical to the guest's local master *and* still decode to the same video.
-What remains hardware-only is the camera *device* itself; LiveKit media and live gossip across machines are likewise
-compile-verified in CI and exercised on real hardware. See
+`spacetime-session` runs whole sessions in-process: several studios with generated
+sound and pictures talk over real QUIC, record, lose their host, and end with the
+host's files compared byte for byte. What remains hardware-only is the devices
+themselves: cameras, microphones and speakers. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for how to run them.

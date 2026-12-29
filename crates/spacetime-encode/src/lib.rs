@@ -10,8 +10,7 @@
 //!
 //! The FFI-backed pieces are feature-gated so the crate builds without FFmpeg:
 //! - `ffmpeg6`/`ffmpeg7` — the rsmpeg-backed [`H264Encoder`].
-//! - `camera` — [`EncodedCameraSource`], a [`Source`] that captures with nokhwa
-//!   and encodes with FFmpeg, delivering fMP4 bytes.
+//! - `camera` — [`CameraFrames`], raw frames from a webcam via nokhwa.
 //!
 //! With an ABI enabled there is also [`SyntheticVideoSource`]: the same encoded
 //! stream from a generated test pattern instead of a camera, so the pipeline
@@ -22,8 +21,6 @@
 //! demuxed and decoded back to check the container, dimensions, frame count and
 //! timing. Only the camera *device* is untestable without hardware, so that is
 //! the one piece verified by hand.
-//!
-//! [`Source`]: spacetime_capture::Source
 
 use thiserror::Error;
 
@@ -47,7 +44,7 @@ compile_error!(
 #[cfg(all(feature = "camera", any(feature = "ffmpeg6", feature = "ffmpeg7")))]
 mod camera;
 #[cfg(all(feature = "camera", any(feature = "ffmpeg6", feature = "ffmpeg7")))]
-pub use camera::EncodedCameraSource;
+pub use camera::{CameraFrames, camera_names};
 
 /// Largest frame edge accepted, so a nonsense probe result (or a hostile
 /// manifest) can't ask the encoder to allocate an absurd buffer.
@@ -188,6 +185,37 @@ pub fn crop_rgb24(
     Ok(out)
 }
 
+/// Shrink a frame to at most `max_width` across by averaging, keeping its shape
+/// and even edges. Frames already small enough only have odd edges trimmed.
+pub fn shrink(frame: &RawFrame, max_width: u32) -> RawFrame {
+    let (sw, sh) = (frame.width as usize, frame.height as usize);
+    let scale = (frame.width as f64 / max_width as f64).max(1.0);
+    let (width, height) = even_dims(
+        (frame.width as f64 / scale) as u32,
+        (frame.height as f64 / scale) as u32,
+    );
+    let (width, height) = (width.max(2), height.max(2));
+    let (dw, dh) = (width as usize, height as usize);
+    let mut rgb = Vec::with_capacity(dw * dh * 3);
+    for y in 0..dh {
+        let (y0, y1) = (y * sh / dh, ((y + 1) * sh / dh).max(y * sh / dh + 1));
+        for x in 0..dw {
+            let (x0, x1) = (x * sw / dw, ((x + 1) * sw / dw).max(x * sw / dw + 1));
+            let mut sum = [0u32; 3];
+            for row in y0..y1 {
+                for px in frame.rgb[(row * sw + x0) * 3..(row * sw + x1) * 3].chunks_exact(3) {
+                    for (s, c) in sum.iter_mut().zip(px) {
+                        *s += *c as u32;
+                    }
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)) as u32;
+            rgb.extend(sum.map(|s| (s / n) as u8));
+        }
+    }
+    RawFrame { width, height, rgb }
+}
+
 /// Convert tightly-packed RGB24 to I420 using the BT.601 studio-swing
 /// coefficients FFmpeg's default encoders expect. Chroma is point-sampled from
 /// each 2x2 block, so `width`/`height` must be even.
@@ -262,6 +290,35 @@ pub enum EncodeError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shrinking_averages_and_keeps_the_shape() {
+        // Left half black, right half white.
+        let (w, h) = (1280, 720);
+        let rgb = (0..w * h)
+            .flat_map(|i| [if i % w < w / 2 { 0 } else { 255 }; 3])
+            .collect();
+        let frame = RawFrame {
+            width: w,
+            height: h,
+            rgb,
+        };
+        let small = shrink(&frame, 640);
+        assert_eq!((small.width, small.height), (640, 360));
+        assert_eq!(small.rgb.len(), RawFrame::expected_len(640, 360));
+        assert_eq!((small.rgb[0], small.rgb[639 * 3]), (0, 255));
+        let same = shrink(&small, 640);
+        assert_eq!(same.rgb, small.rgb);
+        let odd = shrink(
+            &RawFrame {
+                width: 5,
+                height: 3,
+                rgb: vec![9; 45],
+            },
+            640,
+        );
+        assert_eq!((odd.width, odd.height, odd.rgb.len()), (4, 2, 24));
+    }
 
     #[test]
     fn expected_len_is_rgb24() {

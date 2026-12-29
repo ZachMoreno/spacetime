@@ -20,7 +20,7 @@ ffmpeg6 = ["dep:rsmpeg", "rsmpeg/ffmpeg6"]
 # set, rusty_ffmpeg follows it and never reaches the system-FFmpeg path.
 system-ffmpeg = ["rsmpeg?/link_system_ffmpeg"]
 # A camera Source (adds nokhwa). Pair with an ABI, e.g. `--features camera,ffmpeg7`.
-camera = ["dep:nokhwa"]
+camera = ["dep:nokhwa", "dep:v4l"]
 
 [dependencies]
 spacetime-core = { path = "../spacetime-core" }
@@ -29,6 +29,10 @@ log = "0.4"
 thiserror = "2"
 rsmpeg = { version = "0.15", default-features = false, optional = true }
 nokhwa = { version = "0.10", features = ["input-native"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already underneath nokhwa; used to tell cameras from codecs.
+v4l = { version = "0.14", optional = true }
 
 [dev-dependencies]
 # The recording pipeline, so the encoder's output can be driven through

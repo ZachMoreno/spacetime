@@ -1,0 +1,29 @@
+[package]
+name = "spacetime-session"
+version.workspace = true
+edition = "2024"
+
+[features]
+default = ["devices"]
+# Real microphones and speakers. Without it only the synthetic ones exist, and
+# no platform audio library is needed.
+devices = ["spacetime-capture/cpal-backend"]
+
+[dependencies]
+anyhow = "1"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+spacetime-capture = { path = "../spacetime-capture" }
+spacetime-core = { path = "../spacetime-core" }
+spacetime-mix = { path = "../spacetime-mix" }
+spacetime-record = { path = "../spacetime-record" }
+spacetime-storage = { path = "../spacetime-storage" }
+spacetime-wormhole = { path = "../spacetime-wormhole" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread"] }

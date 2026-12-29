@@ -2,6 +2,3 @@
 name = "xtask"
 version = "0.1.0"
 edition = "2024"
-
-[dependencies]
-livekit-api = { version = "0.4", features = ["access-token"] }

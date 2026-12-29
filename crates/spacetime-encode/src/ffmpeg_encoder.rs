@@ -20,14 +20,19 @@ use std::ffi::{CStr, CString};
 
 /// H.264 encoders to try, best first.
 ///
-/// A bundled LGPL FFmpeg has no `libx264` (GPL), so hardware encoders that ship
-/// with the OS come first: `h264_videotoolbox` (macOS), then software and other
-/// hardware encoders.
+/// A bundled LGPL FFmpeg has no `libx264` (GPL), so the encoders that ship with
+/// the OS come first — `h264_videotoolbox` on macOS, `h264_mf` (Media
+/// Foundation) on Windows — followed by software and vendor-specific hardware
+/// encoders. Linux has no OS-provided encoder, which is why the bundled build
+/// links OpenH264; see `xtask/src/vendor_ffmpeg.rs`.
 const H264_ENCODERS: &[&str] = &[
     "h264_videotoolbox",
+    "h264_mf",
     "libx264",
     "libopenh264",
     "h264_nvenc",
+    "h264_qsv",
+    "h264_amf",
     "h264_vaapi",
     "h264_v4l2m2m",
 ];

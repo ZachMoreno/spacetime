@@ -16,3 +16,6 @@ GitHub-specific.
 Both have transparent backgrounds — a white-filled canvas would defeat the point
 of the white variant. They are 2211x410 and render at 520px wide, so they stay
 crisp on high-DPI displays.
+
+`spacetime-icon.svg` is the app icon: the mark alone, on dark slate.
+`scripts/icons.py` draws it and every platform's icons.

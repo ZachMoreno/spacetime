@@ -8,3 +8,35 @@ xtask = "run --package xtask --"
 # are off — nothing reads it then.
 [env]
 FFMPEG_PKG_CONFIG_PATH = { value = "third_party/ffmpeg/lib/pkgconfig", relative = true }
+
+# Let both binaries find the FFmpeg libraries bundled in the installer. Two
+# entries, because they sit at different depths: the app is in /usr/bin (or
+# Contents/MacOS) and the encoder helper is in the resource directory with the
+# libraries themselves.
+# Verified against a built .deb: resources land in /usr/lib/Spacetime while the
+# binary is in /usr/bin. macOS puts them in Contents/Resources next to
+# Contents/MacOS. Windows resolves DLLs from the executable's own directory and
+# needs no help.
+[target.x86_64-unknown-linux-gnu]
+rustflags = [
+  "-C",
+  "link-arg=-Wl,-rpath,$ORIGIN/../lib/Spacetime",
+  "-C",
+  "link-arg=-Wl,-rpath,$ORIGIN",
+]
+
+[target.aarch64-apple-darwin]
+rustflags = [
+  "-C",
+  "link-arg=-Wl,-rpath,@executable_path/../Resources",
+  "-C",
+  "link-arg=-Wl,-rpath,@loader_path",
+]
+
+[target.x86_64-apple-darwin]
+rustflags = [
+  "-C",
+  "link-arg=-Wl,-rpath,@executable_path/../Resources",
+  "-C",
+  "link-arg=-Wl,-rpath,@loader_path",
+]

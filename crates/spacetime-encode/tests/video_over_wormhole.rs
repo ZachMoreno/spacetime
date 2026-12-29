@@ -16,7 +16,7 @@ mod support;
 
 use spacetime_core::manifest::{TrackId, TrackKind};
 use spacetime_encode::{EncodeError, EncoderConfig, H264Encoder, SyntheticVideoSource};
-use spacetime_record::{Collector, Recorder, RecorderConfig, read_track_pcm};
+use spacetime_record::{Collector, Recorder, RecorderConfig, read_track_data};
 use std::time::{Duration, Instant};
 use support::{decode, top_level_boxes};
 
@@ -87,7 +87,10 @@ async fn video_reaches_the_host_intact_over_the_wormhole() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let manifest = recorder.stop().await.unwrap();
+    let mut finished = recorder.stop().await.unwrap();
+    let upload = finished.upload.as_mut().expect("uploading to a host");
+    upload.wait().await.unwrap();
+    let manifest = finished.manifest;
     handle.finalize().await.unwrap();
 
     // The manifest describes video, not audio, and has no gaps.
@@ -104,8 +107,8 @@ async fn video_reaches_the_host_intact_over_the_wormhole() {
     );
 
     // Byte-for-byte: what the host reassembled is what the guest recorded.
-    let guest_bytes = read_track_pcm(guest_dir.path(), &track_id).unwrap();
-    let host_bytes = read_track_pcm(host_dir.path(), &track_id).unwrap();
+    let guest_bytes = read_track_data(guest_dir.path(), track).unwrap();
+    let host_bytes = read_track_data(host_dir.path(), track).unwrap();
     assert_eq!(
         guest_bytes.len() as u64,
         track.total_bytes,

@@ -1,199 +1,106 @@
 import { useState } from 'react'
-import { useDevicePreview } from '../hooks/useDevicePreview'
+import type { Devices } from '../hooks/useDevices'
+import { ME, studio, type Snapshot } from '../lib/studio'
+import { DeviceControls, DeviceProblems } from './DeviceControls'
+import { Picture } from './Picture'
+import { SaveStatus } from './SaveStatus'
+import { VoiceBars } from './VoiceBars'
 import { VuMeter } from './VuMeter'
 
-interface LobbyProps {
-  onConnect: (url: string, token: string) => void
-  error: string | null
-  connecting: boolean
-}
+export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devices }) {
+  const [name, setName] = useState(() => localStorage.getItem('name') ?? '')
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState<'host' | 'join' | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
-interface SelectProps {
-  label: string
-  value: string
-  options: { deviceId: string; label: string }[]
-  onChange: (id: string) => void
-}
+  const level = snapshot.muted ? 0 : snapshot.level
 
-function DeviceSelect({ label, value, options, onChange }: SelectProps) {
-  return (
-    <label className="flex flex-col gap-1 flex-1 min-w-0">
-      <span className="text-xs font-medium uppercase tracking-wide" style={{ color: 'var(--text)' }}>
-        {label}
-      </span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="px-2 py-1.5 rounded-md border text-sm outline-none truncate"
-        style={{
-          background: 'var(--code-bg)',
-          borderColor: 'var(--border)',
-          color: 'var(--text-h)',
-        }}
-      >
-        {options.map((o) => (
-          <option key={o.deviceId} value={o.deviceId}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-}
-
-export function Lobby({ onConnect, error, connecting }: LobbyProps) {
-  const [url, setUrl] = useState('ws://localhost:7880')
-  const [token, setToken] = useState('')
-
-  const {
-    cameras, microphones, speakers,
-    selectedCamera, selectedMic, selectedSpeaker,
-    setSelectedCamera, setSelectedMic, setSelectedSpeaker,
-    videoRef, audioLevel, permissionError,
-  } = useDevicePreview()
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (url && token) onConnect(url, token)
+  const enter = async (how: 'host' | 'join') => {
+    setBusy(how)
+    setError(null)
+    localStorage.setItem('name', name.trim())
+    try {
+      if (how === 'host') await studio.host(name)
+      else await studio.join(name, code)
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(null)
+    }
   }
 
   return (
-    <div className="flex items-center justify-center min-h-screen px-6 py-10">
-      <div className="flex flex-col lg:flex-row gap-8 w-full max-w-4xl">
-
-        {/* Preview panel */}
-        <div className="flex flex-col gap-3 flex-1">
-          <div
-            className="relative w-full rounded-xl overflow-hidden"
-            style={{
-              background: '#000',
-              border: '1px solid var(--border)',
-              aspectRatio: '16/9',
-            }}
-          >
-            {permissionError ? (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <p className="text-sm text-red-400 px-4 text-center">{permissionError}</p>
-              </div>
-            ) : cameras.length === 0 ? (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
-                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ color: 'var(--border)' }}>
-                  <path d="M23 7l-7 5 7 5V7z" /><rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
-                  <line x1="1" y1="1" x2="23" y2="23" />
-                </svg>
-                <p className="text-xs" style={{ color: 'var(--text)' }}>No camera detected</p>
-              </div>
+    <main className="flex-1 min-h-0 overflow-auto flex p-4 sm:p-8" data-tauri-drag-region>
+      <div className="flex flex-col lg:flex-row gap-6 lg:gap-10 w-full max-w-5xl items-center m-auto">
+        <section className="flex flex-col gap-4 w-full lg:flex-1 min-w-0">
+          <div className="tile">
+            {snapshot.camera_on ? (
+              <Picture id={ME} mirrored={devices.facingMe} />
             ) : (
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className="w-full h-full object-cover"
-              />
+              <VoiceBars level={level} />
             )}
-
-            {/* VU meter overlay */}
-            <div
-              className="absolute bottom-3 right-3 px-2 py-1.5 rounded-lg"
-              style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}
-            >
-              <VuMeter level={audioLevel} />
-            </div>
+            {snapshot.camera_on && (
+              <div className="badge right-3 bottom-3 px-3! rounded-full!">
+                <VuMeter level={level} />
+              </div>
+            )}
           </div>
+          <div className="controls self-center" role="toolbar" aria-label="Devices">
+            <DeviceControls devices={devices} snapshot={snapshot} />
+          </div>
+          <DeviceProblems devices={devices} snapshot={snapshot} />
+        </section>
 
-          {/* Device selectors — only render selects for available devices */}
-          {(cameras.length > 0 || microphones.length > 0 || speakers.length > 0) && (
-            <div className="flex gap-2">
-              {cameras.length > 0 && (
-                <DeviceSelect
-                  label="Camera"
-                  value={selectedCamera}
-                  options={cameras}
-                  onChange={setSelectedCamera}
-                />
-              )}
-              {microphones.length > 0 && (
-                <DeviceSelect
-                  label="Microphone"
-                  value={selectedMic}
-                  options={microphones}
-                  onChange={setSelectedMic}
-                />
-              )}
-              {speakers.length > 0 && (
-                <DeviceSelect
-                  label="Headphones"
-                  value={selectedSpeaker}
-                  options={speakers}
-                  onChange={setSelectedSpeaker}
-                />
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Connection form */}
         <form
-          onSubmit={handleSubmit}
-          className="flex flex-col gap-4 w-full lg:w-72 justify-center"
+          className="flex flex-col gap-4 w-full lg:w-80 text-left"
+          onSubmit={(e) => {
+            e.preventDefault()
+            enter(code.trim() ? 'join' : 'host')
+          }}
         >
-          <h1 className="text-2xl font-semibold tracking-tight m-0" style={{ color: 'var(--text-h)' }}>
-            Join Room
-          </h1>
-
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium uppercase tracking-wide" style={{ color: 'var(--text)' }}>
-              Server URL
-            </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-(--text)">Your name</span>
             <input
-              type="text"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="ws://localhost:7880"
-              required
-              className="px-3 py-2 rounded-md border text-sm outline-none"
-              style={{
-                background: 'var(--code-bg)',
-                borderColor: 'var(--border)',
-                color: 'var(--text-h)',
-              }}
+              className="field"
+              value={name}
+              maxLength={48}
+              onChange={(e) => setName(e.target.value)}
             />
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium uppercase tracking-wide" style={{ color: 'var(--text)' }}>
-              Token
-            </label>
-            <textarea
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Paste your LiveKit JWT token"
-              required
-              rows={4}
-              className="px-3 py-2 rounded-md border text-sm outline-none resize-none font-mono"
-              style={{
-                background: 'var(--code-bg)',
-                borderColor: 'var(--border)',
-                color: 'var(--text-h)',
-              }}
-            />
-          </div>
-
-          {(error || permissionError) && (
-            <p className="text-sm text-red-500">{error ?? permissionError}</p>
-          )}
-
+          </label>
           <button
-            type="submit"
-            disabled={connecting || !url || !token}
-            className="py-2 px-4 rounded-md text-sm font-medium disabled:opacity-50 transition-opacity hover:opacity-90"
-            style={{ background: 'var(--accent)', color: '#fff' }}
+            type="button"
+            className="btn btn-primary"
+            disabled={!name.trim() || busy !== null}
+            onClick={() => enter('host')}
           >
-            {connecting ? 'Connecting…' : 'Connect'}
+            {busy === 'host' ? 'Starting…' : 'Start a session'}
           </button>
+          <div className="flex items-center gap-3 text-xs text-(--text)">
+            <hr className="flex-1 border-(--border)" />
+            or join one
+            <hr className="flex-1 border-(--border)" />
+          </div>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-(--text)">Session code</span>
+            <input
+              className="field font-mono"
+              value={code}
+              placeholder="Paste the code from your host"
+              spellCheck={false}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </label>
+          <button className="btn" disabled={!name.trim() || !code.trim() || busy !== null}>
+            {busy === 'join' ? 'Joining…' : 'Join'}
+          </button>
+          <p className="text-xs text-(--text)">
+            When the host records, your microphone and camera are recorded on this computer and sent
+            to them.
+          </p>
+          {error && <p className="text-sm text-red-500">{error}</p>}
+          <SaveStatus snapshot={snapshot} />
         </form>
       </div>
-    </div>
+    </main>
   )
 }

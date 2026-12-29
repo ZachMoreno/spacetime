@@ -101,6 +101,11 @@ The manifest schema (CRDT) supports this from v0.5. The v0.5 product surface onl
 
 ### The call layer
 
+> **Decided, December 2026:** the call runs peer to peer over iroh, with no media
+> server or provider. It needs no infrastructure, accounts or tokens, and one code
+> joins both the call and the recording. The original evaluation is kept below for
+> context. See [ARCHITECTURE.md](../ARCHITECTURE.md#the-live-call).
+
 **Primary recommendation: LiveKit Rust SDK.** Apache 2.0, mature, has the WebRTC audio processing module (AEC3, noise suppression, AGC, high-pass filter) built in. Zed uses it in production for the same dual role Spacetime needs (voice/video plus low-latency state broadcast). LiveKit Cloud or self-host both work.
 
 **Alternative: Daily.co via webview JS SDK.** Daily's call machine is written in Rust internally — confirmed via founder relationship — but is not published as a public Rust crate as of mid-2026. Daily's web SDK is a WASM wrapper around the same Rust core. The integration path is `daily-js` running inside the Tauri webview, with the dual-capture problem solved by injecting cpal-captured audio into the webview as a `MediaStreamTrackGenerator` (the same architectural pattern SquadCast used in-browser, adapted to native+webview). This requires the Tauri webview to support MediaStreamTrackGenerator, which is reliable on Chromium-based webviews (WebView2, modern WebKitGTK) but historically gated behind experimental flags on macOS WKWebView; verify on macOS before committing.
@@ -237,7 +242,7 @@ Specific failure handling:
 - Native desktop apps for macOS and Linux (P0), Windows (P1)
 - One audio source + one video source per participant
 - Audio + video recording, raw to disk, MP4 with muxed AAC for video, WAV for source-of-truth audio
-- LiveKit (or Daily-via-webview) for the call
+- Peer-to-peer call over iroh
 - iroh + iroh-blobs for P2P transfer with streaming-during-record (auto-defer fallback)
 - yrs CRDT manifest synced over iroh stream
 - iroh-gossip for ephemeral presence

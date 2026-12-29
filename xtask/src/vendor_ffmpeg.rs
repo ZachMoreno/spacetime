@@ -5,11 +5,24 @@
 //! the workspace `.cargo/config.toml` points `FFMPEG_PKG_CONFIG_PATH` there, so
 //! `cargo build --features video` just works with nothing installed system-wide.
 //!
-//! The build is LGPL (`--disable-gpl`), so it has no `libx264`; the encoder
-//! selects a hardware encoder instead (`h264_videotoolbox` on macOS).
+//! The build is LGPL (`--disable-gpl`), so it has no `libx264` and every
+//! platform needs its own H.264 encoder arranged for it:
+//!
+//! - **macOS** — `h264_videotoolbox`, provided by the OS. Nothing to install.
+//! - **Windows** — `h264_mf`, Media Foundation, likewise provided by the OS.
+//! - **Linux** — nothing universal exists. Hardware encoders (VAAPI, NVENC)
+//!   depend on the user's GPU and drivers *and* would become load-time
+//!   dependencies of libavcodec, so the build links **OpenH264**
+//!   (BSD-licensed, LGPL-compatible) as a software encoder that always works.
+//!   It ships in the installer alongside FFmpeg's own libraries.
+//!
+//! Getting this wrong is invisible until runtime: an LGPL build with no usable
+//! H.264 encoder configures, compiles, links, and then fails the moment someone
+//! presses record.
 //!
 //! Requirements: a C toolchain, `make`, `curl`, and `tar` — all present in Xcode
-//! Command Line Tools on macOS.
+//! Command Line Tools on macOS. Linux additionally needs OpenH264's headers
+//! (`libopenh264-dev` on Debian/Ubuntu).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -90,9 +103,26 @@ pub fn run_vendor(force: bool) {
         "--disable-nonfree".into(),
         "--disable-debug".into(),
     ];
+    // Each platform needs an H.264 encoder that is not GPL libx264.
     if cfg!(target_os = "macos") {
-        // Hardware H.264 encoder/decoder — no GPL libx264 needed.
+        // Hardware, provided by the OS.
         configure_args.push("--enable-videotoolbox".into());
+        // Record the libraries' own names as `@rpath/libavcodec.61.dylib`
+        // rather than an absolute path into this build directory. Without it
+        // every binary that links them hardcodes a path that exists only on the
+        // machine that built them, and the bundled copies inside the .app are
+        // never loaded.
+        configure_args.push("--install-name-dir=@rpath".into());
+    } else if cfg!(target_os = "windows") {
+        // Media Foundation, provided by the OS.
+        configure_args.push("--enable-mediafoundation".into());
+    } else {
+        // No universal hardware encoder on Linux, so link OpenH264 (BSD) and
+        // let it work everywhere. VAAPI is deliberately left off: enabling it
+        // makes libva a hard load-time dependency of libavcodec, which would
+        // stop the app starting on any machine without it, to buy hardware
+        // encoding only on machines whose drivers cooperate.
+        configure_args.push("--enable-libopenh264".into());
     }
 
     println!(
@@ -121,10 +151,46 @@ pub fn run_vendor(force: bool) {
         "make install",
     );
 
+    verify_h264_encoder(&src_dir);
+
     println!(
         "\n✓ bundled FFmpeg {FFMPEG_VERSION} installed at {}\n\
          The workspace .cargo/config.toml already points FFMPEG_PKG_CONFIG_PATH here,\n\
          so `cargo run -p spacetime-app --features video` will link it.",
         prefix.display()
     );
+}
+
+/// Fail the vendoring if the configured build has no H.264 encoder.
+///
+/// `configure` happily produces an FFmpeg with no way to encode H.264 — a
+/// missing OpenH264 on Linux just silently drops `libopenh264`. Catching it
+/// here turns a bug that only shows up when a user presses record into a build
+/// failure.
+fn verify_h264_encoder(src_dir: &Path) {
+    const H264_ENCODERS: &[&str] = &["H264_VIDEOTOOLBOX", "H264_MF", "LIBOPENH264", "H264_VAAPI"];
+
+    // FFmpeg 5.1 moved the per-codec flags out of config.h; read both.
+    let config_h: String = ["config_components.h", "config.h"]
+        .iter()
+        .filter_map(|name| std::fs::read_to_string(src_dir.join(name)).ok())
+        .collect();
+    let found: Vec<&str> = H264_ENCODERS
+        .iter()
+        .copied()
+        .filter(|name| config_h.contains(&format!("CONFIG_{name}_ENCODER 1")))
+        .collect();
+
+    if found.is_empty() {
+        eprintln!(
+            "\nThis FFmpeg has no H.264 encoder, so recording video would fail at\n\
+             runtime. Looked for: {H264_ENCODERS:?}.\n\
+             On Linux, install OpenH264's headers (libopenh264-dev on Debian/Ubuntu)\n\
+             and rebuild with `cargo xtask vendor-ffmpeg --force`; {} records what\n\
+             configure decided and why.",
+            src_dir.join("ffbuild/config.log").display()
+        );
+        std::process::exit(1);
+    }
+    println!("H.264 encoders in this build: {}", found.join(", "));
 }

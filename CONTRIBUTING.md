@@ -8,7 +8,8 @@ is organized, and the project values that shape how we review changes.
 - **Rust** — pinned by [`rust-toolchain.toml`](rust-toolchain.toml); `rustup`
   installs the right version automatically on first build.
 - **Node.js 20+** — for the `src-ui` frontend.
-- **A C toolchain** — for the optional bundled FFmpeg. On macOS,
+- **CMake and a C/C++ toolchain** — for the call's codecs (Opus, OpenH264) and the
+  optional bundled FFmpeg. On macOS,
   `xcode-select --install`. Nothing else FFmpeg-related is assumed installed.
 
 You do **not** need a system FFmpeg: the video features link a bundled build
@@ -24,12 +25,19 @@ cargo test                       # workspace tests (see note on the app crate)
 cargo run -p spacetime-app       # audio recording + call
 ```
 
-Enable **video** (camera capture + H.264/fMP4 encode) with the bundled FFmpeg:
+Enable **video** (camera capture + H.264/fMP4 encode) by building the encoder
+helper against the bundled FFmpeg. The app finds it beside itself and uses it:
 
 ```sh
 cargo xtask vendor-ffmpeg                        # build third_party/ffmpeg (once)
-cargo run -p spacetime-app --features video
+cargo build -p spacetime-encoder
+cargo run -p spacetime-app
 ```
+
+If building the encoder fails with errors like ``no field `pb` on type
+`AVFormatContext` ``, your system clang is too new for the pinned `bindgen`
+(seen with clang 23; 18 works). Point `LIBCLANG_PATH` at the directory holding an
+older `libclang.so`, then run `cargo clean -p rusty_ffmpeg` and rebuild.
 
 ### Working on the video path
 
@@ -50,28 +58,74 @@ FFMPEG_PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig \
   cargo test -p spacetime-encode --features camera,ffmpeg6
 ```
 
+The app itself has no video feature and links no FFmpeg — see
+[ARCHITECTURE.md](ARCHITECTURE.md) for why. Camera capture runs in the
+`spacetime-encoder` helper, which the app looks for beside itself at runtime, so
+building that helper is what turns a local build into a video build:
+
+```sh
+# Against the vendored FFmpeg 7:
+cargo build -p spacetime-encoder
+# Or against a distribution's 6.x:
+FFMPEG_PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig \
+  cargo build -p spacetime-encoder --no-default-features --features ffmpeg6
+
+cargo run -p spacetime-app   # finds the helper in target/debug
+```
+
+The helper takes `--synthetic` (or `SPACETIME_ENCODER_SYNTHETIC=1`) to generate
+a test pattern instead of opening a camera. Point `SPACETIME_ENCODER` at a built
+helper and `cargo test -p spacetime-session` runs whole sessions with video too.
+
 The round-trip tests skip themselves when the linked FFmpeg has no usable H.264
 encoder (an LGPL build with no hardware encoder available). Set
 `SPACETIME_REQUIRE_H264=1` — as CI does — to turn that skip into a failure.
 
-Run the two-window local dev harness (spins up a LiveKit dev server in Docker,
-Vite, and two app instances with join tokens):
+Run two participants side by side, with generated sound and pictures:
 
 ```sh
-cargo xtask dev
+cargo xtask dev          # offline, no devices touched
+cargo xtask dev --real   # your devices and the real network
 ```
 
-### A note on `cargo test --workspace`
+These variables configure any copy of the app:
 
-`spacetime-app` and the default `spacetime-wormhole` link LiveKit, which pulls a
-prebuilt `webrtc-sys` download. If you're iterating on the recording/transfer
-core, test the crates that don't need it — this is also exactly what CI runs:
+| Variable | Effect |
+|---|---|
+| `SPACETIME_DIR` | Save recordings here instead of `~/Spacetime` |
+| `SPACETIME_SYNTHETIC=1` | Generated tone and test pattern instead of devices |
+| `SPACETIME_LOCAL=1` | Connect on this machine only: no relays, no discovery |
+| `SPACETIME_ENCODER` | Path to the encoder helper |
+
+Without the system libraries the app needs (a webview, and ALSA on Linux), you can
+still run everything else:
 
 ```sh
-cargo test -p spacetime-core -p spacetime-capture -p spacetime-storage \
-           -p spacetime-record -p spacetime-encode
-cargo test -p spacetime-wormhole --no-default-features
+cargo test --workspace --exclude spacetime-app --exclude spacetime-encoder \
+           --exclude spacetime-session
+cargo test -p spacetime-session --no-default-features
 ```
+
+One test uses the public network, and only runs on request:
+`cargo test -p spacetime-session -- --ignored`.
+
+### Android
+
+Needs JDK 21, the Android SDK (platform 36, build-tools 36.1) and NDK r29, plus
+`rustup target add aarch64-linux-android`:
+
+```sh
+export JAVA_HOME=… ANDROID_HOME=… NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
+cargo xtask android             # prints where the APK is
+cargo xtask android --install   # and installs it over USB; needs adb
+```
+
+Google publishes these tools for x86-64 only. On ARM Linux, run
+`scripts/android-on-arm-linux.sh` once first; it explains what it needs.
+
+The APK is signed with your machine's debug key, which is enough for your own
+phone. Phones have no helper process: `PhoneCamera.kt` supplies the camera and
+hardware H.264, and `spacetime-session` writes the MP4 itself (`fmp4.rs`).
 
 CI runs one more job on top of these: the FFmpeg-backed half of
 `spacetime-encode`, built against Ubuntu's system FFmpeg (see above). Without
@@ -83,8 +137,39 @@ crate's default features leave both out.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design. In short: `core`
 holds the dependency-free data model and state machine; `capture`/`encode`/
 `storage` are the media pieces; `record` orchestrates them; `wormhole` is the
-peer connection layer (Blobs/Presence/Sync); `app` + `src-ui` are the Tauri
-shell.
+peer connection layer; `mix` is the live call's sound and picture; `session`
+ties it all into one studio; `app` + `src-ui` are the Tauri shell.
+
+## Releasing
+
+`.github/workflows/release.yml` builds installers for macOS (Apple Silicon and
+Intel), Linux and Windows. Push a `v*` tag to publish a **draft** release with
+the installers attached; run the workflow by hand to build them without
+publishing anything.
+
+Each platform builds its own FFmpeg from source (cached until the pinned
+version changes) along with the `spacetime-encoder` helper, stages both with
+`cargo xtask stage-bundle`, and bundles them into the installer — the app ships
+with FFmpeg so users install nothing. An installer built without the helper is
+simply an audio-only one; the app records audio and says so in the log. Dynamic linking is deliberate: the bundled build is LGPL, and
+that license requires users be able to replace the libraries. The vendored
+build is `--disable-static`, so there is nothing to link statically against,
+and the workflow sets `FFMPEG_LINK_MODE=dynamic` so that stays true even
+against an FFmpeg that does ship static archives — a distribution one, say,
+which is what you get building locally against `libavcodec-dev`.
+
+Before packaging, every platform runs the encoder round-trip tests against the
+FFmpeg it just built, plus the test that drives the helper over a pipe, with
+`SPACETIME_REQUIRE_H264=1`. An LGPL FFmpeg has no
+libx264, so each platform depends on a different encoder being present —
+VideoToolbox on macOS, Media Foundation on Windows, OpenH264 on Linux — and
+that gate is what stops a release whose FFmpeg cannot encode anything from
+being published at all.
+
+Releases are **unsigned**. macOS shows a Gatekeeper warning (right-click →
+Open the first time) and Windows a SmartScreen one. Signing is a matter of
+adding the certificates as repository secrets and the corresponding steps to
+the workflow.
 
 ## MSRV policy
 
