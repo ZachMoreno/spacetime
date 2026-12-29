@@ -1,0 +1,138 @@
+name: iPhone
+
+# Builds the iPhone app and tries it in a simulator. Run by hand with `upload`
+# to send a build to TestFlight, which needs these repository secrets:
+#   APPLE_TEAM_ID, APPLE_API_ISSUER, APPLE_API_KEY (the key's ID) and
+#   APPLE_API_KEY_P8 (the contents of the key's file).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Send to TestFlight
+        type: boolean
+        default: false
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TAURI_CLI: 2.11.0
+  IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+
+jobs:
+  simulator:
+    name: Build and try in a simulator
+    if: ${{ !inputs.upload }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src-ui/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-sim
+          cache-on-failure: true
+      - name: Install tools
+        run: |
+          rustup target add aarch64-apple-ios-sim
+          (cd src-ui && npm ci)
+          curl -fsSL "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-aarch64-apple-darwin.zip" -o cli.zip
+          unzip -o cli.zip -d ~/.cargo/bin && rm cli.zip
+      - name: Start a simulator
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$device"
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Build the app
+        working-directory: crates/spacetime-app
+        run: |
+          cargo tauri ios init --ci --skip-targets-install
+          cargo tauri ios build --ci --debug --no-sign --target aarch64-sim
+      - name: Launch it
+        run: |
+          app=$(find crates/spacetime-app/gen/apple/build -name '*.app' -type d | head -1)
+          id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+          plutil -p "$app/Info.plist"
+          xcrun simctl bootstatus "$DEVICE"
+          xcrun simctl install "$DEVICE" "$app"
+          xcrun simctl privacy "$DEVICE" grant all "$id"
+          xcrun simctl launch --stdout=/tmp/app.log --stderr=/tmp/app.log "$DEVICE" "$id"
+          sleep 25
+          xcrun simctl io "$DEVICE" screenshot /tmp/app.png
+          cat /tmp/app.log
+          # Still running?
+          xcrun simctl spawn "$DEVICE" launchctl list | grep "$id"
+      - name: Test the camera
+        env:
+          CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER: xcrun simctl spawn booted
+        run: cargo test -p spacetime-app --lib --target aarch64-apple-ios-sim
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator
+          path: |
+            /tmp/app.png
+            /tmp/app.log
+          if-no-files-found: ignore
+
+  phone:
+    name: Build for iPhones
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src-ui/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-device
+          cache-on-failure: true
+      - name: Install tools
+        run: |
+          rustup target add aarch64-apple-ios
+          (cd src-ui && npm ci)
+          curl -fsSL "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-aarch64-apple-darwin.zip" -o cli.zip
+          unzip -o cli.zip -d ~/.cargo/bin && rm cli.zip
+      - name: Build without signing
+        if: ${{ !inputs.upload }}
+        working-directory: crates/spacetime-app
+        run: |
+          cargo tauri ios init --ci --skip-targets-install
+          cargo tauri ios build --ci --no-sign
+      - name: Build, sign and send to TestFlight
+        if: ${{ inputs.upload }}
+        working-directory: crates/spacetime-app
+        env:
+          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          export APPLE_API_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_$APPLE_API_KEY.p8
+          printf '%s' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH"
+          cargo tauri ios init --ci --skip-targets-install
+          cargo tauri ios build --ci --export-method app-store-connect --build-number "$GITHUB_RUN_NUMBER"
+          ipa=$(find gen/apple/build -name '*.ipa' | head -1)
+          xcrun altool --upload-app --type ios --file "$ipa" --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.upload }}
+        with:
+          name: unsigned-iphone-app
+          path: crates/spacetime-app/gen/apple/build/**/*.ipa
+          if-no-files-found: warn

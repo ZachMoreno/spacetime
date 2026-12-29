@@ -51,7 +51,9 @@ jobs:
 
   video:
     name: Video (FFmpeg FFI, encode round-trip)
-    runs-on: ubuntu-latest
+    # Pinned: the bindings need this release's FFmpeg 6 and clang 18. Newer
+    # clangs make them come out empty.
+    runs-on: ubuntu-24.04
     env:
       # The workspace .cargo/config.toml points rusty_ffmpeg at the vendored
       # FFmpeg built by `cargo xtask vendor-ffmpeg`. Nothing is vendored here,

@@ -4,7 +4,7 @@
 //! carrying a whole [`Snapshot`], so the UI never has to piece together what
 //! happened from fragments. Live pictures are fetched from the `live:` scheme.
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 use spacetime_session::locate_helper;
 use spacetime_session::{Available, Choice, Options, Studio};
 use std::path::PathBuf;
@@ -12,10 +12,14 @@ use std::time::Duration;
 use tauri::http::{Response, StatusCode, header};
 use tauri::{Emitter, Manager, RunEvent, State};
 
-#[cfg(target_os = "android")]
-mod android;
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 mod clipboard;
+#[cfg(target_os = "android")]
+#[path = "android.rs"]
+mod phone;
+#[cfg(target_os = "ios")]
+#[path = "ios.rs"]
+mod phone;
 
 const REFRESH: Duration = Duration::from_millis(100);
 /// Long enough to finalize files and say goodbye; not so long as to seem hung.
@@ -38,24 +42,24 @@ fn reply<T>(result: impl Into<Result<T, anyhow::Error>>) -> Reply<T> {
 #[tauri::command]
 async fn host(name: String, studio: State<'_, Studio>) -> Reply<String> {
     let code = reply(studio.host(name).await)?;
-    #[cfg(target_os = "android")]
-    android::in_session(true);
+    #[cfg(mobile)]
+    phone::in_session(true);
     Ok(code)
 }
 
 #[tauri::command]
 async fn join(name: String, code: String, studio: State<'_, Studio>) -> Reply {
     reply(studio.join(name, &code).await)?;
-    #[cfg(target_os = "android")]
-    android::in_session(true);
+    #[cfg(mobile)]
+    phone::in_session(true);
     Ok(())
 }
 
 #[tauri::command]
 async fn leave(studio: State<'_, Studio>) -> Reply {
     let left = reply(studio.leave().await);
-    #[cfg(target_os = "android")]
-    android::in_session(false);
+    #[cfg(mobile)]
+    phone::in_session(false);
     left
 }
 
@@ -67,9 +71,9 @@ async fn rename(name: String, studio: State<'_, Studio>) -> Reply {
 /// The page isn't always allowed to do this itself.
 #[tauri::command]
 async fn copy(text: String) -> Reply {
-    #[cfg(target_os = "android")]
-    return reply(android::copy(&text));
-    #[cfg(not(target_os = "android"))]
+    #[cfg(mobile)]
+    return reply(phone::copy(&text));
+    #[cfg(desktop)]
     reply(clipboard::copy(text))
 }
 
@@ -90,15 +94,15 @@ async fn record(on: bool, studio: State<'_, Studio>) -> Reply {
 
 #[tauri::command]
 async fn choose_devices(choice: Choice, studio: State<'_, Studio>) -> Reply {
-    #[cfg(target_os = "android")]
-    android::permissions().await;
+    #[cfg(mobile)]
+    phone::permissions().await;
     reply(studio.choose(choice).await)
 }
 
 #[tauri::command]
 async fn available_devices(studio: State<'_, Studio>) -> Reply<Available> {
-    #[cfg(target_os = "android")]
-    android::permissions().await;
+    #[cfg(mobile)]
+    phone::permissions().await;
     Ok(studio.available().await)
 }
 
@@ -144,22 +148,22 @@ fn options(app: &tauri::App) -> tauri::Result<Options> {
     Ok(Options {
         out_dir: match std::env::var_os("SPACETIME_DIR") {
             Some(dir) => PathBuf::from(dir),
-            // Readable over USB, and by the user's file manager.
-            #[cfg(target_os = "android")]
+            // Readable by the user's file manager.
+            #[cfg(mobile)]
             None => app.path().document_dir()?,
-            #[cfg(not(target_os = "android"))]
+            #[cfg(desktop)]
             None => app.path().home_dir()?.join("Spacetime"),
         },
         encoder: match std::env::var_os("SPACETIME_ENCODER") {
             Some(path) => PathBuf::from(path),
-            #[cfg(target_os = "android")]
+            #[cfg(mobile)]
             None => PathBuf::new(),
-            #[cfg(not(target_os = "android"))]
+            #[cfg(desktop)]
             None => locate_helper(app.path().resource_dir().ok().as_deref()),
         },
-        #[cfg(target_os = "android")]
-        cameras: Some(std::sync::Arc::new(android::PhoneCameras)),
-        #[cfg(not(target_os = "android"))]
+        #[cfg(mobile)]
+        cameras: Some(std::sync::Arc::new(phone::PhoneCameras)),
+        #[cfg(desktop)]
         cameras: None,
         local: is_set("SPACETIME_LOCAL"),
         synthetic: is_set("SPACETIME_SYNTHETIC"),
@@ -187,8 +191,12 @@ async fn picture(studio: Studio, path: String) -> Response<Vec<u8>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(desktop)]
     env_logger::init();
+    #[cfg(target_os = "ios")]
+    env_logger::Builder::new()
+        .filter_level(log::LevelFilter::Info)
+        .init();
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             host,
@@ -215,6 +223,8 @@ pub fn run() {
             });
         })
         .setup(|app| {
+            #[cfg(target_os = "ios")]
+            phone::start();
             let options = options(app)?;
             let studio = tauri::async_runtime::block_on(async { Studio::new(options) });
             app.manage(studio.clone());

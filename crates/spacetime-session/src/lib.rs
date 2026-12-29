@@ -55,6 +55,8 @@ pub use player::{PLAYER, Playback};
 use previews::Previews;
 use shelf::Take;
 pub use shelf::{FileState, FileView};
+#[cfg(feature = "devices")]
+pub use spacetime_capture::restart_audio;
 pub use video::ME;
 use video::{VideoIn, VideoOut};
 

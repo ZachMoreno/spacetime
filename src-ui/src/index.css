@@ -52,6 +52,9 @@
 
 #root {
   height: 100svh;
+  /* Keep clear of an iPhone's camera cutout and home bar. Zero elsewhere. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
   display: flex;
   flex-direction: column;
 }

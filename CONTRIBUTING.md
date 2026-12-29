@@ -127,6 +127,22 @@ The APK is signed with your machine's debug key, which is enough for your own
 phone. Phones have no helper process: `PhoneCamera.kt` supplies the camera and
 hardware H.264, and `spacetime-session` writes the MP4 itself (`fmp4.rs`).
 
+### iPhone
+
+Building needs a Mac with Xcode, so `.github/workflows/ios.yml` does it for every
+pull request, and tries the app in a simulator. On a Mac, with
+`cargo install tauri-cli`, from `crates/spacetime-app`:
+
+```sh
+cargo tauri ios init
+cargo tauri ios dev                                                   # in a simulator
+cargo test -p spacetime-app --lib --target aarch64-apple-ios-sim      # see ios.rs
+```
+
+`ios/phone.m` supplies the camera and hardware H.264, as `PhoneCamera.kt` does on
+Android. Running the workflow by hand with `upload` sends a build to TestFlight;
+the secrets it needs are listed at its top.
+
 CI runs one more job on top of these: the FFmpeg-backed half of
 `spacetime-encode`, built against Ubuntu's system FFmpeg (see above). Without
 it, the encoder and camera source would never be compiled by CI at all — the
