@@ -59,7 +59,7 @@ jobs:
       - name: Build the app
         working-directory: crates/spacetime-app
         run: |
-          cargo tauri ios init --ci --skip-targets-install
+          ../../scripts/iphone-project.sh --skip-targets-install
           cargo tauri ios build --ci --debug --no-sign --target aarch64-sim
       - name: Launch it
         run: |
@@ -69,10 +69,11 @@ jobs:
           xcrun simctl bootstatus "$DEVICE"
           xcrun simctl install "$DEVICE" "$app"
           xcrun simctl privacy "$DEVICE" grant all "$id"
-          xcrun simctl launch --stdout=/tmp/app.log --stderr=/tmp/app.log "$DEVICE" "$id"
+          xcrun simctl privacy "$DEVICE" grant microphone "$id"
+          xcrun simctl launch "$DEVICE" "$id"
           sleep 25
           xcrun simctl io "$DEVICE" screenshot /tmp/app.png
-          cat /tmp/app.log
+          xcrun simctl spawn "$DEVICE" log show --last 1m --style compact --predicate 'process == "Spacetime" AND (subsystem == "" OR messageType >= 16)' | tail -80 | tee /tmp/app.log
           # Still running?
           xcrun simctl spawn "$DEVICE" launchctl list | grep "$id"
       - name: Test the camera
@@ -117,7 +118,7 @@ jobs:
         if: ${{ !inputs.upload }}
         working-directory: crates/spacetime-app
         run: |
-          cargo tauri ios init --ci --skip-targets-install
+          ../../scripts/iphone-project.sh --skip-targets-install
           cargo tauri ios build --ci --no-sign
       - name: Build, sign and send to TestFlight
         if: ${{ inputs.upload }}
@@ -131,7 +132,7 @@ jobs:
           mkdir -p ~/.appstoreconnect/private_keys
           export APPLE_API_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_$APPLE_API_KEY.p8
           printf '%s' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH"
-          cargo tauri ios init --ci --skip-targets-install
+          ../../scripts/iphone-project.sh --skip-targets-install
           cargo tauri ios build --ci --export-method app-store-connect --build-number "$GITHUB_RUN_NUMBER"
           ipa=$(find gen/apple/build -name '*.ipa' | head -1)
           xcrun altool --upload-app --type ios --file "$ipa" --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"

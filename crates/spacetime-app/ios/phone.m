@@ -572,6 +572,9 @@ void spacetime_phone_start(void (*answered)(void), void (*resumed)(void)) {
   [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
                            completionHandler:^(BOOL microphone) {
                              activateAudio();
+#if TARGET_OS_SIMULATOR
+                             return answered();  // Its camera isn't a real one.
+#endif
                              [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
                                                       completionHandler:^(BOOL camera) {
                                                         answered();

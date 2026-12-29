@@ -134,13 +134,14 @@ pull request, and tries the app in a simulator. On a Mac, with
 `cargo install tauri-cli`, from `crates/spacetime-app`:
 
 ```sh
-cargo tauri ios init
+../../scripts/iphone-project.sh                                       # once
 cargo tauri ios dev                                                   # in a simulator
 cargo test -p spacetime-app --lib --target aarch64-apple-ios-sim      # see ios.rs
 ```
 
 `ios/phone.m` supplies the camera and hardware H.264, as `PhoneCamera.kt` does on
-Android. Running the workflow by hand with `upload` sends a build to TestFlight;
+Android. The `spacetime-iphone` artifact is an Xcode project with the app already
+compiled inside, to install from a Mac with only Xcode. Running the workflow by hand with `upload` sends a build to TestFlight;
 the secrets it needs are listed at its top.
 
 CI runs one more job on top of these: the FFmpeg-backed half of

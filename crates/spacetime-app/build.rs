@@ -21,7 +21,7 @@ fn main() {
         println!("cargo:rerun-if-changed=ios/phone.m");
         cc::Build::new()
             .file("ios/phone.m")
-            .flags(["-fobjc-arc", "-fmodules"])
+            .flags(["-fobjc-arc", "-fmodules", "-Wno-unused-parameter"])
             .warnings_into_errors(true)
             .compile("phone");
     }
