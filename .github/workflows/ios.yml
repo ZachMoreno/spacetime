@@ -76,6 +76,7 @@ jobs:
           # Still running?
           xcrun simctl spawn "$DEVICE" launchctl list | grep "$id"
       - name: Test the camera
+        if: ${{ !cancelled() }}
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "15.0"
           CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER: xcrun simctl spawn booted
@@ -134,9 +135,11 @@ jobs:
           cargo tauri ios build --ci --export-method app-store-connect --build-number "$GITHUB_RUN_NUMBER"
           ipa=$(find gen/apple/build -name '*.ipa' | head -1)
           xcrun altool --upload-app --type ios --file "$ipa" --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
+      - name: Pack an Xcode project that needs only Xcode
+        if: ${{ !inputs.upload }}
+        run: scripts/iphone-kit.sh
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.upload }}
         with:
-          name: unsigned-iphone-app
-          path: crates/spacetime-app/gen/apple/build/**/*.ipa
-          if-no-files-found: warn
+          name: spacetime-iphone
+          path: spacetime-iphone.zip
