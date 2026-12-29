@@ -1,6 +1,6 @@
 import type { Snapshot } from '../lib/studio'
 
-/** What has become of the recording: problems first, then where it is. */
+/** Whatever needs attention about the recording. Nothing, usually. */
 export function SaveStatus({ snapshot }: { snapshot: Snapshot }) {
   const { saved, uploading, upload_problem, recording, recording_problems } = snapshot
   const problems = recording ? recording_problems : (saved?.problems ?? [])
@@ -11,11 +11,6 @@ export function SaveStatus({ snapshot }: { snapshot: Snapshot }) {
           {p}
         </p>
       ))}
-      {saved && saved.tracks > 0 && (
-        <p>
-          Saved in <span className="font-mono text-xs break-all">{saved.folder}</span>
-        </p>
-      )}
       {uploading && !recording && (
         <p className="text-amber-500">Sending to the host. Keep the app open.</p>
       )}

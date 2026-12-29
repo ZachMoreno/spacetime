@@ -1,5 +1,6 @@
-import { Check, Mic, Play, TriangleAlert, Video, Volume2 } from 'lucide-react'
-import { megabytes, studio, type RecordedFile, type Snapshot } from '../lib/studio'
+import { Check, Mic, Pause, Play, TriangleAlert, Video } from 'lucide-react'
+import { clock, megabytes, studio, type Playback, type RecordedFile, type Snapshot } from '../lib/studio'
+import { Timeline } from './Timeline'
 
 const fraction = (f: RecordedFile) => (f.total ? Math.min(1, f.bytes / f.total) : 0)
 
@@ -24,66 +25,103 @@ function status(f: RecordedFile, hosting: boolean): string {
   }
 }
 
-function Row({ file, hosting, playing, onPlay }: {
+function Row({ file, hosting, playback, onError, onPlay }: {
   file: RecordedFile
   hosting: boolean
-  playing: boolean
+  /** If this is what's playing. */
+  playback: Playback | null
+  onError: (problem: string) => void
   onPlay: () => void
 }) {
   const what = file.kind === 'video' ? 'Camera' : 'Microphone'
   const Kind = file.kind === 'video' ? Video : Mic
+  const name = `${file.person}, ${what}`
   const moving = file.state === 'sending' || file.state === 'recording'
-  const body = (
+  const arriving = travels(file, hosting) && file.state !== 'done' && file.total !== null
+  const reached = arriving ? fraction(file) : 1
+  const whole = !hosting || file.mine
+  // Of the row's width, how much there is to play.
+  const drawn = whole ? 1 : reached
+
+  const playFrom = async (from: number) => {
+    try {
+      if (playback) {
+        await studio.seek(from * playback.seconds)
+        await studio.setPlaying(true)
+      } else await studio.play(file.file, from)
+      onPlay()
+    } catch (e) {
+      onError(String(e))
+    }
+  }
+  const timeline = (
     <>
-      <Kind size={16} className="shrink-0" aria-hidden />
-      <span className="flex-1 min-w-0 flex flex-col gap-1">
-        <span className="flex justify-between items-center gap-2 text-(--text-h)">
-          {what}
-          {file.state === 'recording' && (
-            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-label="Recording" />
-          )}
-          {file.state === 'done' && <Check size={14} className="text-green-500" aria-label="Complete" />}
-          {file.state === 'incomplete' && (
-            <TriangleAlert size={14} className="text-red-500" aria-label="Incomplete" />
-          )}
-        </span>
-        {moving && travels(file, hosting) && file.total !== null && (
-          <span
-            className="block h-1 rounded-full overflow-hidden bg-(--border)"
-            role="progressbar"
-            aria-label={`${file.person}, ${what}`}
-            aria-valuenow={Math.floor(100 * fraction(file))}
-          >
-            <span
-              className="block h-full rounded-full bg-green-500 transition-[width] duration-200"
-              style={{ width: `${100 * fraction(file)}%` }}
-            />
-          </span>
-        )}
-        <span className="text-xs tabular-nums">{status(file, hosting)}</span>
-      </span>
-      {hosting &&
-        (playing ? (
-          <Volume2 size={16} className="shrink-0 text-(--text-h)" aria-label="Playing" />
-        ) : (
-          <Play size={16} className={`shrink-0 ${file.playable ? 'text-(--text-h)' : 'opacity-30'}`} aria-hidden />
-        ))}
+      <Timeline file={file} reached={reached} whole={whole} />
+      {playback && playback.seconds > 0 && (
+        <span
+          className="absolute inset-y-0 w-0.5 -ml-px bg-red-500 pointer-events-none"
+          style={{ left: `${(100 * drawn * playback.at) / playback.seconds}%` }}
+        />
+      )}
     </>
   )
-  const look = 'flex items-center gap-3 w-full px-2 py-2 rounded-lg text-left text-sm'
-  if (!hosting) return <div className={look}>{body}</div>
   return (
-    <button
-      // The lobby shows this inside a form.
-      type="button"
-      className={`${look} enabled:hover:bg-(--code-bg) enabled:cursor-pointer focus-visible:outline-2 ${playing ? 'bg-(--code-bg)' : ''}`}
-      disabled={!file.playable}
-      aria-label={`Play ${file.person}, ${what}`}
-      title={file.playable ? `Play ${file.file}` : file.file}
-      onClick={onPlay}
-    >
-      {body}
-    </button>
+    <div className="flex flex-col gap-1 text-xs tabular-nums">
+      {hosting ? (
+        <button
+          type="button"
+          className="relative w-full rounded-md enabled:cursor-pointer enabled:hover:brightness-110 focus-visible:outline-2 outline-offset-2 outline-(--accent)"
+          disabled={!file.playable}
+          aria-label={`Play ${name}`}
+          title={file.playable ? 'Play from here' : what}
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect()
+            // Pressed with the keyboard, there is no "here".
+            const x = e.detail === 0 ? 0 : (e.clientX - box.left) / box.width
+            playFrom(Math.min(1, x / Math.max(drawn, 0.001)))
+          }}
+        >
+          {timeline}
+        </button>
+      ) : (
+        <div className="relative" title={what}>
+          {timeline}
+        </div>
+      )}
+      <div className="flex items-center gap-1.5 min-h-5">
+        {file.playable ? (
+          <button
+            type="button"
+            className="shrink-0 p-0.5 cursor-pointer text-(--text-h)"
+            aria-label={`${playback?.playing ? 'Pause' : 'Resume'} ${name}`}
+            onClick={() => (playback ? studio.setPlaying(!playback.playing) : playFrom(0))}
+          >
+            {playback?.playing ? <Pause size={14} /> : <Play size={14} />}
+          </button>
+        ) : (
+          <Kind size={13} className="shrink-0" aria-hidden />
+        )}
+        <span className="flex-1 truncate">
+          {playback ? `${clock(playback.at)} / ${clock(playback.seconds)}` : status(file, hosting)}
+        </span>
+        {arriving && moving && (
+          <span
+            className="sr-only"
+            role="progressbar"
+            aria-label={name}
+            aria-valuenow={Math.floor(100 * fraction(file))}
+          />
+        )}
+        {file.state === 'recording' && (
+          <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-label="Recording" />
+        )}
+        {file.state === 'done' && <Check size={13} className="text-green-500" aria-label="Complete" />}
+        {file.state === 'incomplete' && (
+          <TriangleAlert size={13} className="text-red-500" aria-label="Incomplete" />
+        )}
+      </div>
+      {playback?.problem && <p className="text-amber-500">{playback.problem}</p>}
+    </div>
   )
 }
 
@@ -92,10 +130,12 @@ export function FileList({
   snapshot,
   hosting,
   onError,
+  onPlay,
 }: {
   snapshot: Snapshot
   hosting: boolean
   onError: (problem: string) => void
+  onPlay: () => void
 }) {
   const { files, playback, recording } = snapshot
   const takes = [...new Set(files.map((f) => f.take))]
@@ -105,11 +145,11 @@ export function FileList({
         const these = files.filter((f) => f.take === take)
         const people = [...new Set(these.map((f) => f.person))]
         return (
-          <section key={take} className="flex flex-col gap-2">
+          <section key={take} className="flex flex-col gap-3">
             <h3 className="text-xs font-medium">Recording {take}</h3>
             {people.map((person) => (
-              <div key={person}>
-                <div className="px-2 text-sm font-medium text-(--text-h) truncate">{person}</div>
+              <div key={person} className="flex flex-col gap-2">
+                <div className="text-sm font-medium text-(--text-h) truncate">{person}</div>
                 {these
                   .filter((f) => f.person === person)
                   .map((f) => (
@@ -117,8 +157,9 @@ export function FileList({
                       key={f.file}
                       file={f}
                       hosting={hosting}
-                      playing={playback?.file === f.file}
-                      onPlay={() => studio.play(f.file).catch((e) => onError(String(e)))}
+                      playback={playback?.file === f.file ? playback : null}
+                      onError={onError}
+                      onPlay={onPlay}
                     />
                   ))}
               </div>

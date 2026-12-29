@@ -144,6 +144,7 @@ impl Player {
     /// while files and the speaker open.
     pub fn start(
         reel: Reel,
+        from: f64,
         speaker: Option<String>,
         aloud: bool,
         pictures: Pictures,
@@ -162,7 +163,12 @@ impl Player {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 playing: true,
-                at: 0.0,
+                at: seconds
+                    * if from.is_finite() {
+                        from.clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
                 seconds,
                 jump: 0,
                 sound: VecDeque::new(),
@@ -264,17 +270,17 @@ impl Drop for Player {
 }
 
 /// A recorded microphone.
-struct Wave {
+pub(crate) struct Wave {
     path: PathBuf,
-    params: AudioParams,
+    pub params: AudioParams,
     /// Bytes per moment in time, across channels.
     block: u64,
     /// How many of those there are.
-    len: u64,
+    pub len: u64,
 }
 
 impl Wave {
-    fn open(path: PathBuf, params: AudioParams) -> Result<Self> {
+    pub fn open(path: PathBuf, params: AudioParams) -> Result<Self> {
         let block = u64::from(params.channels) * params.format.bytes_per_sample() as u64;
         anyhow::ensure!(block > 0 && params.sample_rate > 0, "unknown sound format");
         let bytes = std::fs::metadata(&path)?.len();
@@ -293,7 +299,7 @@ impl Wave {
     }
 
     /// Up to `count` moments from `start`, as left and right.
-    fn read(&self, start: u64, count: u64) -> Result<[Vec<f32>; 2]> {
+    pub fn read(&self, start: u64, count: u64) -> Result<[Vec<f32>; 2]> {
         let count = count.min(self.len.saturating_sub(start));
         let bytes = read_data(
             &self.path,
@@ -492,7 +498,7 @@ mod tests {
             video: Some(video),
             audio: None,
         };
-        let player = Player::start(reel, None, false, pictures.clone()).unwrap();
+        let player = Player::start(reel, 0.0, None, false, pictures.clone()).unwrap();
         for from in [0.0, 30.7] {
             player.seek(from);
             let begun = Instant::now();

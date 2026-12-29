@@ -26,7 +26,6 @@ export interface Session {
   code: string
   hosting: boolean
   name: string
-  muted: boolean
   over: boolean
   people: Person[]
 }
@@ -58,6 +57,8 @@ export interface Snapshot {
   session: Session | null
   microphone: string | null
   level: number
+  /** On the call, or for the next one. */
+  muted: boolean
   camera_on: boolean
   device_problems: Partial<Record<'microphone' | 'camera' | 'speaker', string>>
   recording: boolean
@@ -94,10 +95,17 @@ export const studio = {
   host: (name: string) => invoke<string>('host', { name }),
   join: (name: string, code: string) => invoke<void>('join', { name, code }),
   leave: () => invoke<void>('leave'),
+  rename: (name: string) => invoke<void>('rename', { name }),
+  copy: (text: string) => invoke<void>('copy', { text }),
   mute: (muted: boolean) => invoke<void>('mute', { muted }),
   record: (on: boolean) => invoke<void>('record', { on }),
   choose: (choice: Choice) => invoke<void>('choose_devices', { choice }),
-  play: (file: string) => invoke<void>('play', { file }),
+  /** Starts `from` this far through, between 0 and 1. */
+  play: (file: string, from = 0) => invoke<void>('play', { file, from }),
+  /** Bars from 0 to 255. */
+  waveform: (file: string) => invoke<number[]>('waveform', { file }),
+  /** A JPEG of pictures side by side. */
+  filmstrip: (file: string) => invoke<ArrayBuffer>('filmstrip', { file }),
   setPlaying: (playing: boolean) => invoke<void>('set_playing', { playing }),
   seek: (seconds: number) => invoke<void>('seek', { seconds }),
   closePlayer: () => invoke<void>('close_player'),
@@ -107,6 +115,20 @@ export const studio = {
 let serial = 0
 /** Resolves, on load, to this person's next picture. */
 export const pictureUrl = (id: string) => `${convertFileSrc(id, 'live')}?${serial++}`
+
+/** Minutes and seconds, and hours if there are any. */
+export function clock(seconds: number) {
+  const s = Math.floor(seconds)
+  const two = (n: number) => String(n).padStart(2, '0')
+  const hours = Math.floor(s / 3600)
+  const minutes = Math.floor(s / 60) % 60
+  return hours > 0 ? `${hours}:${two(minutes)}:${two(s % 60)}` : `${minutes}:${two(s % 60)}`
+}
+
+/** Guests whose recording hasn't fully reached this host. */
+export function unfinished(files: RecordedFile[]): string[] {
+  return [...new Set(files.filter((f) => !f.mine && f.state !== 'done').map((f) => f.person))]
+}
 
 export const megabytes = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
 

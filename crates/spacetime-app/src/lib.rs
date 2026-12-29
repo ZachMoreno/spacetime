@@ -14,6 +14,8 @@ use tauri::{Emitter, Manager, RunEvent, State};
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(not(target_os = "android"))]
+mod clipboard;
 
 const REFRESH: Duration = Duration::from_millis(100);
 /// Long enough to finalize files and say goodbye; not so long as to seem hung.
@@ -58,6 +60,20 @@ async fn leave(studio: State<'_, Studio>) -> Reply {
 }
 
 #[tauri::command]
+async fn rename(name: String, studio: State<'_, Studio>) -> Reply {
+    reply(studio.rename(&name).await)
+}
+
+/// The page isn't always allowed to do this itself.
+#[tauri::command]
+async fn copy(text: String) -> Reply {
+    #[cfg(target_os = "android")]
+    return reply(android::copy(&text));
+    #[cfg(not(target_os = "android"))]
+    reply(clipboard::copy(text))
+}
+
+#[tauri::command]
 async fn mute(muted: bool, studio: State<'_, Studio>) -> Reply {
     studio.mute(muted).await;
     Ok(())
@@ -87,8 +103,19 @@ async fn available_devices(studio: State<'_, Studio>) -> Reply<Available> {
 }
 
 #[tauri::command]
-async fn play(file: String, studio: State<'_, Studio>) -> Reply {
-    reply(studio.play(&file).await)
+async fn play(file: String, from: f64, studio: State<'_, Studio>) -> Reply {
+    reply(studio.play(&file, from).await)
+}
+
+#[tauri::command]
+async fn waveform(file: String, studio: State<'_, Studio>) -> Reply<Vec<u8>> {
+    reply(studio.waveform(&file).await)
+}
+
+/// A JPEG, as raw bytes.
+#[tauri::command]
+async fn filmstrip(file: String, studio: State<'_, Studio>) -> Reply<tauri::ipc::Response> {
+    reply(studio.filmstrip(&file).await).map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
@@ -168,10 +195,14 @@ pub fn run() {
             join,
             leave,
             mute,
+            copy,
+            rename,
             record,
             choose_devices,
             available_devices,
             play,
+            waveform,
+            filmstrip,
             set_playing,
             seek,
             close_player,

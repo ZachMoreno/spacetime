@@ -108,6 +108,16 @@ async fn a_session_from_hello_to_everyones_files() {
     })
     .await;
 
+    // So does a new name.
+    assert!(ana.rename("  ").await.is_err());
+    ana.rename("Anna").await.unwrap();
+    until(&host, "Ana renamed", |s| {
+        let people = &s.session.as_ref().unwrap().people;
+        people.iter().any(|p| p.name == "Anna") && people.iter().all(|p| p.name != "Ana")
+    })
+    .await;
+    ana.rename("Ana").await.unwrap();
+
     // Muting reaches the others and silences the call, not the recording.
     ana.mute(true).await;
     until(&host, "Ana muted", |s| {
@@ -132,8 +142,26 @@ async fn a_session_from_hello_to_everyones_files() {
     assert_eq!(growing.files.len(), 3 * tracks);
     assert!(growing.files.iter().all(|f| f.take == 1 && !f.playable));
     let own = ana.snapshot().await.files;
+    // Both can look at what they list, even now, and at nothing else.
+    for (studio, list) in [(&host, &growing.files), (&ana, &own)] {
+        for f in list {
+            if f.file.ends_with(".wav") {
+                let bars = studio.waveform(&f.file).await.unwrap();
+                assert!(bars.iter().any(|b| *b > 200), "{bars:?}");
+            } else {
+                let strip = studio.filmstrip(&f.file).await.unwrap();
+                assert!(strip.is_empty() || strip.starts_with(&[0xff, 0xd8]));
+            }
+        }
+    }
+    let hosts = growing
+        .files
+        .iter()
+        .find(|f| f.mine && f.file.ends_with(".wav"));
+    assert!(ana.waveform(&hosts.unwrap().file).await.is_err());
+    assert!(host.waveform("../secret.wav").await.is_err());
     assert!(own.len() == tracks && own.iter().all(|f| f.mine && f.person == "Ana"));
-    assert!(host.play(&growing.files[0].file).await.is_err());
+    assert!(host.play(&growing.files[0].file, 0.0).await.is_err());
 
     host.stop_recording().await.unwrap();
     until(&ana, "Ana stopped", |s| !s.recording && s.saved.is_some()).await;
@@ -146,11 +174,16 @@ async fn a_session_from_hello_to_everyones_files() {
             .all(|f| f.playable && f.total == Some(f.bytes))
     );
 
+    for f in end.files.iter().filter(|f| f.file.ends_with(".mp4")) {
+        let strip = host.filmstrip(&f.file).await.unwrap();
+        assert!(strip.starts_with(&[0xff, 0xd8]));
+    }
+
     // Only the host can play them, and only what is in the list.
     let bens = end.files.iter().find(|f| f.person == "Ben").unwrap();
-    assert!(ben.play(&bens.file).await.is_err());
-    assert!(host.play("../secret.wav").await.is_err());
-    host.play(&bens.file).await.unwrap();
+    assert!(ben.play(&bens.file, 0.0).await.is_err());
+    assert!(host.play("../secret.wav", 0.0).await.is_err());
+    host.play(&bens.file, 0.0).await.unwrap();
     let playing = until(&host, "time passing", |s| {
         s.playback.as_ref().is_some_and(|p| p.at > 0.3)
     })
@@ -184,7 +217,7 @@ async fn a_session_from_hello_to_everyones_files() {
             .iter()
             .all(|f| f.playable && f.state == FileState::Done)
     );
-    host.play(&over.files[0].file).await.unwrap();
+    host.play(&over.files[0].file, 0.5).await.unwrap();
     host.close_player().await;
     let after = until(&ana, "session over", |s| s.session.as_ref().unwrap().over).await;
     // Hana is gone, and Ben is still there to talk to.
@@ -236,8 +269,25 @@ async fn a_guest_keeps_recording_when_the_host_vanishes() {
         .await
         .unwrap();
     let guest = studio(dirs[1].path()).await;
+    // Muted beforehand, nobody hears a thing, not even at first.
+    guest.mute(true).await;
+    assert!(guest.snapshot().await.muted);
     guest.join("Gus".into(), &code).await.unwrap();
     until(&guest, "recording", |s| s.recording).await;
+    doomed
+        .spawn({
+            let host = host.clone();
+            async move {
+                until(&host, "Gus there, muted", |s| {
+                    let people = &s.session.as_ref().unwrap().people;
+                    assert!(people.iter().all(|p| p.level < 0.001));
+                    people.iter().any(|p| p.muted)
+                })
+                .await
+            }
+        })
+        .await
+        .unwrap();
 
     std::mem::forget(host);
     doomed.shutdown_background();

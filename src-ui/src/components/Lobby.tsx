@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import type { Devices } from '../hooks/useDevices'
 import { ME, studio, type Snapshot } from '../lib/studio'
-import { DevicePicker } from './DevicePicker'
-import { FileList } from './FileList'
+import { DeviceControls, DeviceProblems } from './DeviceControls'
 import { Picture } from './Picture'
 import { SaveStatus } from './SaveStatus'
+import { VoiceBars } from './VoiceBars'
 import { VuMeter } from './VuMeter'
 
 export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devices }) {
@@ -12,6 +12,8 @@ export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devi
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState<'host' | 'join' | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const level = snapshot.muted ? 0 : snapshot.level
 
   const enter = async (how: 'host' | 'join') => {
     setBusy(how)
@@ -35,13 +37,18 @@ export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devi
             {snapshot.camera_on ? (
               <Picture id={ME} mirrored={devices.facingMe} />
             ) : (
-              <span className="text-sm text-white/60">Camera off</span>
+              <VoiceBars level={level} />
             )}
-            <div className="badge right-3 bottom-3">
-              <VuMeter level={snapshot.level} />
-            </div>
+            {snapshot.camera_on && (
+              <div className="badge right-3 bottom-3 px-3! rounded-full!">
+                <VuMeter level={level} />
+              </div>
+            )}
           </div>
-          <DevicePicker devices={devices} snapshot={snapshot} />
+          <div className="controls self-center" role="toolbar" aria-label="Devices">
+            <DeviceControls devices={devices} snapshot={snapshot} />
+          </div>
+          <DeviceProblems devices={devices} snapshot={snapshot} />
         </section>
 
         <form
@@ -92,16 +99,6 @@ export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devi
           </p>
           {error && <p className="text-sm text-red-500">{error}</p>}
           <SaveStatus snapshot={snapshot} />
-          {snapshot.files.length > 0 && (
-            <div className="border-t border-(--border) pt-4">
-              <h2 className="text-base!">Last session</h2>
-              <FileList
-                snapshot={snapshot}
-                hosting={snapshot.hosted}
-                onError={setError}
-              />
-            </div>
-          )}
         </form>
       </div>
     </main>

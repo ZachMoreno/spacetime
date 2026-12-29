@@ -5,11 +5,12 @@ use serde::Serialize;
 use spacetime_core::SessionManifest;
 use spacetime_core::manifest::TrackKind;
 use spacetime_record::{Received, RecordedTrack, Recorder, Upload, UploadStatus};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// One of our own recordings.
 pub(crate) struct Take {
     pub name: String,
+    pub folder: PathBuf,
     pub started_at_ms: u64,
     pub tracks: Vec<RecordedTrack>,
     pub upload: Option<Upload>,
@@ -19,6 +20,7 @@ impl Take {
     pub fn of(recorder: &Recorder) -> Self {
         Self {
             name: String::new(),
+            folder: recorder.folder().to_path_buf(),
             started_at_ms: recorder.started_at_ms(),
             tracks: recorder.tracks(),
             upload: None,
@@ -176,6 +178,27 @@ pub(crate) fn list(shelf: &Shelf) -> Vec<FileView> {
         )
     });
     files
+}
+
+/// Where `file` is and what it holds, if it is one that [`list`] shows.
+pub(crate) fn locate(
+    file: &str,
+    hosted: Option<&Path>,
+    takes: &[Take],
+    recording: Option<&Recorder>,
+    received: &[Received],
+) -> Option<(PathBuf, RecordedTrack)> {
+    let ours = takes.iter().map(|t| (t.folder.clone(), t.tracks.clone()));
+    let now = recording.map(|r| (r.folder().to_path_buf(), r.tracks()));
+    let theirs = hosted.into_iter().flat_map(|dir| {
+        received
+            .iter()
+            .map(|r| (dir.to_path_buf(), r.tracks.clone()))
+    });
+    ours.chain(now).chain(theirs).find_map(|(folder, tracks)| {
+        let track = tracks.into_iter().find(|t| t.file == file)?;
+        Some((folder.join(file), track))
+    })
 }
 
 /// Find `file` among those in `dir`, the folder of a session we host.

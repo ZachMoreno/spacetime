@@ -23,6 +23,7 @@ tauri = { version = "2", features = [] }
 tokio = { version = "1", features = ["time"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 env_logger = "0.11"
 
 [target.'cfg(target_os = "android")'.dependencies]

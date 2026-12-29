@@ -96,6 +96,20 @@ pub fn in_session(yes: bool) {
     }
 }
 
+/// Put `text` on the clipboard.
+pub fn copy(text: &str) -> Result<()> {
+    with_java(|env, native| {
+        let text = env.new_string(text)?;
+        env.call_static_method(
+            native,
+            "copy",
+            "(Ljava/lang/String;)V",
+            &[JValue::from(&text)],
+        )
+        .map(drop)
+    })
+}
+
 #[derive(Debug)]
 pub struct PhoneCameras;
 

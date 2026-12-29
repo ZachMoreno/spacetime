@@ -246,6 +246,11 @@ impl std::fmt::Debug for Call {
     }
 }
 
+/// A name someone else chose, made safe to show.
+pub fn clean_name(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).take(64).collect()
+}
+
 impl Call {
     /// Route [`CALL_ALPN`] on `endpoint` to the result.
     pub fn new(endpoint: Endpoint, name: impl Into<String>, open: bool, sink: CallSink) -> Self {
@@ -437,7 +442,7 @@ impl Call {
         };
         // Others will dial this on our word, so it had better be theirs.
         ensure!(addr.id == id, "greeting carries someone else's address");
-        let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
+        let name = clean_name(&name);
 
         let (control, mut outgoing) = mpsc::unbounded_channel();
         let video = Arc::new(VideoQueue::default());

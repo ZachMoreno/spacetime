@@ -1,5 +1,7 @@
 package com.spacetime.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.ParcelFileDescriptor
@@ -29,6 +31,11 @@ object Native {
     val out = ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.adoptFd(output))
     val into = ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.adoptFd(commands))
     PhoneCamera(context, index, out, into).start()
+  }
+
+  @JvmStatic fun copy(text: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    clipboard.setPrimaryClip(ClipData.newPlainText("Session code", text))
   }
 
   @JvmStatic fun inSession(yes: Boolean) {

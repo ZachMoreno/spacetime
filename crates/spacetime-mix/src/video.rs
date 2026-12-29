@@ -68,7 +68,8 @@ impl Picture {
     }
 }
 
-fn jpeg(rgb: &[u8], width: usize, height: usize) -> Result<Vec<u8>, Error> {
+/// Compress an RGB picture.
+pub fn jpeg(rgb: &[u8], width: usize, height: usize) -> Result<Vec<u8>, Error> {
     let mut out = Vec::with_capacity(rgb.len() / 12);
     let mut enc = jpeg_encoder::Encoder::new(&mut out, JPEG_QUALITY);
     enc.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
@@ -227,8 +228,56 @@ impl FilmDecoder {
         if !(2..=MAX_FILM_EDGE).contains(&w) || !(2..=MAX_FILM_EDGE).contains(&h) {
             return Err(Error::Codec(format!("{w}x{h} video")));
         }
-        let (rgb, w, h) = draw((yuv.y(), yuv.u(), yuv.v()), yuv.strides(), (w, h), look);
+        let planes = (yuv.y(), yuv.u(), yuv.v());
+        let (rgb, w, h) = draw(planes, yuv.strides(), (w, h), look, SHOWN_EDGE);
         jpeg(&rgb, w, h).map(Some)
+    }
+
+    /// Decode a keyframe to a small RGB picture that fills `size`, losing
+    /// whatever sticks out at the sides.
+    pub fn thumbnail(
+        &mut self,
+        annex_b: &[u8],
+        look: Look,
+        (w, h): (usize, usize),
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let Some(yuv) = self.decoder.decode(annex_b).map_err(err)? else {
+            return Ok(None);
+        };
+        let from = yuv.dimensions();
+        if !(2..=MAX_FILM_EDGE).contains(&from.0) || !(2..=MAX_FILM_EDGE).contains(&from.1) {
+            return Err(Error::Codec(format!("{}x{} video", from.0, from.1)));
+        }
+        let planes = (yuv.y(), yuv.u(), yuv.v());
+        let (rgb, big_w, big_h) = draw(planes, yuv.strides(), from, look, 480);
+        // The largest window of the right shape, averaged down.
+        let (win_w, win_h) = if big_w * h > big_h * w {
+            ((big_h * w / h).max(1), big_h)
+        } else {
+            (big_w, (big_w * h / w).max(1))
+        };
+        let (left, top) = ((big_w - win_w) / 2, (big_h - win_h) / 2);
+        let span = |i: usize, of: usize, win: usize| {
+            let start = i * win / of;
+            start..((i + 1) * win / of).max(start + 1)
+        };
+        let mut out = Vec::with_capacity(w * h * 3);
+        for y in 0..h {
+            for x in 0..w {
+                let (mut sum, mut n) = ([0u32; 3], 0);
+                for sy in span(y, h, win_h) {
+                    for sx in span(x, w, win_w) {
+                        let at = ((top + sy) * big_w + left + sx) * 3;
+                        for (s, c) in sum.iter_mut().zip(&rgb[at..at + 3]) {
+                            *s += u32::from(*c);
+                        }
+                        n += 1;
+                    }
+                }
+                out.extend(sum.map(|s| (s / n) as u8));
+            }
+        }
+        Ok(Some(out))
     }
 }
 
@@ -238,9 +287,10 @@ fn draw(
     (y_stride, u_stride, v_stride): (usize, usize, usize),
     (w, h): (usize, usize),
     look: Look,
+    edge: usize,
 ) -> (Vec<u8>, usize, usize) {
-    let long = w.max(h).max(SHOWN_EDGE);
-    let (sw, sh) = (w * SHOWN_EDGE / long, h * SHOWN_EDGE / long);
+    let long = w.max(h).max(edge);
+    let (sw, sh) = (w * edge / long, h * edge / long);
     let sideways = matches!(look.rotation, 90 | 270);
     let (sw, sh) = (sw.max(1), sh.max(1));
     let (out_w, out_h) = if sideways { (sh, sw) } else { (sw, sh) };
@@ -364,7 +414,7 @@ mod tests {
                 bt709: true,
             };
             let planes = (&ys[..], &chroma[..], &chroma[..]);
-            let (rgb, ow, oh) = draw(planes, (w, w / 2, w / 2), (w, h), look);
+            let (rgb, ow, oh) = draw(planes, (w, w / 2, w / 2), (w, h), look, SHOWN_EDGE);
             assert_eq!((ow, oh), size);
             for (cx, cy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let (x, y) = (ow / 4 + cx * ow / 2, oh / 4 + cy * oh / 2);

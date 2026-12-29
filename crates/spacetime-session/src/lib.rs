@@ -25,15 +25,17 @@ use spacetime_capture::{Mic, MicTap, SineSource, Source};
 use spacetime_core::manifest::SampleFormat;
 use spacetime_mix::LiveAudio;
 use spacetime_record::{
-    Collector, CollectorHandle, Pace, Received, Recorder, RecorderConfig, Upload, UploadStatus,
+    Collector, CollectorHandle, Pace, Received, RecordedTrack, Recorder, RecorderConfig, Upload,
+    UploadStatus,
 };
 use spacetime_wormhole::{
     CallEvent, DeviceInfo, EndpointAddr, EndpointId, Node, NodeConfig, PresenceState,
-    TransferProgress, bind_endpoint,
+    TransferProgress, bind_endpoint, clean_name,
 };
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
@@ -43,12 +45,14 @@ mod film;
 mod fmp4;
 mod pictures;
 mod player;
+mod previews;
 mod shelf;
 mod video;
 pub use camera::{Camera, CameraName, CameraSystem, locate_helper};
 pub use pictures::Pictures;
 use player::Player;
 pub use player::{PLAYER, Playback};
+use previews::Previews;
 use shelf::Take;
 pub use shelf::{FileState, FileView};
 pub use video::ME;
@@ -129,6 +133,8 @@ pub struct Snapshot {
     pub session: Option<SessionView>,
     pub microphone: Option<String>,
     pub level: f32,
+    /// On the call, or for the next one.
+    pub muted: bool,
     pub camera_on: bool,
     /// Why a device isn't working, by kind.
     pub device_problems: BTreeMap<&'static str, String>,
@@ -152,7 +158,6 @@ pub struct SessionView {
     pub code: String,
     pub hosting: bool,
     pub name: String,
-    pub muted: bool,
     /// A guest whose host has ended the session.
     pub over: bool,
     pub people: Vec<PersonView>,
@@ -190,7 +195,6 @@ struct Session {
     code: String,
     /// The host, if that isn't us.
     host: Option<EndpointAddr>,
-    muted: bool,
     over: Arc<Mutex<bool>>,
     people: People,
     collector: Option<CollectorHandle>,
@@ -212,6 +216,7 @@ struct Inner {
     options: Options,
     pictures: Pictures,
     video: VideoOut,
+    muted: AtomicBool,
     /// Locked in this order, when more than one is needed.
     session: AsyncMutex<Option<Session>>,
     recorder: AsyncMutex<Option<Recorder>>,
@@ -223,6 +228,7 @@ struct Inner {
     /// The folder of the session we host, or last hosted.
     hosted: Mutex<Option<PathBuf>>,
     player: AsyncMutex<Option<Player>>,
+    previews: Previews,
     saved: Mutex<Option<Saved>>,
     pace: Pace,
 }
@@ -267,6 +273,7 @@ impl Studio {
         let pictures = Pictures::default();
         let studio = Self(Arc::new(Inner {
             video: VideoOut::start(pictures.clone()),
+            muted: AtomicBool::new(false),
             pictures,
             options,
             session: AsyncMutex::default(),
@@ -276,6 +283,7 @@ impl Studio {
             received: Mutex::default(),
             hosted: Mutex::default(),
             player: AsyncMutex::default(),
+            previews: Previews::default(),
             saved: Mutex::default(),
             pace: Pace::default(),
         }));
@@ -418,6 +426,7 @@ impl Studio {
                 }
             })?)
         };
+        audio.set_muted(self.0.muted.load(Ordering::Relaxed));
         let people = People::default();
         let (events_tx, events) = mpsc::unbounded_channel();
         let on_call = {
@@ -486,7 +495,6 @@ impl Studio {
             name,
             code: code.clone(),
             host: host.clone(),
-            muted: false,
             over,
             people,
             collector,
@@ -512,6 +520,7 @@ impl Studio {
         // The last session's files make way, except what is still being sent.
         *self.0.player.lock().await = None;
         self.0.received.lock().unwrap().clear();
+        self.0.previews.clear();
         self.0.takes.lock().unwrap().retain(Take::is_sending);
         *self.0.hosted.lock().unwrap() = new.collector.is_some().then(|| new.dir.clone());
         *session = Some(new);
@@ -521,6 +530,8 @@ impl Studio {
     /// Leave, or as host, end the session. Finishes any recording first. Our
     /// own uploads carry on; guests' uploads to us can't.
     pub async fn leave(&self) -> Result<()> {
+        // Its controls are in the session.
+        self.close_player().await;
         let stopped = self.stop_recording().await;
         let Some(mut session) = self.0.session.lock().await.take() else {
             return stopped;
@@ -537,9 +548,20 @@ impl Studio {
         stopped
     }
 
+    /// Change our name in this session. A recording under way keeps the old one.
+    pub async fn rename(&self, name: &str) -> Result<()> {
+        let name = name.trim();
+        ensure!(!name.is_empty(), "Enter your name first.");
+        let mut session = self.0.session.lock().await;
+        session.as_mut().context("Not in a session.")?.name = name.to_string();
+        Ok(())
+    }
+
+    /// Outside a session, this is how the next one starts.
     pub async fn mute(&self, muted: bool) {
-        if let Some(session) = self.0.session.lock().await.as_mut() {
-            session.muted = muted;
+        let session = self.0.session.lock().await;
+        self.0.muted.store(muted, Ordering::Relaxed);
+        if let Some(session) = session.as_ref() {
             session.audio.set_muted(muted);
         }
     }
@@ -602,8 +624,9 @@ impl Studio {
     }
 
     /// Play one of the files from the session we host, or last hosted. A
-    /// camera comes with the sound of the same person's microphone.
-    pub async fn play(&self, file: &str) -> Result<()> {
+    /// camera comes with the sound of the same person's microphone. Starts
+    /// `from` this far through, between 0 and 1.
+    pub async fn play(&self, file: &str, from: f64) -> Result<()> {
         let session = self.0.session.lock().await;
         let recorder = self.0.recorder.lock().await;
         ensure!(
@@ -623,8 +646,43 @@ impl Studio {
         let mut player = self.0.player.lock().await;
         // Closed first: some systems won't open a device twice.
         *player = None;
-        *player = Some(blocking(move || Player::start(reel, speaker, aloud, pictures)).await?);
+        *player =
+            Some(blocking(move || Player::start(reel, from, speaker, aloud, pictures)).await?);
         Ok(())
+    }
+
+    /// How loud a listed microphone file is throughout, as bars from 0 to 255.
+    /// Covers what is here so far; empty if that's nothing.
+    pub async fn waveform(&self, file: &str) -> Result<Vec<u8>> {
+        let (path, track) = self.locate(file).await?;
+        let params = track.audio.context("That file has no sound.")?;
+        let previews = self.0.previews.clone();
+        blocking(move || Ok(previews.waveform(path, params))).await
+    }
+
+    /// Pictures from throughout a listed camera file, side by side in a JPEG.
+    /// Covers what is here so far; empty if that's nothing.
+    pub async fn filmstrip(&self, file: &str) -> Result<Vec<u8>> {
+        let (path, track) = self.locate(file).await?;
+        ensure!(track.audio.is_none(), "That file has no pictures.");
+        let previews = self.0.previews.clone();
+        blocking(move || previews.filmstrip(path)).await
+    }
+
+    async fn locate(&self, file: &str) -> Result<(PathBuf, RecordedTrack)> {
+        let session = self.0.session.lock().await;
+        let recorder = self.0.recorder.lock().await;
+        let hosted = self.0.hosted.lock().unwrap().clone();
+        let takes = self.0.takes.lock().unwrap();
+        let received = self.received(session.as_ref());
+        shelf::locate(
+            file,
+            hosted.as_deref(),
+            &takes,
+            recorder.as_ref(),
+            &received,
+        )
+        .context("That file isn't here.")
     }
 
     /// Resume or pause what is being played.
@@ -691,6 +749,7 @@ impl Studio {
             session: session.as_ref().map(Session::view),
             microphone: devices.mic.as_ref().map(|m| m.name().to_string()),
             level: devices.mic.as_ref().map_or(0.0, Mic::level),
+            muted: self.0.muted.load(Ordering::Relaxed),
             camera_on: camera_failure == Some(None),
             device_problems,
             recording: recorder.is_some(),
@@ -745,7 +804,6 @@ impl Session {
             code: self.code.clone(),
             hosting: self.host.is_none(),
             name: self.name.clone(),
-            muted: self.muted,
             over: *self.over.lock().unwrap(),
             people,
         }
@@ -892,6 +950,11 @@ async fn follow(
                     recording = state.is_recording;
                 }
                 if let Some(p) = people.lock().unwrap().get_mut(&peer) {
+                    // They may have changed it since they joined.
+                    let name = clean_name(&state.name);
+                    if !name.trim().is_empty() {
+                        p.name = name;
+                    }
                     p.state = *state;
                 }
             }
@@ -960,7 +1023,7 @@ async fn heartbeat(studio: std::sync::Weak<Inner>) {
         let mut state = PresenceState::new(session.node.id().to_string());
         state.name = session.name.clone();
         state.is_recording = recorder.is_some();
-        state.muted = session.muted;
+        state.muted = studio.muted.load(Ordering::Relaxed);
         state.camera_on = camera_on;
         state.devices = devices
             .mic

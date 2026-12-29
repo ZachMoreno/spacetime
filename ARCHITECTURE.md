@@ -188,6 +188,10 @@ keeps time and pictures follow it. Guests' files are untrusted input, so every
 size and offset in them is checked. Playback is refused while recording, which
 would pick it up.
 
+Each file is listed as its own timeline, bars for sound and a strip of pictures
+for video (`previews.rs`), which grows as the file does. Only what is new is read
+each time, and pictures come from keyframes, so this stays cheap during a call.
+
 ## Testing strategy
 
 Logic that can be wrong is tested where it lives: chunking/reassembly, the

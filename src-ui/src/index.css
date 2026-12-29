@@ -139,6 +139,50 @@ code {
     }
   }
 
+  /* Round buttons in a row. */
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+  }
+
+  /* Buttons at the window's edge, together in one pill. */
+  .rail {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    background: var(--bg);
+    box-shadow: var(--shadow);
+  }
+
+  /* Opens from a button in the rail. */
+  .popover {
+    position: absolute;
+    right: calc(100% + 16px);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(288px, 70vw);
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: var(--shadow);
+    text-align: left;
+  }
+
+  .controls .btn,
+  .rail .btn {
+    border-radius: 9999px;
+  }
+
   .btn-primary {
     background: var(--primary);
     border-color: transparent;
@@ -166,7 +210,7 @@ code {
     aspect-ratio: 16 / 9;
     overflow: hidden;
     border-radius: 12px;
-    background: #101116;
+    background: #1f1f1f;
     box-shadow: 0 0 0 1px var(--border);
     transition: box-shadow 120ms;
   }
