@@ -20,6 +20,8 @@ ruby -ryaml -e '
   spec = YAML.load_file("project.yml")
   spec["targets"].each_value do |target|
     target.delete("preBuildScripts")
+    # Listed as a source, the library would be copied into the app as well as linked.
+    target["sources"].reject! { |source| source["path"] == "Externals" }
     base = target["settings"]["base"]
     base["INFOPLIST_FILE"] = target.delete("info")["path"]
     base["CODE_SIGN_ENTITLEMENTS"] = target.delete("entitlements")["path"]
@@ -58,6 +60,9 @@ for key in NSCameraUsageDescription NSMicrophoneUsageDescription UIBackgroundMod
   plutil -extract "$key" xml1 -o - "$app/Info.plist" > /dev/null
 done
 plutil -p "$app/Info.plist"
+test ! -e "$app/libapp.a"
+# The app's own code is tens of megabytes, so it can't be missing.
+test "$(find "$app" -type f -size +5M | wc -l)" -ge 1
 cd "$work"
 rm -f "$root/spacetime-iphone.zip"
 zip -qry "$root/spacetime-iphone.zip" "$(basename "$kit")"

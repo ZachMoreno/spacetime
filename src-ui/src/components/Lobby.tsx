@@ -94,7 +94,7 @@ export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devi
             {busy === 'join' ? 'Joining…' : 'Join'}
           </button>
           <p className="text-xs text-(--text)">
-            When the host records, your microphone and camera are recorded on this computer and sent
+            When the host records, your microphone and camera are recorded on this device and sent
             to them.
           </p>
           {error && <p className="text-sm text-red-500">{error}</p>}
