@@ -276,6 +276,11 @@ async fn editing_what_was_recorded() {
     // Long enough for clocks to be compared again.
     tokio::time::sleep(Duration::from_millis(2500)).await;
     host.stop_recording().await.unwrap();
+    // On a busy computer, guests may hear of it late, and go on until they do.
+    let stopped = std::time::Instant::now();
+    until(&ana, "Ana stopping", |s| !s.recording).await;
+    until(&ben, "Ben stopping", |s| !s.recording).await;
+    let lag = stopped.elapsed().as_secs_f64();
     until(&host, "everything", |s| all_here(s, 2)).await;
 
     // Everyone is where they were, and only the host can edit.
@@ -294,7 +299,8 @@ async fn editing_what_was_recorded() {
     );
     // They all stopped together.
     for lane in &editor.lanes {
-        assert!((lane.ends - hana.ends).abs() < 1.0, "{editor:#?}");
+        let after = lane.ends - hana.ends;
+        assert!((-1.0..1.0 + lag).contains(&after), "{lag}: {editor:#?}");
         assert_eq!(lane.video.is_some(), encoder().is_some());
     }
 

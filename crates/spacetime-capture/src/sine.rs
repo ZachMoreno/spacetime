@@ -90,6 +90,9 @@ impl Source for SineSource {
             Duration::from_secs_f64(src.buffer_frames as f64 / src.sample_rate.max(1) as f64);
 
         let join = std::thread::spawn(move || {
+            if src.paced {
+                hurry();
+            }
             let mut frame_idx: u64 = 0;
             let mut due = Instant::now();
             let step = TAU * src.freq_hz / src.sample_rate as f32;
@@ -121,6 +124,21 @@ impl Source for SineSource {
         });
 
         Ok(SourceHandle::new(stop, join))
+    }
+}
+
+/// Go ahead of ordinary threads, as those of real microphones do. A busy
+/// Windows machine otherwise keeps this one waiting for a second at a time.
+fn hurry() {
+    #[cfg(windows)]
+    {
+        const TIME_CRITICAL: i32 = 15;
+        unsafe extern "system" {
+            fn GetCurrentThread() -> isize;
+            fn SetThreadPriority(thread: isize, priority: i32) -> i32;
+        }
+        // SAFETY: the handle stands for the calling thread, and is always valid.
+        unsafe { SetThreadPriority(GetCurrentThread(), TIME_CRITICAL) };
     }
 }
 
