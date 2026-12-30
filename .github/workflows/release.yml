@@ -116,16 +116,11 @@ jobs:
         with:
           msystem: MSYS
           update: true
+          # Lets it see Microsoft's compiler.
+          path-type: inherit
           install: make diffutils nasm
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
-      # rusty_ffmpeg locates FFmpeg through FFMPEG_PKG_CONFIG_PATH, which the
-      # workspace .cargo/config.toml always sets, so Windows needs a pkg-config
-      # to read the .pc files this build installs.
-      - name: Install pkg-config (Windows)
-        if: runner.os == 'Windows'
-        run: choco install pkgconfiglite -y --no-progress
-
       - name: Build bundled FFmpeg (Windows)
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
         shell: msys2 {0}
@@ -135,16 +130,28 @@ jobs:
           curl -fSL -o ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${VERSION}.tar.xz"
           tar xf ffmpeg.tar.xz
           cd "ffmpeg-${VERSION}"
-          # `cygpath -m` keeps the prefix in Windows form (C:/...), so the
-          # installed .pc files point somewhere the MSVC linker can follow.
+          # This `link` makes links; the one the build needs is Microsoft's.
+          mv /usr/bin/link.exe /usr/bin/unix-link.exe
           ./configure \
             --prefix="$(cygpath -m "${GITHUB_WORKSPACE}")/third_party/ffmpeg" \
             --toolchain=msvc --enable-shared --disable-static \
             --disable-programs --disable-doc --disable-htmlpages --disable-manpages \
             --disable-gpl --disable-nonfree --disable-debug \
-            --enable-mediafoundation
+            --enable-mediafoundation || { tail -50 ffbuild/config.log; exit 1; }
           make -j4
           make install
+
+      # On Windows rusty_ffmpeg ignores pkg-config and asks for the folders.
+      # FFmpeg installs its import libraries beside the DLLs.
+      - name: Point the bindings at FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          ffmpeg=$(cygpath -m "$GITHUB_WORKSPACE")/third_party/ffmpeg
+          ls "$ffmpeg/bin"
+          echo "FFMPEG_LIBS_DIR=$ffmpeg/bin" >> "$GITHUB_ENV"
+          echo "FFMPEG_INCLUDE_DIR=$ffmpeg/include" >> "$GITHUB_ENV"
+          cygpath -w "$ffmpeg/bin" >> "$GITHUB_PATH"
 
       # The installer's version comes from Cargo.toml (tauri.conf.json has no
       # `version`, so Tauri reads the crate's). A tag that disagrees with it
@@ -198,11 +205,11 @@ jobs:
       # What people will download, without the build around it: whole sessions
       # recorded with the packaged helper, then the app itself.
       - name: Try what was packaged
-        if: runner.os != 'Windows'
+        shell: bash
         run: scripts/try-package.sh
 
       - name: Upload what it looked like
-        if: always() && runner.os != 'Windows'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tried-${{ matrix.slug }}

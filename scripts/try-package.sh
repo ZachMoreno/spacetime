@@ -54,6 +54,20 @@ if [ "$(uname)" = Darwin ]; then
   done
   sessions "$app/Contents/Resources/spacetime-encoder"
   opens app "screencapture -x" "$app/Contents/MacOS/spacetime-app"
+elif [ "${OS:-}" = Windows_NT ]; then
+  MSYS_NO_PATHCONV=1 "$(ls target/release/bundle/nsis/*-setup.exe)" /S
+  app=$(cygpath "$LOCALAPPDATA")/Spacetime
+  ls "$app"
+  sessions "$(cygpath -m "$app")/spacetime-encoder.exe"
+  picture() {
+    powershell -Command "
+      Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+      \$size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+      \$shot = New-Object Drawing.Bitmap \$size.Width, \$size.Height
+      [Drawing.Graphics]::FromImage(\$shot).CopyFromScreen(0, 0, 0, 0, \$shot.Size)
+      \$shot.Save('$(cygpath -w "$1")')"
+  }
+  opens app picture "$app/spacetime-app.exe"
 else
   dpkg-deb -x target/release/bundle/deb/*.deb "$work/deb"
   image=$(ls "$PWD"/target/release/bundle/appimage/*.AppImage)
