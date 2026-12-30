@@ -181,24 +181,27 @@ fn save(path: &Path, key: &SecretKey, list: &DeviceList) -> Result<()> {
         key: key.clone(),
         list: list.clone(),
     })?;
+    write_private(path, &json)
+        .with_context(|| format!("can't save your identity at {}", path.display()))
+}
+
+/// Replace a file that only this user can read, in one step.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let new = path.with_extension("new");
-    let write = || -> std::io::Result<()> {
-        // Left by a crash, perhaps with other permissions.
-        match fs::remove_file(&new) {
-            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        let mut file = private(&new)?;
-        file.write_all(&json)?;
-        file.sync_all()?;
-        fs::rename(&new, path)?;
-        #[cfg(unix)]
-        if let Some(dir) = path.parent() {
-            File::open(dir)?.sync_all()?;
-        }
-        Ok(())
-    };
-    write().with_context(|| format!("can't save your identity at {}", path.display()))
+    // Left by a crash, perhaps with other permissions.
+    match fs::remove_file(&new) {
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let mut file = private(&new)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(&new, path)?;
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        File::open(dir)?.sync_all()?;
+    }
+    Ok(())
 }
 
 /// A new file that only this user can read. On Windows, a user's own folders

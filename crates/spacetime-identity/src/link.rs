@@ -40,11 +40,11 @@ const LINK_ALPN: &[u8] = b"spacetime/link/1";
 /// How long a code works for.
 pub const CODE_LASTS: Duration = Duration::from_secs(10 * 60);
 /// For a device to be found.
-const DIAL: Duration = Duration::from_secs(30);
+pub(crate) const DIAL: Duration = Duration::from_secs(30);
 /// For the other app to answer.
-const ANSWER: Duration = Duration::from_secs(10);
+pub(crate) const ANSWER: Duration = Duration::from_secs(10);
 /// For the other person to compare digits.
-const COMPARE: Duration = Duration::from_secs(5 * 60);
+pub(crate) const COMPARE: Duration = Duration::from_secs(5 * 60);
 
 const MAX_MESSAGE: usize = 1024 * 1024;
 const REFUSED: u32 = 1;
@@ -60,19 +60,24 @@ const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_LEN: usize = 12;
 
 impl LinkCode {
-    fn generate() -> Result<Self> {
+    pub(crate) fn generate() -> Result<Self> {
         let random: [u8; CODE_LEN] = random()?;
         let letter = |b: u8| char::from(ALPHABET[usize::from(b % 32)]);
         Ok(Self(random.into_iter().map(letter).collect()))
     }
 
     /// The key the new device answers to.
-    fn key(&self) -> SecretKey {
+    pub(crate) fn key(&self) -> SecretKey {
         SecretKey::from_bytes(&self.derive("spacetime 2026-12 link code address v1"))
     }
 
     /// Shows that whoever says `hello` knows the code.
-    fn proof(&self, new: EndpointId, old: EndpointId, commitment: &Hash) -> blake3::Hash {
+    pub(crate) fn proof(
+        &self,
+        new: EndpointId,
+        old: EndpointId,
+        commitment: &Hash,
+    ) -> blake3::Hash {
         let key = self.derive("spacetime 2026-12 link code proof v1");
         let mut hasher = blake3::Hasher::new_keyed(&key);
         for part in [new.as_bytes(), old.as_bytes(), commitment] {
@@ -147,9 +152,9 @@ struct Welcome {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Done;
+pub(crate) struct Done;
 
-fn hash(context: &str, parts: &[&[u8]]) -> Hash {
+pub(crate) fn hash(context: &str, parts: &[&[u8]]) -> Hash {
     let mut hasher = blake3::Hasher::new_derive_key(context);
     for part in parts {
         hasher.update(&(part.len() as u64).to_le_bytes());
@@ -191,7 +196,7 @@ fn digits(reply_hash: &Hash, nonce: &Hash) -> String {
 
 /// An endpoint that says goodbye however it goes, so that the other device isn't
 /// left waiting when this one gives up.
-struct Live(Endpoint);
+pub(crate) struct Live(pub Endpoint);
 
 impl Deref for Live {
     type Target = Endpoint;
@@ -483,20 +488,20 @@ impl Linking {
     }
 }
 
-async fn refuse(conn: &Connection, endpoint: &Endpoint) {
+pub(crate) async fn refuse(conn: &Connection, endpoint: &Endpoint) {
     conn.close(REFUSED.into(), b"refused");
     endpoint.close().await;
 }
 
 /// Length-prefixed JSON, both ways.
-struct Pipe {
-    conn: Connection,
-    send: SendStream,
-    recv: RecvStream,
+pub(crate) struct Pipe {
+    pub conn: Connection,
+    pub send: SendStream,
+    pub recv: RecvStream,
 }
 
 impl Pipe {
-    async fn write(&mut self, message: &impl Serialize) -> Result<()> {
+    pub async fn write(&mut self, message: &impl Serialize) -> Result<()> {
         let json = serde_json::to_vec(message)?;
         ensure!(json.len() <= MAX_MESSAGE, "too much to send");
         let frame = [&(json.len() as u32).to_be_bytes()[..], &json].concat();
@@ -504,7 +509,7 @@ impl Pipe {
         sent.map_err(|e| self.ended(e.into()))
     }
 
-    async fn read<T: DeserializeOwned>(&mut self) -> Result<T> {
+    pub async fn read<T: DeserializeOwned>(&mut self) -> Result<T> {
         let mut len = [0; 4];
         if let Err(e) = self.recv.read_exact(&mut len).await {
             return Err(self.ended(e.into()));
@@ -518,14 +523,14 @@ impl Pipe {
         serde_json::from_slice(&json).context("the other device said something unexpected")
     }
 
-    async fn read_within<T: DeserializeOwned>(&mut self, limit: Duration) -> Result<T> {
+    pub async fn read_within<T: DeserializeOwned>(&mut self, limit: Duration) -> Result<T> {
         timeout(limit, self.read())
             .await
             .context("the other device didn't answer")?
     }
 
     /// Say so, and wait until it has been heard.
-    async fn say_done(&mut self) -> Result<()> {
+    pub async fn say_done(&mut self) -> Result<()> {
         self.write(&Done).await?;
         self.send.finish()?;
         timeout(ANSWER, self.send.stopped())
@@ -536,13 +541,17 @@ impl Pipe {
 
     /// Why the other device stopped, as well as can be told.
     fn ended(&self, e: anyhow::Error) -> anyhow::Error {
-        use iroh::endpoint::ConnectionError::ApplicationClosed;
-        match self.conn.close_reason() {
-            Some(ApplicationClosed(c)) if c.error_code == REFUSED.into() => {
-                anyhow!("the other device said the digits don't match")
-            }
-            _ => e.context("lost the other device"),
+        if self.refused() {
+            anyhow!("the other device said the digits don't match")
+        } else {
+            e.context("lost the other device")
         }
+    }
+
+    /// Whether the other's person said no.
+    pub fn refused(&self) -> bool {
+        use iroh::endpoint::ConnectionError::ApplicationClosed;
+        matches!(self.conn.close_reason(), Some(ApplicationClosed(c)) if c.error_code == REFUSED.into())
     }
 }
 

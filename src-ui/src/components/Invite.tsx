@@ -1,11 +1,16 @@
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useTry } from '../hooks/useTry'
+import { account as you, type Account } from '../lib/account'
 import { studio, type Session } from '../lib/studio'
 import { Avatar } from './Avatar'
 
 /** The code that brings people to the door, and who is at it. */
-export function Invite({ session }: { session: Session }) {
+export function Invite({ session, account }: { session: Session; account: Account | null }) {
   const { code, hosting, knocks } = session
+  const online = (hosting && account?.friends.filter((f) => f.online)) || []
+  const calling = account?.calling?.state === 'ringing'
+  const { busy, problem, attempt } = useTry()
   const [outcome, setOutcome] = useState<'copied' | 'failed' | null>(null)
   /** All of the code, and not just how it begins. */
   const [whole, setWhole] = useState(false)
@@ -68,6 +73,28 @@ export function Invite({ session }: { session: Session }) {
             : 'People with this code can ask to join. The host decides who gets in.'}
         </p>
       </section>
+      {online.length > 0 && (
+        <section className="flex flex-col gap-3" aria-label="Friends online">
+          <h2 className="m-0! text-xs! font-normal! tracking-normal! text-(--text)!">Friends online</h2>
+          <ul className="flex flex-col gap-3">
+            {online.map((f) => (
+              <li key={f.person} className="flex items-center gap-2">
+                <p className="flex-1 min-w-0 truncate text-sm font-medium text-(--text-h)" title={f.name}>{f.name}</p>
+                <button
+                  className="btn h-9 px-3!"
+                  aria-label={`Call ${f.name}`}
+                  disabled={calling || busy}
+                  onClick={() => attempt(() => you.call(f.person, session.name))}
+                >
+                  Call
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs">They come straight in when they answer.</p>
+          {problem}
+        </section>
+      )}
       {error && <p className="text-sm text-red-500" role="alert">{error}</p>}
       {knocks.length > 0 && (
         <section className="flex flex-col gap-4" aria-label="Waiting to join">

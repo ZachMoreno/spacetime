@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { Calls } from './components/Calls'
 import { Editor } from './components/Editor'
 import { FileList } from './components/FileList'
 import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { Sidebar } from './components/Sidebar'
 import { UploadBanner } from './components/SaveStatus'
+import { useAccount } from './hooks/useAccount'
 import { useDevices } from './hooks/useDevices'
 import { useStudio } from './hooks/useStudio'
 import { smoothly } from './lib/smoothly'
@@ -61,6 +63,7 @@ function Takes({ snapshot, editing, onEdit }: {
 
 export default function App() {
   const snapshot = useStudio()
+  const account = useAccount()
   const devices = useDevices(snapshot !== null)
   const [editing, setEditing] = useState<number | null>(null)
   if (!snapshot) return (
@@ -81,6 +84,7 @@ export default function App() {
   )
   return (
     <>
+      {account && <Calls view={account} busy={snapshot.session !== null} />}
       <UploadBanner snapshot={snapshot} />
       <div className="relative flex-1 min-h-0 flex">
         <div className="@container flex-1 min-w-0 flex flex-col">
@@ -92,11 +96,11 @@ export default function App() {
                 <Takes snapshot={snapshot} editing={editing} onEdit={edit} />
                 {editor}
               </>
-            )) || <Lobby snapshot={snapshot} waiting={snapshot.session} devices={devices} onReopened={() => edit(1)} />
+            )) || <Lobby snapshot={snapshot} account={account} waiting={snapshot.session} devices={devices} onReopened={() => edit(1)} />
           )}
         </div>
         {!session && editor && <Shelf snapshot={snapshot} editing={editing} onEdit={edit} />}
-        {session && <Sidebar snapshot={snapshot} session={session} editing={open ? editing : null} onEdit={edit} />}
+        {session && <Sidebar snapshot={snapshot} account={account} session={session} editing={open ? editing : null} onEdit={edit} />}
       </div>
     </>
   )
