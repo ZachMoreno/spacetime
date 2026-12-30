@@ -99,7 +99,7 @@ jobs:
       # version in xtask does.
       - name: Cache bundled FFmpeg
         id: ffmpeg-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: third_party/ffmpeg
           key: ffmpeg-${{ matrix.slug }}-${{ runner.os == 'macOS' && env.MACOSX_DEPLOYMENT_TARGET || '' }}-${{ hashFiles('xtask/src/vendor_ffmpeg.rs') }}
@@ -140,6 +140,14 @@ jobs:
             --enable-mediafoundation || { tail -50 ffbuild/config.log; exit 1; }
           make -j4
           make install
+
+      # Saved right away, so a failure further on doesn't mean building it again.
+      - name: Save the bundled FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: third_party/ffmpeg
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
 
       # On Windows rusty_ffmpeg ignores pkg-config and asks for the folders.
       # FFmpeg installs its import libraries beside the DLLs.

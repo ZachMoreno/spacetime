@@ -55,6 +55,8 @@ if [ "$(uname)" = Darwin ]; then
   sessions "$app/Contents/Resources/spacetime-encoder"
   opens app "screencapture -x" "$app/Contents/MacOS/spacetime-app"
 elif [ "${OS:-}" = Windows_NT ]; then
+  # Git's own `link` comes first here; Rust needs the one beside the compiler.
+  PATH=$(dirname "$(command -v cl)"):$PATH
   MSYS_NO_PATHCONV=1 "$(ls target/release/bundle/nsis/*-setup.exe)" /S
   app=$(cygpath "$LOCALAPPDATA")/Spacetime
   ls "$app"
