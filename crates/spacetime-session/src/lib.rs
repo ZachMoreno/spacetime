@@ -168,6 +168,27 @@ pub struct Snapshot {
     pub playback: Option<Playback>,
 }
 
+/// How far we've got into a session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "at", rename_all = "snake_case")]
+pub enum Entry {
+    Connecting,
+    /// Until `host` lets us in.
+    Waiting {
+        host: String,
+    },
+    /// The host turned us away.
+    Denied,
+    Inside,
+}
+
+/// Someone who would like to be let in.
+#[derive(Clone, Debug, Serialize)]
+pub struct KnockView {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct SessionView {
     pub code: String,
@@ -175,6 +196,9 @@ pub struct SessionView {
     pub name: String,
     /// A guest whose host has ended the session.
     pub over: bool,
+    pub entry: Entry,
+    /// For the host to [answer](Studio::answer), longest waiting first.
+    pub knocks: Vec<KnockView>,
     pub people: Vec<PersonView>,
     /// Our own connection, while there's someone to measure it with.
     pub link: Option<LinkView>,
@@ -215,6 +239,7 @@ struct Session {
     /// The host, if that isn't us.
     host: Option<EndpointAddr>,
     over: Arc<Mutex<bool>>,
+    entry: Arc<Mutex<Entry>>,
     people: People,
     outgoing: Mutex<Outgoing<EndpointId>>,
     chat: Arc<Mutex<Chat>>,
@@ -415,7 +440,7 @@ impl Studio {
         self.enter(name, None).await
     }
 
-    /// Join the session `code` belongs to.
+    /// Knock on the session `code` belongs to. We're in once the host says so.
     pub async fn join(&self, name: String, code: &str) -> Result<()> {
         let host = parse_code(code)?;
         self.enter(name, Some(host)).await.map(drop)
@@ -504,12 +529,16 @@ impl Studio {
         };
 
         let over = Arc::new(Mutex::new(false));
+        let entry = Arc::new(Mutex::new(match host {
+            Some(_) => Entry::Connecting,
+            None => Entry::Inside,
+        }));
         let chat = Arc::new(Mutex::new(Chat::new(node.id(), &name)));
         let follow = tokio::spawn(follow(
             Arc::downgrade(&self.0),
             host.as_ref().map(|h| h.id),
             people.clone(),
-            over.clone(),
+            (over.clone(), entry.clone()),
             (chat.clone(), node.call().clone()),
             events,
         ));
@@ -519,6 +548,7 @@ impl Studio {
             code: code.clone(),
             host: host.clone(),
             over,
+            entry,
             people,
             outgoing: Mutex::default(),
             chat,
@@ -571,6 +601,20 @@ impl Studio {
             let _ = std::fs::remove_dir(&session.dir);
         }
         stopped
+    }
+
+    /// As host, let someone who knocked in, or turn them away.
+    pub async fn answer(&self, id: &str, admit: bool) -> Result<()> {
+        let session = self.0.session.lock().await;
+        let session = session.as_ref().context("Not in a session.")?;
+        let peer = id.parse().context("There's nobody by that id.")?;
+        let call = session.node.call();
+        if admit {
+            call.admit(peer)
+        } else {
+            call.deny(peer);
+            Ok(())
+        }
     }
 
     /// Change our name in this session. A recording under way keeps the old one.
@@ -654,6 +698,7 @@ impl Studio {
                 .and_then(|l| l.clock_offset_us)
                 .map_or(0, |us| us / 1000);
             cfg = cfg.with_host(host.clone());
+            cfg.pass = session.node.call().pass();
         }
         *recorder = Some(Recorder::start(cfg, sources).await?);
         *self.0.saved.lock().unwrap() = None;
@@ -989,6 +1034,13 @@ impl Session {
             hosting: self.host.is_none(),
             name: self.name.clone(),
             over: *self.over.lock().unwrap(),
+            entry: self.entry.lock().unwrap().clone(),
+            knocks: (self.node.call().knocks().into_iter())
+                .map(|k| KnockView {
+                    id: k.peer.to_string(),
+                    name: k.name,
+                })
+                .collect(),
             people,
             link,
             chat_revision: self.chat.lock().unwrap().revision(),
@@ -1100,7 +1152,7 @@ async fn follow(
     studio: std::sync::Weak<Inner>,
     host: Option<EndpointId>,
     people: People,
-    over: Arc<Mutex<bool>>,
+    (over, entry): (Arc<Mutex<bool>>, Arc<Mutex<Entry>>),
     (chat, call): (Arc<Mutex<Chat>>, spacetime_wormhole::Call),
     mut events: mpsc::UnboundedReceiver<CallEvent>,
 ) {
@@ -1108,7 +1160,12 @@ async fn follow(
     while let Some(event) = events.recv().await {
         let mut recording = host_recording;
         match event {
+            CallEvent::Waiting { host } => *entry.lock().unwrap() = Entry::Waiting { host },
+            CallEvent::Denied => *entry.lock().unwrap() = Entry::Denied,
             CallEvent::Joined { peer, name } => {
+                if Some(peer) == host {
+                    *entry.lock().unwrap() = Entry::Inside;
+                }
                 let ours = {
                     let mut chat = chat.lock().unwrap();
                     chat.name(peer, &name);

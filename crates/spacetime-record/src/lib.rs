@@ -178,6 +178,8 @@ pub struct RecorderConfig {
     pub clock_offset_ms: i64,
     /// Limits how hard the upload competes with everything else.
     pub pace: Pace,
+    /// What the host gave us to show that it let us in.
+    pub pass: Option<String>,
 }
 
 impl RecorderConfig {
@@ -195,6 +197,7 @@ impl RecorderConfig {
             local_transport: false,
             clock_offset_ms: 0,
             pace: Pace::default(),
+            pass: None,
         }
     }
 
@@ -475,6 +478,7 @@ impl Recorder {
                 participant: cfg.participant,
                 started_at_ms,
                 tracks: offered,
+                pass: cfg.pass,
             };
             Upload::start(outbox, host, hello, cfg.local_transport, cfg.pace)
         });

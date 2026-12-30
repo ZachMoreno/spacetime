@@ -193,6 +193,11 @@ async fn loudness(file: String, studio: State<'_, Studio>) -> Reply<tauri::ipc::
 }
 
 #[tauri::command]
+async fn answer(id: String, admit: bool, studio: State<'_, Studio>) -> Reply {
+    reply(studio.answer(&id, admit).await)
+}
+
+#[tauri::command]
 async fn past(studio: State<'_, Studio>) -> Reply<Vec<PastSession>> {
     reply(studio.past().await)
 }
@@ -314,6 +319,7 @@ pub fn run() {
             host,
             join,
             leave,
+            answer,
             mute,
             copy,
             rename,

@@ -163,8 +163,19 @@ connections, so bulk transfer and speech never share a stream or a queue.
 
 A session code is the host's **iroh endpoint id** — self-contained, with no
 rendezvous server (per the no-cloud principle). Guests dial it; n0 discovery
-resolves the host's live addresses. Anyone holding the code can join, so treat it
-like a meeting link; it stops working when the session ends.
+resolves the host's live addresses. It stops working when the session ends.
+
+The code only gets you to the door. A guest's `Hello` is a knock: until the host
+admits them they are sent nothing but `Wait` once a second, and nobody else
+learns of them. Whoever is admitted can drop out and reconnect without knocking
+again. Whoever is denied is turned away, though joining afresh knocks afresh,
+as each attempt has a new endpoint id. The host's `Hello` carries a random
+pass, which uploads must show, since they come from an endpoint id of their own.
+
+Versions from before this can't wait. They time out and call again every few
+seconds, stay listed meanwhile, and get in on the next call after being
+admitted. They know of no pass, so once one of them is in, uploads without a
+pass are accepted for that session.
 
 ## Local-first invariant
 

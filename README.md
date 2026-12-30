@@ -34,7 +34,7 @@ The category Spacetime explicitly does not target is music recording. Music has 
 ## How a session works
 
 1. The host clicks **Start a session** and sends guests the code.
-2. Guests paste it. Everyone sees and hears each other live, connected directly.
+2. Guests paste it, and wait in the green room until the host lets them in. Then everyone sees and hears each other live, connected directly.
    There's no account, no server to run, and no per-minute bill.
 3. The host clicks **Rec**. Each person's microphone and camera are recorded at full
    quality on their own device, and sent to the host as they go.

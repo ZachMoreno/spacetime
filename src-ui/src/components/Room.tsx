@@ -270,7 +270,6 @@ export function Room({
               className={last}
             />
           </div>
-          {count === 1 && !hosting && !session.over && <p>Connecting to the host…</p>}
         </main>
       </div>
 

@@ -1,16 +1,15 @@
-import { Check, Copy, UserPlus } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useDismiss } from '../hooks/useDismiss'
-import { studio } from '../lib/studio'
+import { Check, Copy } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { studio, type Session } from '../lib/studio'
+import { Avatar } from './Avatar'
 
-/** A button that opens the session's code, ready to copy. */
-export function Invite({ code }: { code: string }) {
-  const [open, setOpen] = useState(false)
+/** The code that brings people to the door, and who is at it. */
+export function Invite({ session }: { session: Session }) {
+  const { code, hosting, knocks } = session
   const [outcome, setOutcome] = useState<'copied' | 'failed' | null>(null)
-  const all = useRef<HTMLDivElement>(null)
-
-  const close = useCallback(() => setOpen(false), [])
-  useDismiss(all, open, close)
+  /** The clipboard didn't work, so they need to see all of it. */
+  const [byHand, setByHand] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!outcome) return
@@ -18,37 +17,70 @@ export function Invite({ code }: { code: string }) {
     return () => clearTimeout(t)
   }, [outcome])
 
+  const copy = async () => {
+    try {
+      await studio.copy(code)
+      setOutcome('copied')
+    } catch {
+      setOutcome('failed')
+      setByHand(true)
+    }
+  }
+
+  const answer = async (id: string, admit: boolean) => {
+    setError(null)
+    try {
+      await studio.answer(id, admit)
+    } catch (e) {
+      setError(String(e))
+    }
+  }
+
   return (
-    <div ref={all} className="relative shrink-0">
-      <button
-        className="rail-btn"
-        aria-label="Invite"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title="Invite"
-        onClick={() => setOpen(!open)}
-      >
-        <UserPlus size={18} />
-      </button>
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Invite"
-          className="popover top-0"
-        >
-          <p className="text-xs">Session code</p>
+    <div className="flex-1 min-h-0 overflow-auto p-4 flex flex-col gap-6 text-left">
+      <section className="flex flex-col gap-2" aria-label="Session code">
+        <h2 className="m-0! text-xs! font-normal! tracking-normal! text-(--text)!">Session code</h2>
+        {byHand ? (
           <code className="block! select-all break-all text-sm!">{code}</code>
-          <button
-            autoFocus
-            className="btn btn-primary"
-            onClick={() => studio.copy(code).then(() => setOutcome('copied'), () => setOutcome('failed'))}
-          >
-            {outcome === 'copied' ? <Check size={16} /> : <Copy size={16} />}
-            <span aria-live="polite">
-              {outcome === 'copied' ? 'Copied' : outcome === 'failed' ? 'Couldn’t copy' : 'Copy code'}
-            </span>
-          </button>
-        </div>
+        ) : (
+          <code className="block! select-none text-sm!" aria-label="Session code, shortened">{code.slice(0, 4)}…</code>
+        )}
+        <button
+          className="btn"
+          onClick={copy}
+        >
+          {outcome === 'copied' ? <Check size={16} /> : <Copy size={16} />}
+          <span aria-live="polite">
+            {outcome === 'copied' ? 'Copied' : outcome === 'failed' ? 'Couldn’t copy' : 'Copy code'}
+          </span>
+        </button>
+        <p className="text-xs">
+          {hosting
+            ? 'People with this code can ask to join. You decide who gets in.'
+            : 'People with this code can ask to join. The host decides who gets in.'}
+        </p>
+      </section>
+      {error && <p className="text-sm text-red-500" role="alert">{error}</p>}
+      {knocks.length > 0 && (
+        <section className="flex flex-col gap-4" aria-label="Waiting to join">
+          <h2 className="m-0! text-xs! font-normal! tracking-normal! text-(--text)!">Waiting to join</h2>
+          <ul className="flex flex-col gap-4">
+            {knocks.map((k) => (
+              <li key={k.id} className="flex items-center gap-2">
+                <Avatar name={k.name} picture={null} level={0} away />
+                <p className="flex-1 min-w-0 text-sm font-medium text-(--text-h) wrap-anywhere line-clamp-2" title={k.name}>
+                  {k.name || 'Someone'}
+                </p>
+                <button className="btn h-9 px-3!" aria-label={`Turn ${k.name} away`} onClick={() => answer(k.id, false)}>
+                  Deny
+                </button>
+                <button className="btn btn-primary h-9 px-3!" aria-label={`Let ${k.name} in`} onClick={() => answer(k.id, true)}>
+                  Admit
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   )

@@ -16,8 +16,9 @@
 //!   keyframe requests. The pings double as liveness and as a clock comparison
 //!   between machines.
 //!
-//! Guests only know the host, from the session code. The host introduces them
-//! to each other, and they connect directly from then on.
+//! Guests only know the host, from the session code. That lets them knock: until
+//! the host [admits](Call::admit) them they hear nothing and aren't heard. The
+//! host then introduces them to each other, and they connect directly from then on.
 //!
 //! Media is opaque here; encoding, jitter and mixing live in `spacetime-mix`.
 
@@ -26,7 +27,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use bytes::Bytes;
 use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream};
 use iroh::protocol::{AcceptError, ProtocolHandler};
-use iroh::{Endpoint, EndpointAddr, EndpointId};
+use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -55,11 +56,23 @@ const CLOSE_LEFT: u32 = 0;
 const CLOSE_REPLACED: u32 = 1;
 const CLOSE_NOT_EXPECTED: u32 = 2;
 const CLOSE_BROKEN: u32 = 3;
+const CLOSE_DENIED: u32 = 4;
+
+/// People who may wait to be let in at once.
+const MAX_KNOCKS: usize = 20;
+/// Longer than versions that can't wait take to call again after giving up.
+const KNOCK_LINGERS: Duration = Duration::from_secs(12);
 
 /// What happens on the call. Delivered on network tasks, so handlers must
 /// return promptly.
 #[derive(Clone, Debug)]
 pub enum CallEvent {
+    /// We're outside, until `host` lets us in.
+    Waiting {
+        host: String,
+    },
+    /// The host won't let us in.
+    Denied,
     /// Connected, or reconnected.
     Joined {
         peer: EndpointId,
@@ -147,6 +160,17 @@ enum Control {
         /// message they don't know.
         #[serde(default)]
         chats: bool,
+        /// Understands [`Control::Wait`]. Versions without it wait a few
+        /// seconds for a greeting, then call again.
+        #[serde(default)]
+        waits: bool,
+        /// From the host, for sending it recordings.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pass: Option<String>,
+    },
+    /// From the host in place of a greeting, every so often: it hasn't decided yet.
+    Wait {
+        host: String,
     },
     State(Box<PresenceState>),
     /// From the host: everyone else on the call.
@@ -256,12 +280,80 @@ struct Peer {
     clock: Arc<Mutex<ClockSync>>,
 }
 
+/// Someone at the door.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Knock {
+    pub peer: EndpointId,
+    /// What they call themselves.
+    pub name: String,
+}
+
+/// Who the host has let in, and who is waiting.
+struct Door {
+    /// Lets admitted guests send recordings, which come from another endpoint.
+    pass: String,
+    /// In order of arrival, and when each last called.
+    knocks: Vec<(Knock, Instant)>,
+    admitted: HashSet<EndpointId>,
+    denied: HashSet<EndpointId>,
+    /// Someone from before there were passes was let in.
+    without_pass: bool,
+}
+
+impl Door {
+    fn new() -> Self {
+        Self {
+            // Random, and as hard to guess as any key.
+            pass: SecretKey::generate().public().to_string(),
+            knocks: Vec::new(),
+            admitted: HashSet::new(),
+            denied: HashSet::new(),
+            without_pass: false,
+        }
+    }
+
+    /// Whoever called too long ago has gone.
+    fn waiting(&mut self) -> &[(Knock, Instant)] {
+        self.knocks.retain(|(_, at)| at.elapsed() < KNOCK_LINGERS);
+        &self.knocks
+    }
+
+    fn knock(&mut self, peer: EndpointId, name: &str) -> Result<()> {
+        self.waiting();
+        let name = name.to_string();
+        let knock = (Knock { peer, name }, Instant::now());
+        match self.knocks.iter_mut().find(|(k, _)| k.peer == peer) {
+            Some(known) => *known = knock,
+            None => {
+                ensure!(self.knocks.len() < MAX_KNOCKS, "too many people waiting");
+                self.knocks.push(knock);
+            }
+        }
+        Ok(())
+    }
+
+    fn answer(&mut self, peer: EndpointId, admit: bool) {
+        self.knocks.retain(|(k, _)| k.peer != peer);
+        let (into, out_of) = if admit {
+            (&mut self.admitted, &mut self.denied)
+        } else {
+            (&mut self.denied, &mut self.admitted)
+        };
+        into.insert(peer);
+        out_of.remove(&peer);
+    }
+}
+
 struct Shared {
     endpoint: Endpoint,
     name: String,
-    /// The host takes calls from anyone holding the session code. Guests only
-    /// from people the session has introduced.
-    open: bool,
+    /// Anyone holding the session code can knock on the host's. Guests have none,
+    /// and only take calls from people the session has introduced.
+    door: Option<Mutex<Door>>,
+    /// The host answered a knock.
+    answered: Notify,
+    /// What the host gave us for sending it recordings.
+    pass: Mutex<Option<String>>,
     sink: CallSink,
     expected: Mutex<HashSet<EndpointId>>,
     peers: Mutex<HashMap<EndpointId, Peer>>,
@@ -292,7 +384,9 @@ impl Call {
         Self(Arc::new(Shared {
             endpoint,
             name: name.into(),
-            open,
+            door: open.then(|| Mutex::new(Door::new())),
+            answered: Notify::new(),
+            pass: Mutex::default(),
             sink,
             expected: Mutex::default(),
             peers: Mutex::default(),
@@ -306,6 +400,51 @@ impl Call {
     pub fn join(&self, host: EndpointAddr) {
         *self.0.host.lock().unwrap() = Some(host.id);
         self.dial(host);
+    }
+
+    /// As host, who is waiting to be let in.
+    pub fn knocks(&self) -> Vec<Knock> {
+        let Some(door) = &self.0.door else {
+            return Vec::new();
+        };
+        let mut door = door.lock().unwrap();
+        door.waiting().iter().map(|(k, _)| k.clone()).collect()
+    }
+
+    /// As host, let someone in, from now until the session ends.
+    pub fn admit(&self, peer: EndpointId) -> Result<()> {
+        ensure!(
+            self.0.peers.lock().unwrap().len() < MAX_PEERS,
+            "The session is full."
+        );
+        self.answer(peer, true);
+        Ok(())
+    }
+
+    /// As host, turn someone away.
+    pub fn deny(&self, peer: EndpointId) {
+        self.answer(peer, false);
+    }
+
+    fn answer(&self, peer: EndpointId, admit: bool) {
+        if let Some(door) = &self.0.door {
+            door.lock().unwrap().answer(peer, admit);
+            self.0.answered.notify_waiters();
+        }
+    }
+
+    /// As host, whether a recording that comes with `pass` is from someone who
+    /// was let in.
+    pub fn may_send(&self, pass: Option<&str>) -> bool {
+        self.0.door.as_ref().is_some_and(|door| {
+            let door = door.lock().unwrap();
+            pass.map_or(door.without_pass, |pass| pass == door.pass)
+        })
+    }
+
+    /// As guest, what the host wants to see with our recordings.
+    pub fn pass(&self) -> Option<String> {
+        self.0.pass.lock().unwrap().clone()
     }
 
     /// Update what others see about us.
@@ -369,6 +508,11 @@ impl Call {
         loop {
             match self.dial_once(addr.clone()).await {
                 Ok(Ended::TheyLeft) => return,
+                Ok(Ended::Denied) if is_host => {
+                    (self.0.sink)(CallEvent::Denied);
+                    return;
+                }
+                Ok(Ended::Denied) => return,
                 Ok(Ended::Broken) => {
                     wait = REDIAL_MIN;
                     last_seen = Instant::now();
@@ -392,8 +536,102 @@ impl Call {
         )
         .await
         .context("no answer")??;
-        let (send, recv) = conn.open_bi().await?;
-        self.run(conn, send, recv).await
+        let (mut send, mut recv) = conn.open_bi().await?;
+        // Speech is in datagrams; among streams, control must not wait on video.
+        send.set_priority(1).ok();
+        write_control(&mut send, &self.hello(None)).await?;
+        loop {
+            let first = tokio::time::timeout(PEER_TIMEOUT, read_control(&mut recv)).await;
+            match first {
+                Ok(Ok(Control::Wait { host })) => {
+                    let host = clean_name(&host);
+                    (self.0.sink)(CallEvent::Waiting { host });
+                }
+                Ok(Ok(first)) => return self.run(conn, send, recv, first).await,
+                _ if closed_with(&conn, CLOSE_DENIED) => return Ok(Ended::Denied),
+                Ok(Err(e)) => return Err(e),
+                Err(_) => return Err(anyhow!("no greeting")),
+            }
+        }
+    }
+
+    fn hello(&self, pass: Option<String>) -> Control {
+        Control::Hello {
+            name: self.0.name.clone(),
+            addr: self.0.endpoint.addr(),
+            chats: true,
+            waits: true,
+            pass,
+        }
+    }
+
+    /// Take a call: from anyone we expect, or as host, from whoever we let in.
+    async fn answer_call(&self, conn: Connection) -> Result<()> {
+        let (mut send, mut recv) = conn.accept_bi().await?;
+        send.set_priority(1).ok();
+        let first = tokio::time::timeout(PEER_TIMEOUT, read_control(&mut recv))
+            .await
+            .context("no greeting")??;
+        let mut pass = None;
+        if let Some(door) = &self.0.door {
+            let Control::Hello { name, waits, .. } = &first else {
+                return Err(anyhow!("expected a greeting"));
+            };
+            if !self.let_in(door, &conn, &mut send, name, *waits).await? {
+                conn.close(CLOSE_DENIED.into(), b"denied");
+                return Ok(());
+            }
+            let mut door = door.lock().unwrap();
+            door.without_pass |= !waits;
+            pass = Some(door.pass.clone());
+        }
+        write_control(&mut send, &self.hello(pass)).await?;
+        self.run(conn, send, recv, first).await.map(drop)
+    }
+
+    /// Keep someone waiting for as long as they and the host like. True if they
+    /// may come in.
+    async fn let_in(
+        &self,
+        door: &Mutex<Door>,
+        conn: &Connection,
+        send: &mut SendStream,
+        name: &str,
+        waits: bool,
+    ) -> Result<bool> {
+        let id = conn.remote_id();
+        let name = clean_name(name);
+        let mut tick = tokio::time::interval(PING_EVERY);
+        loop {
+            let answered = self.0.answered.notified();
+            tokio::pin!(answered);
+            // From here on, so that an answer right after we look isn't missed.
+            answered.as_mut().enable();
+            {
+                let mut door = door.lock().unwrap();
+                if door.admitted.contains(&id) {
+                    return Ok(true);
+                }
+                if door.denied.contains(&id) {
+                    return Ok(false);
+                }
+                door.knock(id, &name)?;
+            }
+            tokio::select! {
+                _ = answered => {}
+                _ = tick.tick() => if waits {
+                    let host = self.0.name.clone();
+                    write_control(send, &Control::Wait { host }).await?;
+                },
+                why = conn.closed() => {
+                    // Those that can't wait will be back in a moment.
+                    if waits {
+                        door.lock().unwrap().knocks.retain(|(k, _)| k.peer != id);
+                    }
+                    return Err(why.into());
+                }
+            }
+        }
     }
 
     /// Send one voice packet to everyone.
@@ -474,22 +712,22 @@ impl Call {
         conn: Connection,
         mut send: SendStream,
         mut recv: RecvStream,
+        first: Control,
     ) -> Result<Ended> {
         let id = conn.remote_id();
-        // Speech is in datagrams; among streams, control must not wait on video.
-        send.set_priority(1).ok();
-        let hello = Control::Hello {
-            name: self.0.name.clone(),
-            addr: self.0.endpoint.addr(),
-            chats: true,
-        };
-        write_control(&mut send, &hello).await?;
-        let first = tokio::time::timeout(PEER_TIMEOUT, read_control(&mut recv))
-            .await
-            .context("no greeting")??;
-        let Control::Hello { name, addr, chats } = first else {
+        let Control::Hello {
+            name,
+            addr,
+            chats,
+            pass,
+            ..
+        } = first
+        else {
             return Err(anyhow!("expected a greeting"));
         };
+        if pass.is_some() && *self.0.host.lock().unwrap() == Some(id) {
+            *self.0.pass.lock().unwrap() = pass;
+        }
         // Others will dial this on our word, so it had better be theirs.
         ensure!(addr.id == id, "greeting carries someone else's address");
         let name = clean_name(&name);
@@ -523,7 +761,7 @@ impl Call {
         if let Some(state) = self.0.state.lock().unwrap().clone() {
             let _ = control.send(Control::State(Box::new(state)));
         }
-        if self.0.open {
+        if self.0.door.is_some() {
             self.introduce_everyone();
         }
 
@@ -562,7 +800,7 @@ impl Call {
                         }
                     }
                     Control::Chat(item) => sink(CallEvent::Chat { peer: id, item }),
-                    Control::Hello { .. } => {}
+                    Control::Hello { .. } | Control::Wait { .. } => {}
                 }
             }
         };
@@ -582,11 +820,10 @@ impl Call {
         };
 
         // Read this before closing our side, which replaces the reason.
-        let ended = match conn.close_reason() {
-            Some(ConnectionError::ApplicationClosed(c)) if c.error_code == CLOSE_LEFT.into() => {
-                Ended::TheyLeft
-            }
-            _ => Ended::Broken,
+        let ended = if closed_with(&conn, CLOSE_LEFT) {
+            Ended::TheyLeft
+        } else {
+            Ended::Broken
         };
         let was_current = {
             let mut peers = self.0.peers.lock().unwrap();
@@ -610,10 +847,16 @@ impl Call {
     }
 }
 
+fn closed_with(conn: &Connection, code: u32) -> bool {
+    matches!(conn.close_reason(), Some(ConnectionError::ApplicationClosed(c)) if c.error_code == code.into())
+}
+
 /// How a connection to a peer finished.
 enum Ended {
     /// They hung up.
     TheyLeft,
+    /// They won't have us.
+    Denied,
     /// Anything else; worth reconnecting.
     Broken,
 }
@@ -621,13 +864,12 @@ enum Ended {
 impl ProtocolHandler for Call {
     async fn accept(&self, conn: Connection) -> Result<(), AcceptError> {
         let id = conn.remote_id();
-        if !self.0.open && !self.0.expected.lock().unwrap().contains(&id) {
+        if self.0.door.is_none() && !self.0.expected.lock().unwrap().contains(&id) {
             // They retry, by which time we may have been introduced.
             conn.close(CLOSE_NOT_EXPECTED.into(), b"not expected");
             return Ok(());
         }
-        let (send, recv) = conn.accept_bi().await?;
-        if let Err(e) = self.run(conn.clone(), send, recv).await {
+        if let Err(e) = self.answer_call(conn.clone()).await {
             log::info!("call from {}: {e:#}", id.fmt_short());
             conn.close(CLOSE_BROKEN.into(), b"broken");
         }
@@ -772,8 +1014,53 @@ mod tests {
         let theirs = serde_json::from_slice(&serde_json::to_vec(&theirs).unwrap()).unwrap();
         assert!(matches!(theirs, Control::Hello { chats: false, .. }));
         let chats = true;
-        let ours = serde_json::to_vec(&Control::Hello { name, addr, chats }).unwrap();
+        let ours = Control::Hello {
+            name,
+            addr,
+            chats,
+            waits: true,
+            pass: Some("pass".into()),
+        };
+        let ours = serde_json::to_vec(&ours).unwrap();
         assert!(serde_json::from_slice::<Before>(&ours).is_ok());
+    }
+
+    /// They give up on a greeting after a few seconds, and call again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn versions_that_cannot_wait_still_have_to_knock() {
+        let host = crate::bind_endpoint(true).await.unwrap();
+        let call = Call::new(host.clone(), "Hana", true, Arc::new(|_| {}));
+        let router = iroh::protocol::Router::builder(host.clone())
+            .accept(CALL_ALPN, call.clone())
+            .spawn();
+        let port = host.bound_sockets()[0].port();
+        let addr = EndpointAddr::new(host.id())
+            .with_ip_addr(std::net::SocketAddr::from(([127, 0, 0, 1], port)));
+        let old = crate::bind_endpoint(true).await.unwrap();
+        let dial = async || {
+            let conn = old.connect(addr.clone(), CALL_ALPN).await.unwrap();
+            let (mut send, recv) = conn.open_bi().await.unwrap();
+            let hello = serde_json::json!({ "Hello": { "name": "Olu", "addr": old.addr() } });
+            let json = serde_json::to_vec(&hello).unwrap();
+            let len = (json.len() as u32).to_be_bytes();
+            send.write_all(&[&len[..], &json].concat()).await.unwrap();
+            (conn, send, recv)
+        };
+        let (conn, _send, mut recv) = dial().await;
+        let silence = tokio::time::timeout(Duration::from_millis(1500), read_control(&mut recv));
+        assert!(silence.await.is_err(), "it would hang up on anything else");
+        conn.close(CLOSE_BROKEN.into(), b"broken");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // It's still at the door, though not connected.
+        assert_eq!(call.knocks()[0].name, "Olu");
+        assert!(!call.may_send(None));
+        call.admit(old.id()).unwrap();
+        let (_conn, _send, mut recv) = dial().await;
+        let greeting = read_control(&mut recv).await.unwrap();
+        assert!(matches!(greeting, Control::Hello { .. }));
+        // It has no pass to show.
+        assert!(call.may_send(None) && !call.may_send(Some("guess")));
+        router.shutdown().await.unwrap();
     }
 
     #[test]

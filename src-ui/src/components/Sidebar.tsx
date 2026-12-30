@@ -1,4 +1,4 @@
-import { ListVideo, MessageCircle, X } from 'lucide-react'
+import { ListVideo, MessageCircle, UserPlus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useChat } from '../hooks/useChat'
 import type { Session, Snapshot } from '../lib/studio'
@@ -9,12 +9,13 @@ import { Leave } from './Leave'
 import { PillTabs } from './PillTabs'
 import { Rail } from './Rail'
 
-type Panel = 'recordings' | 'chat'
+const PANELS = ['invite', 'recordings', 'chat'] as const
+type Panel = (typeof PANELS)[number]
 
 /** Where focusing a text field brings up a keyboard. */
 const onTouch = () => window.matchMedia('(hover: none)').matches
 
-/** The rail at the window's edge, and the recordings and chat it opens. */
+/** The rail at the window's edge, and the panels it opens. */
 export function Sidebar({
   snapshot,
   session,
@@ -28,6 +29,7 @@ export function Sidebar({
   onEdit: (take: number) => void
 }) {
   const { files, hosted, saved } = snapshot
+  const waiting = session.knocks.length
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>('recordings')
   const [error, setError] = useState<string | null>(null)
@@ -51,6 +53,18 @@ export function Sidebar({
       <span className="sr-only"> unread</span>
     </span>
   )
+  const atTheDoor = waiting > 0 && (
+    <span className="unread">
+      {waiting}
+      <span className="sr-only"> waiting</span>
+    </span>
+  )
+  // Said out loud whichever panel is open, if any.
+  const announced = (
+    <p className="sr-only" role="status">
+      {waiting > 0 && `${session.knocks.map((k) => k.name || 'Someone').join(', ')} would like to join`}
+    </p>
+  )
   const dot = busy && (
     <span
       className={`shrink-0 w-2 h-2 rounded-full animate-pulse ${recording ? 'bg-red-500' : 'bg-green-500'}`}
@@ -62,8 +76,18 @@ export function Sidebar({
   if (!open) {
     return (
       <div className="flex flex-col justify-center shrink-0 pr-3" data-tauri-drag-region>
+        {announced}
         <Rail label="Session">
-          <Invite code={session.code} />
+          <button
+            className="rail-btn"
+            aria-label={waiting ? `Invite, ${waiting} waiting to join` : 'Invite'}
+            aria-expanded={false}
+            title={waiting ? `${waiting} waiting to join` : 'Invite'}
+            onClick={() => show('invite')}
+          >
+            <UserPlus size={18} />
+            {atTheDoor && <span className="absolute right-0 top-0.5 flex">{atTheDoor}</span>}
+          </button>
           <button
             className="rail-btn"
             aria-label="Recordings"
@@ -92,15 +116,17 @@ export function Sidebar({
   return (
     // On a phone there isn't room beside the videos, so it covers them.
     <aside
-      className="shrink-0 w-80 max-w-1/2 flex flex-col border-l border-(--border) bg-(--bg) max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-30 max-sm:max-w-[90%] max-sm:shadow-(--shadow)"
-      aria-label="Recordings and chat"
+      className="shrink-0 w-88 max-w-1/2 flex flex-col border-l border-(--border) bg-(--bg) max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-30 max-sm:max-w-[90%] max-sm:shadow-(--shadow)"
+      aria-label="Session"
     >
+      {announced}
       <div className="flex items-center gap-1 shrink-0 h-14 pl-3 pr-2" data-tauri-drag-region>
         <PillTabs
-          label="Recordings and chat"
+          label="Session"
           chosen={panel}
           onChoose={setPanel}
           tabs={[
+            { id: 'invite', label: 'Invite', extra: atTheDoor },
             { id: 'recordings', label: 'Recordings', extra: dot },
             { id: 'chat', label: 'Chat', extra: count },
           ]}
@@ -112,13 +138,16 @@ export function Sidebar({
       <div className="flex-1 min-h-0 overflow-clip">
         <div
           className="panels"
-          style={{ transform: panel === 'chat' ? 'translateX(-50%)' : undefined }}
+          style={{ transform: `translateX(${(-100 / PANELS.length) * PANELS.indexOf(panel)}%)` }}
           onTransitionEnd={(e) => {
             // Any sooner, and the browser would scroll to it by itself.
             if (e.target !== e.currentTarget || panel !== 'chat' || onTouch()) return
             e.currentTarget.querySelector('textarea')?.focus({ preventScroll: true })
           }}
         >
+          <section id="panel-invite" role="tabpanel" aria-labelledby="tab-invite" inert={panel !== 'invite'}>
+            <Invite session={session} />
+          </section>
           <section id="panel-recordings" role="tabpanel" aria-labelledby="tab-recordings" inert={panel !== 'recordings'}>
             <div className="flex-1 min-h-0 overflow-auto p-4 flex flex-col gap-3 text-left">
               {error && <p className="text-sm text-red-500">{error}</p>}

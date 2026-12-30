@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import type { Devices } from '../hooks/useDevices'
-import { ME, studio, type Snapshot } from '../lib/studio'
+import { ME, studio, type Session, type Snapshot } from '../lib/studio'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
 import { PastSessions } from './PastSessions'
 import { Picture } from './Picture'
 import { SaveStatus } from './SaveStatus'
 import { VoiceBars } from './VoiceBars'
 import { VuMeter } from './VuMeter'
+import { Waiting } from './Waiting'
 
 function Or({ children }: { children: string }) {
   return (
@@ -18,8 +19,10 @@ function Or({ children }: { children: string }) {
   )
 }
 
-export function Lobby({ snapshot, devices, onReopened }: {
+export function Lobby({ snapshot, waiting, devices, onReopened }: {
   snapshot: Snapshot
+  /** The session we've asked to join. */
+  waiting: Session | null
   devices: Devices
   /** A past session's files are in the snapshot now. */
   onReopened: () => void
@@ -67,7 +70,7 @@ export function Lobby({ snapshot, devices, onReopened }: {
           <DeviceProblems devices={devices} snapshot={snapshot} />
         </section>
 
-        <form
+        {waiting ? <Waiting session={waiting} /> : <form
           className="flex flex-col gap-4 w-full max-w-md mx-auto pb-3 lg:w-80 lg:shrink-0 lg:my-auto lg:px-3 text-left"
           onSubmit={(e) => {
             e.preventDefault()
@@ -113,7 +116,7 @@ export function Lobby({ snapshot, devices, onReopened }: {
           <SaveStatus snapshot={snapshot} />
           <Or>or edit a past one</Or>
           <PastSessions onReopened={onReopened} />
-        </form>
+        </form>}
       </div>
     </main>
   )
