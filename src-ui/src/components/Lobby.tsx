@@ -56,7 +56,7 @@ export function Lobby({ snapshot, devices, onReopened }: {
               <VoiceBars level={level} />
             )}
             {snapshot.camera_on && (
-              <div className="badge right-3 bottom-3 px-3! rounded-full!">
+              <div className="badge right-3 bottom-3 px-3! rounded-(--round)!">
                 <VuMeter level={level} />
               </div>
             )}

@@ -46,6 +46,7 @@ mod edit;
 mod film;
 mod fmp4;
 mod mix;
+mod outgoing;
 mod past;
 mod pictures;
 mod player;
@@ -57,6 +58,7 @@ use chat::Chat;
 pub use chat::{MessageView, ReactionView};
 pub use edit::{Clip, Edit, EditorView, LaneView, TrackView};
 pub use mix::Span;
+use outgoing::{LinkView, Outgoing};
 pub use past::PastSession;
 pub use pictures::Pictures;
 use player::Player;
@@ -174,6 +176,8 @@ pub struct SessionView {
     /// A guest whose host has ended the session.
     pub over: bool,
     pub people: Vec<PersonView>,
+    /// Our own connection, while there's someone to measure it with.
+    pub link: Option<LinkView>,
     /// Changes whenever [`Studio::chat`] does.
     pub chat_revision: u64,
 }
@@ -212,6 +216,7 @@ struct Session {
     host: Option<EndpointAddr>,
     over: Arc<Mutex<bool>>,
     people: People,
+    outgoing: Mutex<Outgoing<EndpointId>>,
     chat: Arc<Mutex<Chat>>,
     collector: Option<CollectorHandle>,
     dir: PathBuf,
@@ -515,6 +520,7 @@ impl Studio {
             host: host.clone(),
             over,
             people,
+            outgoing: Mutex::default(),
             chat,
             collector,
             dir,
@@ -948,6 +954,11 @@ impl Session {
             .into_iter()
             .map(|l| (l.peer, l))
             .collect();
+        let link =
+            self.outgoing
+                .lock()
+                .unwrap()
+                .measure(links.values(), |l| l.peer, Instant::now());
         let heard = self.audio.stats();
         let people = self.people.lock().unwrap();
         let mut people: Vec<_> = people
@@ -979,6 +990,7 @@ impl Session {
             name: self.name.clone(),
             over: *self.over.lock().unwrap(),
             people,
+            link,
             chat_revision: self.chat.lock().unwrap().revision(),
         }
     }

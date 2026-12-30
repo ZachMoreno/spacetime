@@ -159,7 +159,7 @@ export function FileList({
               {hosting && editing !== take && (
                 <button
                   type="button"
-                  className="btn px-2.5! py-1! text-xs! rounded-full!"
+                  className="btn px-2.5! py-1! text-xs! rounded-(--round)!"
                   disabled={!ready(these)}
                   title={ready(these) ? undefined : 'You can edit this once everything has arrived.'}
                   onClick={() => onEdit(take)}

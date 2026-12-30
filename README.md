@@ -87,6 +87,9 @@ own instructions:
   choose More info, then Run anyway.
 - **Linux**, 64-bit PC or ARM: an AppImage, or a .deb for Ubuntu 22.04 or later and
   Debian 12 or later.
+- **Omarchy**: `curl -fsSL https://zachmoreno.github.io/spacetime/install.sh | sh` puts
+  it in your launcher, and updates it when run again. It follows your theme, corners and
+  text size as they change.
 - **Android** 10 or later, 64-bit ARM: an APK to open on the phone.
 - **iPhone**, iOS 15 or later: an Xcode project with the app already compiled. Installing
   it takes a Mac with Xcode, a cable and an Apple ID. It's **experimental**: so far it has

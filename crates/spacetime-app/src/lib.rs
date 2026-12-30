@@ -16,6 +16,8 @@ use tauri::{Emitter, Manager, RunEvent, State};
 
 #[cfg(desktop)]
 mod clipboard;
+#[cfg(target_os = "linux")]
+mod omarchy;
 #[cfg(target_os = "android")]
 #[path = "android.rs"]
 mod phone;
@@ -24,6 +26,9 @@ mod phone;
 mod phone;
 
 const REFRESH: Duration = Duration::from_millis(100);
+/// How often to look for a change of theme.
+#[cfg(target_os = "linux")]
+const LOOK_REFRESH: Duration = Duration::from_secs(1);
 /// Long enough to finalize files and say goodbye; not so long as to seem hung.
 const EXIT_TIMEOUT: Duration = Duration::from_secs(8);
 
@@ -43,6 +48,41 @@ fn reply<T>(result: impl Into<Result<T, anyhow::Error>>) -> Reply<T> {
 
 /// The UI can ask for its initial state rather than depending on an event
 /// emitted before the webview has subscribed.
+/// How to look like the rest of the desktop, if it's one we know.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+async fn desktop_look() -> Option<omarchy::Look> {
+    omarchy::look()
+}
+
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+async fn desktop_look() -> Option<()> {
+    None
+}
+
+/// Follow the desktop as its theme changes.
+#[cfg(target_os = "linux")]
+fn follow_desktop(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut last = None;
+        let mut tick = tokio::time::interval(LOOK_REFRESH);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            // While themes change, there may be none for a moment.
+            let Some(look) = omarchy::look() else {
+                continue;
+            };
+            if last.as_ref() == Some(&look) {
+                continue;
+            }
+            app.emit("look", &look).ok();
+            last = Some(look);
+        }
+    });
+}
+
 #[tauri::command]
 async fn studio_snapshot(studio: State<'_, Studio>) -> Reply<Snapshot> {
     Ok(studio.snapshot().await)
@@ -270,6 +310,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             studio_snapshot,
+            desktop_look,
             host,
             join,
             leave,
@@ -310,6 +351,8 @@ pub fn run() {
             let options = options(app)?;
             let studio = tauri::async_runtime::block_on(async { Studio::new(options) });
             app.manage(studio.clone());
+            #[cfg(target_os = "linux")]
+            follow_desktop(app.handle().clone());
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut tick = tokio::time::interval(REFRESH);

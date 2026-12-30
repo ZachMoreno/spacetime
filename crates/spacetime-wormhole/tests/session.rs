@@ -132,6 +132,7 @@ async fn voice_and_video_cross_the_call_both_ways() {
     let links = host.node.call().links();
     assert_eq!(links.len(), 1);
     assert!(!links[0].relayed);
+    assert!(links[0].sent > 0 && links[0].lost < links[0].sent);
     assert!(links[0].clock_offset_us.unwrap().abs() < 20_000);
 }
 

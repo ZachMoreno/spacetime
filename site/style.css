@@ -131,6 +131,8 @@ a.way:hover, a.way:focus-visible { background: var(--ice); color: var(--ink); pa
 .files { display: grid; justify-items: end; gap: 10px; min-width: 6em; }
 .files a { color: var(--white); font-weight: 600; text-underline-offset: 0.25em; }
 .files a:hover { color: var(--ice); }
+/* One click selects all of it. */
+.paste { display: block; width: fit-content; max-width: 100%; margin-top: 14px; padding: 10px 14px; border-radius: 8px; background: #ffffff14; color: var(--white); font: 500 14px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 a.way:is(:hover, :focus-visible) :is(h3, span) { color: var(--ink); }
 
 footer { position: relative; overflow: clip; padding: 0 var(--edge) 40px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 40px; font-size: 16px; }
