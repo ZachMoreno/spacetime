@@ -527,4 +527,41 @@ mod tests {
         laptop.until(quiet).await;
         assert!(coming.try_recv().is_err());
     }
+
+    #[tokio::test]
+    async fn a_closed_phone_is_rung_and_then_hears_the_rest() {
+        let (z, _) = devices(&["phone"]);
+        let (a, _) = devices(&["ana"]);
+        befriend(z[0].0.path(), a[0].0.path());
+        let ana = App::open(a[0].0.path());
+        let phone = App::open(z[0].0.path());
+        let zach = phone.0.view().person.unwrap();
+        let address = crate::Address::Google("token".into());
+        phone.0.set_address(Some(address.clone())).unwrap();
+        ana.until(|v| online(v) && v.friends[0].rings).await;
+        phone.0.close().await;
+        drop(phone);
+        ana.until(|v| !online(v)).await;
+
+        let mut pushes = ana.0.pushes();
+        let mut next = async || {
+            let push = timeout(Duration::from_secs(5), pushes.recv()).await;
+            push.unwrap().unwrap()
+        };
+        ana.0.call(&zach, "the code").unwrap();
+        let push = next().await;
+        assert_eq!(push.to, address);
+        let rung = crate::read_ring(z[0].0.path(), &push.ring).unwrap();
+        assert_eq!((rung.name.as_str(), rung.stop), ("ana", false));
+
+        // Opened to answer, it hears of the same call from her.
+        let phone = App::open(z[0].0.path());
+        phone.until(|v| v.ringing.len() == 1).await;
+        assert_eq!(phone.0.view().ringing[0].call, rung.call);
+        assert_eq!(phone.0.code_of(&rung.call).unwrap(), "the code");
+        phone.0.answer_call(&rung.call, Some("guest".into()));
+        ana.until(|v| v.calling.is_none()).await;
+        let stop = crate::read_ring(z[0].0.path(), &next().await.ring).unwrap();
+        assert!(stop.stop && stop.call == rung.call);
+    }
 }

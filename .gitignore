@@ -14,3 +14,5 @@ src-ui/node_modules/.tmp
 /crates/spacetime-app/gen/apple
 /spacetime-iphone.zip
 /tried
+
+/relay/node_modules

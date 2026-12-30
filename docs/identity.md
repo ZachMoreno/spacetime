@@ -63,8 +63,12 @@ them again.
 - Removing a friend isn't announced to them. They see you as offline.
 - Calling starts a normal session, or uses the one you host, and sends its code to
   all of the friend's open devices. The first to answer stops the others ringing.
-  They don't need to knock: the host invited them. A phone only rings while
-  Spacetime is open on it.
+  They don't need to knock: the host invited them.
+- An Android phone rings even while Spacetime is closed. Only Google can wake one,
+  so the caller's app gives a sealed ring to a small function of ours (`relay/`),
+  which hands it to Google. It keeps nothing, and neither can read who is calling.
+  Google does see that the phone was rung, and the caller's network address.
+  iPhones only ring while Spacetime is open, for now.
 - Sessions keep using a fresh key each time.
 - Not built yet: a friend who knocks proves who they are, so the host sees a
   confirmed name rather than whatever was typed.

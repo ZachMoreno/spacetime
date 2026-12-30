@@ -5,6 +5,7 @@
 
 use crate::identity::write_private;
 use crate::list::{DeviceId, DeviceList, PersonId, now};
+use crate::wake::{self, Wakes};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use spacetime_wormhole::clean_name;
@@ -42,6 +43,8 @@ pub(crate) struct Friend {
     pub named: Named,
     /// Who they are, and how to tell their devices.
     pub list: DeviceList,
+    /// How to ring those that aren't open.
+    pub wakes: Wakes,
     /// When they were added or removed, whichever was last.
     at: u64,
     /// Kept, so that a device that missed it doesn't bring them back.
@@ -53,6 +56,7 @@ impl Friend {
         Self {
             named,
             list,
+            wakes: Wakes::new(),
             at: now(),
             gone: false,
         }
@@ -64,6 +68,8 @@ impl Friend {
 
     fn merge(&mut self, other: &Self) -> Result<()> {
         self.list.merge(&other.list)?;
+        let list = &self.list;
+        wake::merge(&mut self.wakes, &other.wakes, |id| list.contains(id));
         self.named = self.named.clone().max(other.named.clone());
         (self.at, self.gone) = (self.at, self.gone).max((other.at, other.gone));
         Ok(())
@@ -76,6 +82,8 @@ pub(crate) struct Friends {
     /// Whose these are.
     person: PersonId,
     pub me: Named,
+    /// How friends can ring our own.
+    pub wakes: Wakes,
     /// By person, and including those that are gone.
     all: Vec<Friend>,
 }
@@ -91,6 +99,7 @@ impl Friends {
             version: VERSION,
             person,
             me: Named::default(),
+            wakes: Wakes::new(),
             all: Vec::new(),
         };
         let path = dir.join(FILE);
@@ -167,6 +176,7 @@ impl Friends {
             "those are someone else's friends"
         );
         self.me = self.me.clone().max(other.me.clone());
+        wake::merge(&mut self.wakes, &other.wakes, |_| true);
         for theirs in &other.all {
             if theirs.person() == self.person {
                 continue;
@@ -185,7 +195,13 @@ impl Friends {
 
     /// Take in what a friend says of themself, on a device that has shown it is
     /// `from`. Returns who they are, or `None` if that isn't a friend's device.
-    pub fn heard(&mut self, from: DeviceId, named: &Named, list: &DeviceList) -> Option<PersonId> {
+    pub fn heard(
+        &mut self,
+        from: DeviceId,
+        named: &Named,
+        list: &DeviceList,
+        wakes: &Wakes,
+    ) -> Option<PersonId> {
         let person = list.person();
         let known = self
             .all
@@ -198,6 +214,7 @@ impl Friends {
         if !combined.contains(from) {
             return None;
         }
+        wake::merge(&mut known.wakes, wakes, |id| combined.contains(id));
         known.list = combined;
         known.named = known.named.clone().max(named.clone());
         Some(person)
@@ -275,24 +292,42 @@ mod tests {
         let mut list = ana.list.clone();
         list.add(&laptop, phone.public(), "phone").unwrap();
         let renamed = Named::new("Ana B");
-        assert!(friends.heard(planted.public(), &renamed, &list).is_none());
+        assert!(
+            friends
+                .heard(planted.public(), &renamed, &list, &Wakes::new())
+                .is_none()
+        );
         assert_eq!(names(&friends), ["Ana"]);
-        assert!(friends.heard(phone.public(), &renamed, &list) == Some(ana.person()));
+        assert!(
+            friends.heard(phone.public(), &renamed, &list, &Wakes::new()) == Some(ana.person())
+        );
         assert_eq!(names(&friends), ["Ana B"]);
 
         // Once we know it was removed, it can't pretend otherwise.
         let stolen = list.clone();
         list.remove(&laptop, phone.public()).unwrap();
-        assert!(friends.heard(laptop.public(), &renamed, &list).is_some());
-        assert!(friends.heard(phone.public(), &renamed, &stolen).is_none());
+        assert!(
+            friends
+                .heard(laptop.public(), &renamed, &list, &Wakes::new())
+                .is_some()
+        );
+        assert!(
+            friends
+                .heard(phone.public(), &renamed, &stolen, &Wakes::new())
+                .is_none()
+        );
 
         let (stranger, key) = someone("Ana");
         assert!(
             friends
-                .heard(key.public(), &renamed, &stranger.list)
+                .heard(key.public(), &renamed, &stranger.list, &Wakes::new())
                 .is_none()
         );
         friends.remove(ana.person()).unwrap();
-        assert!(friends.heard(laptop.public(), &renamed, &list).is_none());
+        assert!(
+            friends
+                .heard(laptop.public(), &renamed, &list, &Wakes::new())
+                .is_none()
+        );
     }
 }

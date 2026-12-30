@@ -2,12 +2,14 @@
 //! in the background. The other half is `Native.kt`.
 
 use anyhow::{Context, Result, anyhow};
-use jni::objects::{GlobalRef, JClass, JString, JValue};
+use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
-use spacetime_session::{CameraName, CameraSystem};
+use spacetime_identity::{Account, Address, read_ring};
+use spacetime_session::{CameraName, CameraSystem, Studio};
 use std::io::{PipeReader, PipeWriter};
 use std::os::fd::{IntoRawFd, OwnedFd};
-use std::sync::OnceLock;
+use std::path::Path;
+use std::sync::{LazyLock, OnceLock};
 use tokio::sync::watch;
 
 struct Java {
@@ -51,6 +53,112 @@ extern "system" fn Java_com_spacetime_app_Native_init(env: JNIEnv, native: JClas
 #[unsafe(no_mangle)]
 extern "system" fn Java_com_spacetime_app_Native_permissionsAnswered(_: JNIEnv, _: JClass) {
     answered().send_replace(true);
+}
+
+/// Where this phone can be woken, once Google has said.
+static ADDRESS: LazyLock<watch::Sender<Option<String>>> = LazyLock::new(Default::default);
+/// The call that was answered from outside the app.
+static ANSWER: LazyLock<watch::Sender<Option<String>>> = LazyLock::new(Default::default);
+
+fn put(env: &mut JNIEnv, text: &JString, into: &watch::Sender<Option<String>>) {
+    match env.get_string(text) {
+        Ok(text) => drop(into.send_replace(Some(text.into()))),
+        Err(e) => log::error!("hearing from Android: {e}"),
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_spacetime_app_Native_address(mut env: JNIEnv, _: JClass, to: JString) {
+    put(&mut env, &to, &ADDRESS);
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_spacetime_app_Native_answer(mut env: JNIEnv, _: JClass, call: JString) {
+    put(&mut env, &call, &ANSWER);
+}
+
+/// Works without the app having started, which it hasn't when a ring wakes it.
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_spacetime_app_Native_readRing<'a>(
+    mut env: JNIEnv<'a>,
+    _: JClass<'a>,
+    dir: JString<'a>,
+    sealed: JString<'a>,
+) -> JObject<'a> {
+    let read = (|| {
+        let (dir, sealed): (String, String) = (
+            env.get_string(&dir)?.into(),
+            env.get_string(&sealed)?.into(),
+        );
+        let rung = read_ring(&Path::new(&dir).join(crate::IDENTITY), &sealed)?;
+        let what = if rung.stop { "stop" } else { "ring" };
+        let text = env.new_string(format!("{}\n{what}\n{}", rung.call, rung.name))?;
+        anyhow::Ok(text.into())
+    })();
+    read.unwrap_or_else(|e| {
+        log::warn!("a ring that isn't one: {e:#}");
+        JObject::null()
+    })
+}
+
+/// Ask for an address to be woken at, or for a new one, so that whoever knew the
+/// last can't use it.
+pub fn find_address(fresh: bool) {
+    let asked = with_java(|env, native| {
+        env.call_static_method(native, "findAddress", "(Z)V", &[JValue::from(fresh)])
+            .map(drop)
+    });
+    if let Err(e) = asked {
+        log::warn!("asking where to be woken: {e:#}");
+    }
+}
+
+/// Whether the app is in front of someone.
+pub fn on_screen() -> bool {
+    let on = with_java(|env, native| env.call_static_method(native, "onScreen", "()Z", &[])?.z());
+    on.unwrap_or(true)
+}
+
+/// Tell friends where to wake this phone, and answer calls that were answered
+/// from outside the app.
+pub async fn follow_calls(studio: Studio, account: Account) {
+    let (mut views, mut address, mut answer) =
+        (account.watch(), ADDRESS.subscribe(), ANSWER.subscribe());
+    let mut asked = false;
+    loop {
+        let view = views.borrow_and_update().clone();
+        if view.current {
+            // Not before there is anyone to be called.
+            if !asked && !view.friends.is_empty() {
+                asked = true;
+                find_address(false);
+            }
+            let address = address.borrow_and_update().clone().map(Address::Google);
+            if address.is_some()
+                && let Err(e) = account.set_address(address)
+            {
+                log::warn!("saying where to be woken: {e:#}");
+            }
+        }
+        let wanted = answer.borrow_and_update().clone();
+        if let Some(call) = wanted
+            && view.ringing.iter().any(|r| r.call == call)
+        {
+            ANSWER.send_replace(None);
+            let name = account.name().unwrap_or_else(|| "Guest".into());
+            if let Err(e) = crate::take_call(&studio, &account, &call, Some(name)).await {
+                log::error!("answering: {e}");
+            }
+        }
+        let changed = tokio::select! {
+            changed = views.changed() => changed,
+            changed = address.changed() => changed,
+            changed = answer.changed() => changed,
+        };
+        if changed.is_err() {
+            return;
+        }
+    }
 }
 
 /// Wait for the user to answer the permission requests. Opening a device any

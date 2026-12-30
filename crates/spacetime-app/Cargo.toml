@@ -19,6 +19,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow = "1"
 log = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 spacetime-identity = { path = "../spacetime-identity" }
 spacetime-session = { path = "../spacetime-session" }
 # This release resolves Tao 0.37.3 (single-scene lifecycle fixes) and keeps Rust 1.91.

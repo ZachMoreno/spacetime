@@ -72,7 +72,7 @@ export function Online({ friend }: { friend: Friend }) {
         className={`size-2 rounded-full ${friend.online ? 'bg-green-500' : 'border border-(--text)'}`}
         aria-hidden
       />
-      {friend.online ? 'Online' : 'Offline'}
+      {friend.online ? 'Online' : friend.rings ? 'Offline, but their phone rings' : 'Offline'}
     </p>
   )
 }
@@ -95,7 +95,7 @@ function FriendRow({ friend, name, trier }: { friend: Friend; name: string; trie
               type="button"
               className="btn h-9"
               aria-label={`Call ${friend.name}`}
-              disabled={!friend.online || trier.busy}
+              disabled={!(friend.online || friend.rings) || trier.busy}
               onClick={() => trier.attempt(() => account.call(friend.person, name))}
             >
               Call

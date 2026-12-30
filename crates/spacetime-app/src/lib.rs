@@ -42,6 +42,12 @@ const PICTURE_WAIT: Duration = Duration::from_millis(if cfg!(target_os = "androi
     1000
 });
 
+/// Where the identity is kept, within the app's own files.
+const IDENTITY: &str = "identity";
+/// What passes rings on to phones. See `relay/`.
+const RING_URL: &str = "https://us-central1-spacetime-da5c3.cloudfunctions.net/ring";
+const RING_TIMEOUT: Duration = Duration::from_secs(10);
+
 type Reply<T = ()> = Result<T, String>;
 
 fn reply<T>(result: impl Into<Result<T, anyhow::Error>>) -> Reply<T> {
@@ -332,7 +338,10 @@ async fn add_friend(code: String, name: String, account: State<'_, Account>) -> 
 
 #[tauri::command]
 async fn remove_friend(person: String, account: State<'_, Account>) -> Reply {
-    reply(account.unfriend(&person))
+    reply(account.unfriend(&person))?;
+    #[cfg(target_os = "android")]
+    phone::find_address(true);
+    Ok(())
 }
 
 /// Call a friend to the session we're hosting, or to a new one.
@@ -343,7 +352,7 @@ async fn call_friend(
     studio: State<'_, Studio>,
     account: State<'_, Account>,
 ) -> Reply {
-    reply(account.ensure_online(&person))?;
+    reply(account.ensure_reachable(&person))?;
     let code = match studio.snapshot().await.session {
         Some(s) if s.hosting => s.code,
         Some(_) => return Err("Only the host can call people.".into()),
@@ -366,16 +375,52 @@ async fn answer_call(
     studio: State<'_, Studio>,
     account: State<'_, Account>,
 ) -> Reply {
+    take_call(&studio, &account, &call, accept.then_some(name)).await
+}
+
+/// Join the session a friend is calling us to, as `name`, or decline.
+async fn take_call(studio: &Studio, account: &Account, call: &str, name: Option<String>) -> Reply {
     let mut guest = None;
-    if accept {
-        let code = reply(account.code_of(&call))?;
+    if let Some(name) = name {
+        let code = reply(account.code_of(call))?;
         // Not every system opens a speaker twice.
         studio.ring(false).await;
-        join(name, code, studio.clone(), account.clone()).await?;
+        account.set_name(&name);
+        reply(studio.join(name, &code).await)?;
+        #[cfg(mobile)]
+        phone::in_session(true);
         guest = studio.id().await;
     }
-    account.answer_call(&call, guest);
+    account.answer_call(call, guest);
     Ok(())
+}
+
+/// Have phones rung that Spacetime isn't open on.
+fn pass_on_rings(account: &Account) {
+    let mut pushes = account.pushes();
+    tauri::async_runtime::spawn(async move {
+        let client = reqwest::Client::builder().timeout(RING_TIMEOUT).build();
+        let client = match client {
+            Ok(client) => client,
+            Err(e) => return log::error!("ringing phones: {e}"),
+        };
+        loop {
+            match pushes.recv().await {
+                Ok(push) => {
+                    let asked = client.post(RING_URL).json(&push).send();
+                    tauri::async_runtime::spawn(async move {
+                        let done = asked.await.and_then(|r| r.error_for_status());
+                        // Without the address, which it may otherwise name.
+                        if let Err(e) = done {
+                            log::warn!("ringing a phone: {}", e.without_url());
+                        }
+                    });
+                }
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return,
+            }
+        }
+    });
 }
 
 /// Let friends in who answered a call, without a knock.
@@ -417,6 +462,9 @@ fn follow_account(app: tauri::AppHandle, studio: Studio, account: &Account) {
             }
             // One session at a time, and nobody wants a ringtone in a recording.
             let aloud = !view.ringing.is_empty() && studio.id().await.is_none();
+            // Off screen, its notification rings instead.
+            #[cfg(target_os = "android")]
+            let aloud = aloud && phone::on_screen();
             app.emit("account", view).ok();
             studio.ring(aloud).await;
         }
@@ -547,7 +595,7 @@ pub fn run() {
             let options = options(app)?;
             let studio = tauri::async_runtime::block_on(async { Studio::new(options) });
             app.manage(studio.clone());
-            let identity = app.path().app_data_dir()?.join("identity");
+            let identity = app.path().app_data_dir()?.join(IDENTITY);
             #[cfg(target_os = "ios")]
             if let Err(e) = phone::keep_from_backup(&identity) {
                 log::error!("keeping the identity from backups: {e:#}");
@@ -555,6 +603,9 @@ pub fn run() {
             let account = Account::open(identity, is_set("SPACETIME_LOCAL"));
             follow_account(app.handle().clone(), studio.clone(), &account);
             let_friends_in(studio.clone(), &account);
+            pass_on_rings(&account);
+            #[cfg(target_os = "android")]
+            tauri::async_runtime::spawn(phone::follow_calls(studio.clone(), account.clone()));
             tauri::async_runtime::spawn({
                 let account = account.clone();
                 async move { account.keep_in_step().await }

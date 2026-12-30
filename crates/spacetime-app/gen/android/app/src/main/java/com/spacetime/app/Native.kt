@@ -23,6 +23,19 @@ object Native {
 
   @JvmStatic external fun permissionsAnswered()
 
+  /** Where this phone can be woken. */
+  @JvmStatic external fun address(token: String)
+
+  /** The call, `ring` or `stop`, and who it is, on a line each. Needs no `start`. */
+  @JvmStatic external fun readRing(dir: String, sealed: String): String?
+
+  /** Answer this call as soon as we hear of it from the caller. */
+  @JvmStatic external fun answer(call: String)
+
+  @JvmStatic fun onScreen() = Ringing.onScreen()
+
+  @JvmStatic fun findAddress(fresh: Boolean) = Ringing.findAddress(context, fresh)
+
   /** One name per line; a camera's number is its line. */
   @JvmStatic fun cameraNames(): String = PhoneCamera.list(context).joinToString("\n") { it.name }
 
