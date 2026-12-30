@@ -168,7 +168,7 @@ ties it all into one studio; `app` + `src-ui` are the Tauri shell.
 ## Releasing
 
 `.github/workflows/release.yml` builds installers for macOS (Apple Silicon and
-Intel), Linux and Windows. Push a `v*` tag to publish a **draft** release with
+Intel), Linux (PC and ARM) and Windows. Push a `v*` tag to publish a **draft** release with
 the installers attached; run the workflow by hand to build them without
 publishing anything.
 
@@ -184,15 +184,18 @@ against an FFmpeg that does ship static archives — a distribution one, say,
 which is what you get building locally against `libavcodec-dev`.
 
 Before packaging, every platform runs the encoder round-trip tests against the
-FFmpeg it just built, plus the test that drives the helper over a pipe, with
-`SPACETIME_REQUIRE_H264=1`. An LGPL FFmpeg has no
+FFmpeg it just built, with `SPACETIME_REQUIRE_H264=1`. An LGPL FFmpeg has no
 libx264, so each platform depends on a different encoder being present —
 VideoToolbox on macOS, Media Foundation on Windows, OpenH264 on Linux — and
 that gate is what stops a release whose FFmpeg cannot encode anything from
 being published at all.
 
-Releases are **unsigned**. macOS shows a Gatekeeper warning (right-click →
-Open the first time) and Windows a SmartScreen one. Signing is a matter of
+Afterwards `scripts/try-package.sh` takes the finished packages
+apart, records whole sessions with the helper inside, and opens the app. Pictures of
+it are in the run's `tried-…` artifacts.
+
+Releases are **unsigned**. macOS blocks the app until it's allowed in System Settings,
+under Privacy & Security, and Windows shows a SmartScreen warning. Signing is a matter of
 adding the certificates as repository secrets and the corresponding steps to
 the workflow.
 
