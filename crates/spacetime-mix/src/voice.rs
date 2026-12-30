@@ -69,7 +69,14 @@ impl VoiceSender {
         self.previous = Bytes::new();
     }
 
-    /// Tell the echo canceller what is about to come out of the speakers.
+    /// Forget the previous hardware route or a discontinuous echo reference,
+    /// without resetting the packet encoder, sequence number, or mute state.
+    pub fn reset_processing(&mut self) {
+        let stream = StreamConfig::new(CALL_RATE, 1);
+        self.processing.initialize(stream, stream, stream, stream);
+    }
+
+    /// Tell the echo canceller what was handed to the speaker device.
     pub fn heard(&mut self, playback: &[f32; TICK]) {
         let mut ignored = [0f32; TICK];
         if let Err(e) = self

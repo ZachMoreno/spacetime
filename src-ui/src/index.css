@@ -227,6 +227,18 @@ code {
     color: var(--on-primary);
   }
 
+  .upload-progress {
+    accent-color: white;
+    appearance: none;
+    border: none;
+    border-radius: 9999px;
+    overflow: hidden;
+    background: #ffffff40;
+    &::-webkit-progress-bar { background: #ffffff40; border-radius: 9999px; }
+    &::-webkit-progress-value { background: white; border-radius: 9999px; }
+    &::-moz-progress-bar { background: white; border-radius: 9999px; }
+  }
+
   .btn-danger {
     background: #dc2626;
     border-color: transparent;

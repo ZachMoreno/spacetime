@@ -544,9 +544,35 @@ static void resumeAudio(void) {
 
 // MARK: Called from Rust
 
-/// Ask to use the microphone and camera, then call `answered`, whatever the answer. `resumed` is
-/// called whenever sound has to be started again.
-void spacetime_phone_start(void (*answered)(void), void (*resumed)(void)) {
+// Only on the main thread. Permission requests should not race the first
+// activation of the scene or the opening of the WKWebView.
+static void (*permissionsAnswered)(void);
+static BOOL permissionsRequested;
+
+static void requestPermissionsIfActive(void) {
+  if (!permissionsAnswered || permissionsRequested) return;
+  BOOL active = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+  for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+    if (scene.activationState == UISceneActivationStateForegroundActive) active = YES;
+  }
+  if (!active) return;
+  permissionsRequested = YES;
+  [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
+                           completionHandler:^(BOOL microphone) {
+                             activateAudio();
+#if TARGET_OS_SIMULATOR
+                             return permissionsAnswered();  // Its camera isn't a real one.
+#endif
+                             [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
+                                                      completionHandler:^(BOOL camera) {
+                                                        permissionsAnswered();
+                                                      }];
+                           }];
+}
+
+/// Install lifecycle observers at app startup; `resumed` is called whenever
+/// sound has to be started again.
+void spacetime_phone_start(void (*resumed)(void)) {
   // Writing to a closed pipe is an ordinary error here, not a reason to die.
   signal(SIGPIPE, SIG_IGN);
   audioResumed = resumed;
@@ -568,6 +594,7 @@ void spacetime_phone_start(void (*answered)(void), void (*resumed)(void)) {
                        queue:NSOperationQueue.mainQueue
                   usingBlock:^(NSNotification *note) {
                     resumeAudio();
+                    requestPermissionsIfActive();
                   }];
   // Scene-based apps may become active without the old application delegate callback.
   [center addObserverForName:UISceneDidActivateNotification
@@ -575,18 +602,17 @@ void spacetime_phone_start(void (*answered)(void), void (*resumed)(void)) {
                        queue:NSOperationQueue.mainQueue
                   usingBlock:^(NSNotification *note) {
                     resumeAudio();
+                    requestPermissionsIfActive();
                   }];
-  [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
-                           completionHandler:^(BOOL microphone) {
-                             activateAudio();
-#if TARGET_OS_SIMULATOR
-                             return answered();  // Its camera isn't a real one.
-#endif
-                             [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
-                                                      completionHandler:^(BOOL camera) {
-                                                        answered();
-                                                      }];
-                           }];
+}
+
+/// Request after the first UI state is rendered. Both device commands share
+/// the same request; never prompt while the first scene is still inactive.
+void spacetime_phone_request_permissions(void (*answered)(void)) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    permissionsAnswered = answered;
+    requestPermissionsIfActive();
+  });
 }
 
 /// One name per line; a camera's number is its line. The caller frees it.
