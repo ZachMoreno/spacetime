@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<title>{{name}}</title>
+<style>
+  /* You know exactly what this is. */
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font: 12px/1.45 Verdana, "DejaVu Sans", Geneva, sans-serif; color: #111; padding: 14px;
+    background: #05010f;
+    background-image: radial-gradient(1.5px 1.5px at 20px 30px, #fff, #0000), radial-gradient(1px 1px at 90px 110px, #9ff, #0000),
+      radial-gradient(2px 2px at 150px 60px, #f9f, #0000), radial-gradient(1px 1px at 60px 170px, #fff, #0000), radial-gradient(1.5px 1.5px at 180px 150px, #ff9, #0000);
+    background-size: 200px 200px; animation: drift 24s linear infinite;
+  }
+  @keyframes drift { to { background-position: 200px 400px } }
+  main { max-width: 800px; margin: auto; background: #fff; border: 4px ridge #ff5fc8; padding: 12px; }
+  h1 {
+    font: italic 900 clamp(34px, 8vw, 62px)/1.1 "Comic Sans MS", "Comic Neue", cursive; text-align: center; padding: 6px 0 10px;
+    background: linear-gradient(100deg, #ff2fa0, #ffd23f, #2fe0ff, #a14bff, #ff2fa0); background-size: 300% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 4s linear infinite;
+  }
+  @keyframes shine { to { background-position: -300% 0 } }
+  .ticker { overflow: hidden; background: #000; color: #39ff14; font: bold 14px/28px "Courier New", monospace; margin-bottom: 12px; }
+  .ticker p { white-space: nowrap; display: inline-block; padding-left: 100%; animation: go 14s linear infinite; }
+  @keyframes go { to { transform: translateX(-100%) } }
+  .cols { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .me { width: 100%; border: 3px double #6698cc; display: block; }
+  .mood { margin: 8px 0 12px; }
+  .box { border: 2px solid #6698cc; margin-bottom: 14px; }
+  .box h2 { font: bold 12px/1 Verdana, "DejaVu Sans", sans-serif; background: #6698cc; color: #fff; padding: 6px 7px; }
+  .box.hot { border-color: #ff9933; } .box.hot h2 { background: #ffcc99; color: #a83c00; }
+  .box > div { padding: 8px; }
+  .links ul { padding: 0; list-style: none; } .links li::before { content: "★ "; color: #ff2fa0; }
+  a { color: #0033cc; font-weight: bold; }
+  dl { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 3px; } dt, dd { padding: 5px; } dt { background: #b1d0f0; color: #223f66; font-weight: bold; } dd { background: #d5e8fb; }
+  .count { font-weight: bold; margin-bottom: 8px; } .count b { color: #c00; }
+  .friends ol { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 8px; text-align: center; }
+  .friends li { display: flex; flex-direction: column-reverse; gap: 3px; }
+  .friends img { width: 100%; aspect-ratio: 1; border: 1px solid #999; } .friends li:hover img { animation: wobble .3s infinite; }
+  .friends span { color: #0033cc; font-weight: bold; overflow: hidden; text-overflow: ellipsis; }
+  @keyframes wobble { 25% { transform: rotate(-4deg) } 75% { transform: rotate(4deg) } }
+  @media (max-width: 640px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { *, body { animation: none !important; } .ticker p { padding: 0 8px; white-space: normal; } }
+</style>
+<main>
+  <h1>~*{{name}}*~</h1>
+  <div class="ticker"><p>{{status}}</p></div>
+  <div class="cols">
+    <div>
+      <img class="me" src="{{picture}}" alt="">
+      <p class="mood"><b>Mood:</b> caffeinated (✿◠‿◠)</p>
+      <div class="box"><h2>Linkz</h2><div class="links">{{links}}</div></div>
+      <div class="box"><h2>Interests</h2><dl><dt>General</dt><dd>tape hiss, night buses, number stations</dd><dt>Music</dt><dd>anything recorded in a stairwell</dd><dt>Heroes</dt><dd>whoever invented the pop filter</dd></dl></div>
+    </div>
+    <div>
+      <div class="box hot"><h2>About me:</h2><div>hiii welcome 2 my page!! i make Night Signals, a show about the sounds u only hear after midnight. pls sign the guestbook (there is no guestbook)</div></div>
+      <div class="box hot"><h2>Who I'd like to meet:</h2><div>anyone with a good microphone and a bad sleep schedule</div></div>
+      <div class="box hot"><h2>Friend Space</h2><div class="friends"><p class="count">My Top <b>8</b> (dont be mad)</p>{{top8}}</div></div>
+    </div>
+  </div>
+</main>
+</html>

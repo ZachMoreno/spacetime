@@ -1,0 +1,160 @@
+# Identity: one person, many devices
+
+A design for review. Nothing here is built yet.
+
+## What it has to do
+
+- You are one person on every device you own, under one handle.
+- No account is needed to record. An identity is made the first time you add a
+  friend or claim a handle, and never before.
+- Losing a device doesn't lose you your identity, and a stolen one can be cut off.
+
+## The pieces
+
+**Recovery code.** Twelve words, shown once when the identity is made. They are
+the master key. Your permanent id is its public half. The app doesn't keep the
+words, so a stolen phone doesn't contain them.
+
+**Device keys.** Each device makes its own key, which never leaves it.
+
+**Device list.** A small signed note: "these devices are me." The master key signs
+the first one. After that any device on the list can sign the next.
+
+Friends and handles point to your permanent id, never to a device.
+
+## Adding a device
+
+1. The new device shows a QR code and a short code.
+2. You scan or type it on a device that is already yours.
+3. Both show the same few digits. You confirm on the old one.
+4. The old one signs a new list, and sends over your friends and profile.
+
+## Losing a device
+
+- **You have another one:** remove the lost device there. Friends stop accepting
+  it once they get the new list, which is when one of your devices next reaches them.
+- **It was your only one:** enter the twelve words on a new device. That signs a
+  fresh list that beats every earlier one.
+- **Someone has it and is removing your other devices:** the same twelve words win.
+- **No device and no words:** the identity is gone. Nobody can restore it, us included.
+
+If two devices change the list at the same moment, additions are combined and
+removals win.
+
+## Friends, calls and knocking
+
+- A friend is a permanent id plus their latest device list. Both sides must agree.
+- You are online when any of your devices has Spacetime open. Friends' apps check
+  directly with each other.
+- Calling starts a normal session and sends its code to all of the friend's open
+  devices. The first to answer stops the others ringing. They don't need to knock:
+  the host invited them.
+- Sessions keep using a fresh key each time. A friend who knocks proves who they
+  are, so the host sees a confirmed name rather than whatever was typed.
+- Your phone can join your own session as a second camera, with its microphone and
+  speaker off. It appears as you.
+
+## What moves between your devices
+
+Friends, profile, Top 8 and the device list, directly and only while both are open.
+Recordings stay on the device that made them.
+
+## Handles
+
+The directory is a Firebase project: one record per handle in Firestore, reached
+only through a Cloud Function. The app needs no Firebase login or SDK. A record is
+the handle, your permanent id, your signed device list and your signature. The
+directory has no key, so it can't forge one.
+
+**Nobody can test which handles exist.** There is no lookup. All you can do with
+someone's handle is send a friend request to it:
+
+1. You enter `@zach`. The app always says the same thing: "If that's someone's
+   handle, they'll get your request." The function answers alike, and takes as
+   long, whether or not the handle exists.
+2. The request waits in the directory, sealed so only Zach's devices can read it.
+   It is deleted once collected, or after 30 days.
+3. Only if Zach accepts do you get their id and devices. If they decline or ignore
+   it, you hear nothing, which is also what you'd hear if there were no Zach.
+
+**What can't be hidden:** claiming a handle has to say when it is taken. So
+claiming is made a poor way to test: one handle per identity, a few attempts a day
+per network address, and the same "not available" for taken, reserved and blocked
+names. Someone patient can still learn about a handful.
+
+Requests are limited per sender and per network address, and can be blocked.
+Friends can also skip handles altogether, with a QR code or link you give them.
+
+The function does see who asks whom at the moment a request is sent. It shouldn't
+log it. Google sees the network address of whoever claims or asks.
+
+## Your profile is a page
+
+A profile is two files on your devices:
+
+- **`profile.json`**: name, picture, status line, links and Top 8. The app needs
+  these itself, for calls, requests and lists.
+- **`profile.html`**: how your page looks. It's yours to change however you like,
+  with HTML and CSS. `{{name}}`, `{{picture}}`, `{{status}}`, `{{links}}` and
+  `{{top8}}` are filled in from the first file.
+
+Everyone starts with a good-looking page and never has to see the HTML. A few
+other starting points come with the app. Whoever wants to can edit the file, in the
+app or in their own editor, with the page updating as they save.
+
+A friend's page is somebody else's code running in your app, so it is boxed in:
+
+- No scripts. HTML and CSS only, which includes animations.
+- No network. Pictures and fonts are inside the file. Otherwise a page could tell
+  its owner who opened it, when, and from which address.
+- It can't reach the app, your files, camera or microphone.
+- Links open in your browser, after showing where they lead.
+- The app draws the bar with the name and handle, outside the page, so a page
+  can't pass for someone else's or for the app itself.
+- At most 2 MB. Sound plays only if you press play.
+
+Both files are signed and numbered together, so nobody can fake them and an older
+copy never replaces a newer one. If two of your devices changed the same file, the
+later edit wins.
+
+## Who sees your profile
+
+Your devices hold your profile and send it straight to whoever may see it. It is
+never stored in the directory.
+
+| Setting | Who sees it |
+| --- | --- |
+| Only me | Nobody else. Friends see your name and handle. |
+| Friends (to begin with) | People you've approved. |
+| Friends and people I ask | Also whoever you send a friend request to, so they know who's asking. |
+
+Top 8 and online status each have their own switch: friends, or only me. Both
+begin as friends.
+
+There is no "everyone". A profile anyone could open would show which handles exist.
+
+Being in someone's Top 8 shows their friends your name, so you can choose not to
+appear in other people's. The setting follows you to all your devices. Making it
+stricter stops new copies at once, but can't take back what a friend has seen.
+
+## Recovering with only the twelve words
+
+You get back your id and handle, but not your friends list, which lived on the
+lost devices. Friends can find your new device again, by asking the directory for
+the latest device list of your permanent id. That id can't be guessed, and only
+friends have it. Without a handle, friends have to be added again.
+
+## To check before building
+
+- What someone who knows a device's public id can learn from it, such as whether
+  it is online or its network address. Only friends should ever have it.
+- Where each system keeps the device key: the system keychain where there is one,
+  otherwise a file only you can read.
+
+## Order of work
+
+1. Keys, twelve words, device list, and linking two devices.
+2. Friends, online status, calling.
+3. Profile page and Top 8.
+4. Handles and the directory, with blocking, request limits, reserved names and
+   rules on impersonation.

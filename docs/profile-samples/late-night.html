@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<title>{{name}}</title>
+<style>
+  /* The front of a bedside radio, long after midnight. */
+  @font-face { font-family: Bricolage; src: url(bricolage-grotesque.woff2); font-weight: 200 800; font-stretch: 75% 100%; }
+  :root { color-scheme: dark; --night: #0d1420; --case: #162133; --edge: #26364f; --glow: #ffb547; --cream: #f3e6cf; --dim: #91a0b8; }
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; background: var(--night); color: var(--cream); font: 16px/1.5 system-ui, sans-serif; padding: clamp(14px, 4vw, 44px); }
+  main { max-width: 900px; margin: auto; background: linear-gradient(#1a273c, var(--case)); border: 1px solid var(--edge); border-radius: 26px; padding: clamp(18px, 4vw, 40px); box-shadow: 0 40px 80px #0009, inset 0 1px #ffffff14; }
+  .dial { position: relative; height: 132px; overflow: hidden; border-radius: 12px; background: radial-gradient(120% 160% at 50% 120%, #ffb54755, #3a2408 60%, #1c1206); box-shadow: inset 0 3px 14px #000c; color: var(--glow); }
+  .dial::before { content: ""; position: absolute; inset: 58px 4% 0; height: 26px; background: repeating-linear-gradient(90deg, currentColor 0 2px, #0000 2px 2%); opacity: .75; }
+  .marks { position: absolute; inset: 24px 4% auto; display: flex; justify-content: space-between; font: 600 19px/1 Bricolage; font-stretch: 75%; }
+  .needle { position: absolute; top: 12px; bottom: 12px; left: 62%; width: 3px; background: #ff5a36; box-shadow: 0 0 14px 2px #ff5a36; animation: tune 9s cubic-bezier(.5, 0, .2, 1) infinite; }
+  .status { position: absolute; bottom: 13px; white-space: nowrap; padding-left: 100%; font-weight: 500; animation: pass 17s linear infinite; }
+  @keyframes tune { 0%, 100% { left: 62% } 30% { left: 31% } 44% { left: 34% } 72% { left: 63.5% } 82% { left: 62% } }
+  @keyframes pass { to { transform: translateX(-100%) } }
+  .set { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: clamp(20px, 4vw, 40px); margin-top: 30px; align-items: center; }
+  .me { width: 100%; aspect-ratio: 1; border-radius: 50%; border: 9px solid #0c1320; box-shadow: 0 0 0 1px var(--edge), 0 0 44px #ffb54733; filter: sepia(.35) saturate(1.2); }
+  h1 { font: 800 clamp(48px, 9vw, 88px)/.88 Bricolage; font-stretch: 75%; letter-spacing: -.02em; }
+  .about { color: var(--dim); margin-top: 14px; max-width: 44ch; }
+  .links ul { list-style: none; padding: 0; margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px 20px; }
+  .links a { color: var(--glow); text-underline-offset: 4px; }
+  .presets { margin-top: 34px; }
+  h2 { font: 700 20px/1 Bricolage; color: var(--dim); }
+  .presets ol { counter-reset: n; list-style: none; padding: 0; margin-top: 12px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+  .presets li { counter-increment: n; position: relative; padding: 8px 8px 9px; text-align: center; font-size: 13px; border-radius: 9px; background: linear-gradient(#efe2c8, #cdbb98); color: #2b2214; box-shadow: 0 4px #7d6d4e, 0 8px 12px #0008; transition: transform .1s, box-shadow .1s; }
+  .presets li:hover { transform: translateY(3px); box-shadow: 0 1px #7d6d4e, 0 2px 4px #0008; }
+  .presets li::before { content: counter(n); font: 800 22px/1 Bricolage; font-stretch: 75%; display: block; margin-bottom: 6px; }
+  .presets img { width: 100%; aspect-ratio: 1; border-radius: 6px; display: block; filter: grayscale(1) sepia(.5) contrast(1.05); }
+  .presets span { display: block; margin-top: 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 640px) {
+    .set { grid-template-columns: minmax(0, 1fr); } .me { width: 170px; }
+    .presets ol { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 8px; }
+    .marks :nth-child(even) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .needle, .status { animation: none; } .status { padding: 0 4%; white-space: normal; line-height: 1.2; } }
+</style>
+<main>
+  <div class="dial">
+    <div class="marks" aria-hidden="true"><b>88</b><b>91</b><b>94</b><b>97</b><b>100</b><b>103</b><b>106</b></div>
+    <div class="needle"></div>
+    <p class="status">{{status}}</p>
+  </div>
+  <div class="set">
+    <img class="me" src="{{picture}}" alt="">
+    <div>
+      <h1>{{name}}</h1>
+      <p class="about">I make Night Signals, a show about the sounds you only hear after midnight. Number stations, night buses, the fridge.</p>
+      <nav class="links">{{links}}</nav>
+    </div>
+  </div>
+  <section class="presets"><h2>Top 8, on preset</h2>{{top8}}</section>
+</main>
+</html>
