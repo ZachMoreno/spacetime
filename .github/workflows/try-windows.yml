@@ -33,6 +33,6 @@ jobs:
           app=$(cygpath "$LOCALAPPDATA")/Spacetime
           export SPACETIME_ENCODER=$(cygpath -m "$app")/spacetime-encoder.exe
           cargo test ${{ matrix.args }} -p spacetime-session --test studio --no-run
-          for n in 1 2 3 4 5 6; do
-            cargo test ${{ matrix.args }} -p spacetime-session --test studio -- --nocapture ${{ matrix.threads }} 2>&1 | grep -E "DBG|panicked|test result|FAILED" || true
+          for n in $(seq 40); do
+            cargo test ${{ matrix.args }} -p spacetime-session --test studio a_guest_keeps -- --nocapture ${{ matrix.threads }} 2>&1 | grep -E "DBG|panicked|test result|FAILED|Saved" || true
           done

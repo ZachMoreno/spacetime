@@ -441,6 +441,7 @@ async fn a_guest_keeps_recording_when_the_host_vanishes() {
     assert!(guest.snapshot().await.muted);
     guest.join("Gus".into(), &code).await.unwrap();
     until(&guest, "recording", |s| s.recording).await;
+    let began = std::time::Instant::now();
     doomed
         .spawn({
             let host = host.clone();
@@ -456,6 +457,7 @@ async fn a_guest_keeps_recording_when_the_host_vanishes() {
         .await
         .unwrap();
 
+    let known = began.elapsed().as_secs_f64();
     std::mem::forget(host);
     doomed.shutdown_background();
     until(&guest, "host missing", |s| {
@@ -467,6 +469,7 @@ async fn a_guest_keeps_recording_when_the_host_vanishes() {
     assert!(snapshot.recording && !snapshot.session.unwrap().over);
     guest.stop_recording().await.unwrap();
     let saved = guest.snapshot().await.saved.unwrap();
+    eprintln!("DBG killed at {known:.2}, stopped at {:.2}: {} bytes, {:?}", began.elapsed().as_secs_f64(), saved.bytes, saved.problems);
     assert!(
         saved.problems.is_empty() && saved.bytes > 100_000,
         "{saved:?}"
