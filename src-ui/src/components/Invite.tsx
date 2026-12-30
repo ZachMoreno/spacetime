@@ -7,8 +7,8 @@ import { Avatar } from './Avatar'
 export function Invite({ session }: { session: Session }) {
   const { code, hosting, knocks } = session
   const [outcome, setOutcome] = useState<'copied' | 'failed' | null>(null)
-  /** The clipboard didn't work, so they need to see all of it. */
-  const [byHand, setByHand] = useState(false)
+  /** All of the code, and not just how it begins. */
+  const [whole, setWhole] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -23,7 +23,8 @@ export function Invite({ session }: { session: Session }) {
       setOutcome('copied')
     } catch {
       setOutcome('failed')
-      setByHand(true)
+      // They'll have to copy it by hand.
+      setWhole(true)
     }
   }
 
@@ -40,10 +41,17 @@ export function Invite({ session }: { session: Session }) {
     <div className="flex-1 min-h-0 overflow-auto p-4 flex flex-col gap-6 text-left">
       <section className="flex flex-col gap-2" aria-label="Session code">
         <h2 className="m-0! text-xs! font-normal! tracking-normal! text-(--text)!">Session code</h2>
-        {byHand ? (
+        {whole ? (
           <code className="block! select-all break-all text-sm!">{code}</code>
         ) : (
-          <code className="block! select-none text-sm!" aria-label="Session code, shortened">{code.slice(0, 4)}…</code>
+          <button
+            className="text-left cursor-pointer rounded-(--corner) focus-visible:outline-2 focus-visible:outline-(--accent)"
+            aria-label="Show the whole session code"
+            title="Show all of it"
+            onClick={() => setWhole(true)}
+          >
+            <code className="block! select-none text-sm!">{code.slice(0, 4)}…</code>
+          </button>
         )}
         <button
           className="btn"
