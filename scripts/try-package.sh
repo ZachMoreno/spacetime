@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Try the packages in target/ the way someone who downloaded them would, with
+# the FFmpeg they were built with out of reach. Leaves pictures in tried/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$PWD/tried
+rm -rf "$out"
+mkdir -p "$out"
+work=$(mktemp -d)
+
+mv third_party/ffmpeg third_party/ffmpeg-away
+trap 'mv third_party/ffmpeg-away third_party/ffmpeg' EXIT
+
+# Whole sessions, recorded with a packaged helper.
+sessions() {
+  echo "== sessions with $1"
+  "$1" list
+  SPACETIME_ENCODER=$1 cargo test -p spacetime-session --test studio
+}
+
+# Whether an app is still running after a while, and what it shows.
+opens() {
+  local name=$1 picture=$2
+  shift 2
+  echo "== opening $name"
+  SPACETIME_DIR=$work/recordings "$@" >"$out/$name.log" 2>&1 &
+  local app=$!
+  sleep 15
+  $picture "$out/$name.png" || echo "no picture"
+  if ! kill "$app" 2>/dev/null; then
+    cat "$out/$name.log"
+    echo "$name closed by itself" >&2
+    return 1
+  fi
+  wait "$app" 2>/dev/null || true
+}
+
+if [ "$(uname)" = Darwin ]; then
+  hdiutil attach -nobrowse -mountpoint "$work/disk" target/*/release/bundle/dmg/*.dmg <<<Y >/dev/null
+  cp -R "$work/disk/Spacetime.app" "$work/"
+  hdiutil detach "$work/disk" >/dev/null
+  app=$work/Spacetime.app
+  codesign --verify --deep --strict --verbose=2 "$app"
+  plutil -p "$app/Contents/Info.plist" | grep UsageDescription
+  sessions "$app/Contents/Resources/spacetime-encoder"
+  opens app "screencapture -x" "$app/Contents/MacOS/spacetime-app"
+else
+  dpkg-deb -x target/release/bundle/deb/*.deb "$work/deb"
+  image=$(ls "$PWD"/target/release/bundle/appimage/*.AppImage)
+  (cd "$work" && "$image" --appimage-extract >/dev/null)
+  sessions "$(find "$work/deb" -name spacetime-encoder)"
+  "$(find "$work/squashfs-root" -name spacetime-encoder)" list
+  export DISPLAY=:99
+  Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
+  screen=$!
+  sleep 2
+  opens deb "import -window root" "$(find "$work/deb/usr/bin" -type f)"
+  opens appimage "import -window root" "$work/squashfs-root/AppRun"
+  kill $screen
+fi

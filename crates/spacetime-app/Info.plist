@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Without these, macOS refuses the devices instead of asking. -->
+  <key>NSCameraUsageDescription</key>
+  <string>So the people in your session can see you, and to record your video.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>So the people in your session can hear you, and to record your voice.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>To connect directly to people in your session who are on the same network.</string>
+</dict>
+</plist>

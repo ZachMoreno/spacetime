@@ -146,6 +146,7 @@ pub fn run(prefix: Option<String>) {
     }
 
     staged += stage_external_deps(&dest);
+    find_each_other(&dest);
     staged += stage_helper(&dest);
 
     if staged == 0 {
@@ -210,6 +211,32 @@ fn stage_external_deps(dest: &Path) -> usize {
 fn stage_external_deps(_dest: &Path) -> usize {
     0
 }
+
+/// Have each library look for the others beside itself. The helper's own search
+/// path only covers what it links directly, not what those libraries link.
+#[cfg(target_os = "linux")]
+fn find_each_other(dest: &Path) {
+    let libraries = std::fs::read_dir(dest)
+        .expect("read staging dir")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().contains(".so"));
+    for lib in libraries {
+        let done = Command::new("patchelf")
+            .args(["--set-rpath", "$ORIGIN"])
+            .arg(&lib)
+            .status();
+        if !done.is_ok_and(|s| s.success()) {
+            eprintln!("patchelf failed on {}; is it installed?", lib.display());
+            std::process::exit(1);
+        }
+    }
+}
+
+/// FFmpeg is built to look in `@rpath` on macOS, which the helper sets, and
+/// Windows looks beside the program.
+#[cfg(not(target_os = "linux"))]
+fn find_each_other(_dest: &Path) {}
 
 /// Copy the encoder helper in, if it has been built. Release builds win over
 /// debug ones, since that is what an installer ships.
