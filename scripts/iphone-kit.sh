@@ -56,9 +56,12 @@ xcodebuild -quiet -project "$project" -scheme "$scheme" -configuration debug \
   CODE_SIGNING_ALLOWED=NO build
 app=$(find "$work/derived" -name '*.app' -type d | head -1)
 # iOS kills an app that asks for these without saying why.
-for key in NSCameraUsageDescription NSMicrophoneUsageDescription UIBackgroundModes; do
+for key in NSCameraUsageDescription NSMicrophoneUsageDescription UIBackgroundModes UIApplicationSceneManifest; do
   plutil -extract "$key" xml1 -o - "$app/Info.plist" > /dev/null
 done
+# The SDK checks the static role configuration, not just the manifest or a runtime delegate.
+test "$(plutil -extract UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication.0.UISceneDelegateClassName raw "$app/Info.plist")" = TaoSceneDelegate
+test "$(plutil -extract UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes raw "$app/Info.plist")" = false
 plutil -p "$app/Info.plist"
 test ! -e "$app/libapp.a"
 # The app's own code is tens of megabytes, so it can't be missing.
