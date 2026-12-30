@@ -57,7 +57,11 @@ function Waveform({ file, growing }: { file: string; growing: boolean }) {
   )
 }
 
-function Filmstrip({ file, growing }: { file: string; growing: boolean }) {
+/** Pictures in what `studio.filmstrip` gives, side by side. */
+const CELLS = 8
+
+/** `room` is the part of a full row there is to fill, from 0 to 1. */
+function Filmstrip({ file, growing, room }: { file: string; growing: boolean; room: number }) {
   const jpeg = useFresh(() => studio.filmstrip(file), file, growing, 3000)
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
@@ -78,7 +82,27 @@ function Filmstrip({ file, growing }: { file: string; growing: boolean }) {
     }
   }, [jpeg])
   if (!url) return null
-  return <img src={url} alt="" draggable={false} className="block w-full h-full object-fill" />
+  // With less room there are fewer pictures, spread over the same time, and
+  // their sides are cut off to fit. Squeezing them all in would distort them.
+  const count = Math.min(CELLS, Math.max(1, Math.ceil(CELLS * room)))
+  return (
+    <span className="flex w-full h-full">
+      {Array.from({ length: count }, (_, i) => {
+        const cell = Math.floor(((i + 0.5) * CELLS) / count)
+        return (
+          <span key={i} className="relative flex-1 min-w-0 overflow-hidden">
+            <img
+              src={url}
+              alt=""
+              draggable={false}
+              className="absolute left-1/2 h-full w-auto max-w-none"
+              style={{ transform: `translateX(${(-100 * (cell + 0.5)) / CELLS}%)` }}
+            />
+          </span>
+        )
+      })}
+    </span>
+  )
 }
 
 /**
@@ -96,7 +120,6 @@ export function Timeline({
   whole: boolean
 }) {
   const growing = file.state === 'recording' || file.state === 'sending'
-  const View = file.kind === 'video' ? Filmstrip : Waveform
   const percent = `${100 * reached}%`
   return (
     <span className="relative block h-11 rounded-md overflow-hidden bg-(--code-bg)">
@@ -104,7 +127,11 @@ export function Timeline({
         className="absolute inset-y-0 left-0 transition-[width] duration-200"
         style={{ width: whole ? '100%' : percent }}
       >
-        <View file={file.file} growing={growing} />
+        {file.kind === 'video' ? (
+          <Filmstrip file={file.file} growing={growing} room={whole ? 1 : reached} />
+        ) : (
+          <Waveform file={file.file} growing={growing} />
+        )}
       </span>
       {whole && reached < 1 && (
         <span
