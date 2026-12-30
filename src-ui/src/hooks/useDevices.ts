@@ -23,7 +23,7 @@ function remembered(): Choice {
 }
 
 /** Which devices exist and which are in use. The choice outlives the app. */
-export function useDevices() {
+export function useDevices(ready: boolean) {
   const [available, setAvailable] = useState<Available | null>(null)
   const [choice, setChoice] = useState(remembered)
   const [camera, setCamera] = useState(() => {
@@ -37,9 +37,12 @@ export function useDevices() {
   }, [])
 
   useEffect(() => {
+    // The first studio snapshot should reach the webview before opening native
+    // devices, which can wait on OS permissions and hardware startup.
+    if (!ready) return
     studio.choose(remembered()).catch((e) => setError(String(e)))
     refresh()
-  }, [refresh])
+  }, [ready, refresh])
 
   const choose = useCallback(
     async (change: Partial<Choice>) => {
