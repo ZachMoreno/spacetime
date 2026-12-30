@@ -4,6 +4,7 @@
 //! carrying a whole [`Snapshot`], so the UI never has to piece together what
 //! happened from fragments. Live pictures are fetched from the `live:` scheme.
 
+use spacetime_identity::{Account, AccountView, RecoveryWords, qr};
 #[cfg(desktop)]
 use spacetime_session::locate_helper;
 use spacetime_session::{
@@ -251,6 +252,71 @@ async fn close_player(studio: State<'_, Studio>) -> Reply {
     Ok(())
 }
 
+#[tauri::command]
+async fn account(account: State<'_, Account>) -> Reply<AccountView> {
+    Ok(account.view())
+}
+
+/// Twelve words for someone new, who isn't anyone until `become_person`.
+#[tauri::command]
+async fn new_words() -> Reply<Vec<&'static str>> {
+    reply(RecoveryWords::generate()).map(|w| w.words().collect())
+}
+
+#[tauri::command]
+async fn become_person(words: String, device: String, account: State<'_, Account>) -> Reply {
+    reply(account.become_person(&words, &device).await)
+}
+
+#[tauri::command]
+async fn remove_device(id: String, account: State<'_, Account>) -> Reply {
+    reply(account.remove(&id).await)
+}
+
+#[tauri::command]
+async fn show_link_code(device: String, account: State<'_, Account>) -> Reply {
+    reply(account.show_code(&device).await)
+}
+
+#[tauri::command]
+async fn link_device(code: String, account: State<'_, Account>) -> Reply {
+    reply(account.link(&code).await)
+}
+
+#[tauri::command]
+async fn answer_link(matches: bool, account: State<'_, Account>) -> Reply {
+    account.answer(matches);
+    Ok(())
+}
+
+#[tauri::command]
+async fn stop_linking(account: State<'_, Account>) -> Reply {
+    account.stop();
+    Ok(())
+}
+
+/// Look for a link code in what our own camera sees, for a moment.
+#[tauri::command]
+async fn scan_link_code(viewer: u32, studio: State<'_, Studio>) -> Reply<Option<String>> {
+    let pictures = studio.pictures();
+    let Some(jpeg) = pictures.next_for(viewer, ME, PICTURE_WAIT).await else {
+        return Ok(None);
+    };
+    let found = tauri::async_runtime::spawn_blocking(move || qr::read(&jpeg)).await;
+    Ok(found.map_err(|e| e.to_string())?.map(|c| c.to_string()))
+}
+
+/// Tell the UI whenever the account changes.
+fn follow_account(app: tauri::AppHandle, account: &Account) {
+    let mut views = account.watch();
+    tauri::async_runtime::spawn(async move {
+        while views.changed().await.is_ok() {
+            let view = views.borrow_and_update().clone();
+            app.emit("account", view).ok();
+        }
+    });
+}
+
 fn is_set(variable: &str) -> bool {
     std::env::var_os(variable).is_some_and(|v| !v.is_empty() && v != "0")
 }
@@ -280,6 +346,9 @@ fn options(app: &tauri::App) -> tauri::Result<Options> {
         synthetic: is_set("SPACETIME_SYNTHETIC"),
     })
 }
+
+/// Our own picture's id.
+const ME: &str = "me";
 
 /// `live://localhost/<person>?<viewer>-<anything>`: that person's next picture
 /// as a JPEG, or 204 when there isn't one soon.
@@ -342,6 +411,15 @@ pub fn run() {
             set_playing,
             seek,
             close_player,
+            account,
+            new_words,
+            become_person,
+            remove_device,
+            show_link_code,
+            link_device,
+            answer_link,
+            stop_linking,
+            scan_link_code,
         ])
         .register_asynchronous_uri_scheme_protocol("live", |ctx, request, responder| {
             let studio = ctx.app_handle().state::<Studio>().inner().clone();
@@ -357,6 +435,14 @@ pub fn run() {
             let options = options(app)?;
             let studio = tauri::async_runtime::block_on(async { Studio::new(options) });
             app.manage(studio.clone());
+            let identity = app.path().app_data_dir()?.join("identity");
+            #[cfg(target_os = "ios")]
+            if let Err(e) = phone::keep_from_backup(&identity) {
+                log::error!("keeping the identity from backups: {e:#}");
+            }
+            let account = Account::open(identity, is_set("SPACETIME_LOCAL"));
+            follow_account(app.handle().clone(), &account);
+            app.manage(account);
             #[cfg(target_os = "linux")]
             follow_desktop(app.handle().clone());
             let handle = app.handle().clone();

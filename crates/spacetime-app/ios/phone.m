@@ -656,6 +656,17 @@ void spacetime_phone_copy(const char *text) {
   }
 }
 
+/// Leave a folder, and all that's in it, out of backups.
+void spacetime_phone_keep_from_backup(const char *folder) {
+  @autoreleasepool {
+    NSURL *url = [NSURL fileURLWithPath:@(folder) isDirectory:YES];
+    NSError *error = nil;
+    if (![url setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&error]) {
+      NSLog(@"Keeping %@ from backups: %@", url.lastPathComponent, error);
+    }
+  }
+}
+
 /// The camera stops when the screen locks, so keep it on.
 void spacetime_phone_in_session(bool yes) {
   dispatch_async(dispatch_get_main_queue(), ^{

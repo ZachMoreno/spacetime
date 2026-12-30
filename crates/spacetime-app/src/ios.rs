@@ -6,6 +6,7 @@ use spacetime_session::{CameraName, CameraSystem};
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::io::{PipeReader, PipeWriter};
 use std::os::fd::{IntoRawFd, OwnedFd};
+use std::path::Path;
 use std::sync::OnceLock;
 use tokio::sync::watch;
 
@@ -15,6 +16,7 @@ unsafe extern "C" {
     fn spacetime_phone_cameras() -> *mut c_char;
     safe fn spacetime_phone_open_camera(index: c_int, output: c_int, commands: c_int);
     fn spacetime_phone_copy(text: *const c_char);
+    fn spacetime_phone_keep_from_backup(folder: *const c_char);
     safe fn spacetime_phone_in_session(yes: bool);
     fn free(memory: *mut c_char);
 }
@@ -63,6 +65,16 @@ pub fn copy(text: &str) -> Result<()> {
     let text = CString::new(text)?;
     // Safety: it's copied before this returns.
     unsafe { spacetime_phone_copy(text.as_ptr()) };
+    Ok(())
+}
+
+/// Leave `folder` out of backups. A device's key is its own, so it mustn't turn up
+/// on another one. On Android, the manifest does this.
+pub fn keep_from_backup(folder: &Path) -> Result<()> {
+    std::fs::create_dir_all(folder)?;
+    let folder = CString::new(folder.as_os_str().as_encoded_bytes())?;
+    // Safety: it's only read before this returns.
+    unsafe { spacetime_phone_keep_from_backup(folder.as_ptr()) };
     Ok(())
 }
 
