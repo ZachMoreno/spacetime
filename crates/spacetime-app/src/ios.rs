@@ -109,6 +109,35 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
+    /// Of the pictures in a recording, before they're turned.
+    fn recorded_size(header: &[u8]) -> (u16, u16) {
+        let at = header.windows(4).position(|w| w == b"avc1").unwrap() + 28;
+        let short = |i| u16::from_be_bytes([header[i], header[i + 1]]);
+        (short(at), short(at + 2))
+    }
+
+    /// As on an iPhone 17. These were once squeezed into a wide recording.
+    #[test]
+    fn a_camera_that_stands_upright_records_upright() {
+        let (tx, pictures) = mpsc::channel();
+        let show = move |p| drop(tx.send(p));
+        let camera = Camera::open_builtin(&PhoneCameras, Some(1), show).unwrap();
+        let picture = pictures.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!((picture.width, picture.height), (360, 640));
+
+        let (tx, file) = mpsc::channel();
+        let handle = camera
+            .source()
+            .start(Box::new(move |bytes| drop(tx.send(bytes))))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(2500));
+        handle.stop();
+        let file: Vec<Vec<u8>> = file.iter().collect();
+        assert!(file.len() >= 3, "{} pieces", file.len());
+        assert_eq!(recorded_size(&file[0]), (1080, 1920));
+        assert_eq!(camera.failure(), None);
+    }
+
     #[test]
     fn the_camera_shows_and_records_twice() {
         assert_eq!(PhoneCameras.list().len(), 1);
@@ -129,6 +158,7 @@ mod tests {
             let file: Vec<Vec<u8>> = file.iter().collect();
             assert!(file.len() >= 3, "take {take}: {} pieces", file.len());
             assert_eq!(&file[0][4..8], b"ftyp");
+            assert_eq!(recorded_size(&file[0]), (1920, 1080));
             assert!(file[1..].iter().all(|piece| &piece[4..8] == b"moof"));
         }
         assert_eq!(camera.failure(), None);
