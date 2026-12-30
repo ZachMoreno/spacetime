@@ -112,9 +112,26 @@ fn configure_and_open(
     // which is video the host has not received and a crashed machine loses.
     // `tune=zerolatency` drops the lookahead and switches to sliced threads, so
     // multi-core throughput survives; `realtime` is the videotoolbox spelling.
-    // Encoders that know neither option simply hand them back unconsumed.
-    let opts = AVDictionary::new(c"tune", c"zerolatency", 0).set(c"realtime", c"1", 0);
-    enc_ctx.open(Some(opts)).map_err(ff)?;
+    // `allow_sw` lets videotoolbox do without a hardware encoder, which may be
+    // missing or busy.
+    //
+    // Set one by one because rsmpeg's `open` frees a dictionary of them twice
+    // when the encoder refuses. Encoders don't know every option, which is fine.
+    for (name, value) in [
+        (c"tune", c"zerolatency"),
+        (c"realtime", c"1"),
+        (c"allow_sw", c"1"),
+    ] {
+        // SAFETY: the context is ours and its private options were allocated
+        // with it, for this codec.
+        unsafe {
+            let private = (*enc_ctx.as_mut_ptr()).priv_data;
+            if !private.is_null() {
+                ffi::av_opt_set(private, name.as_ptr(), value.as_ptr(), 0);
+            }
+        }
+    }
+    enc_ctx.open(None).map_err(ff)?;
     Ok(enc_ctx)
 }
 
@@ -337,3 +354,24 @@ unsafe fn copy_plane(dst: *mut u8, stride: i32, src: &[u8], width: usize) {
 
 // Keep the CStr import meaningful across FFmpeg minor versions.
 const _: &CStr = c"video.mp4";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The next encoder is tried after one refuses, so refusing has to be safe.
+    #[test]
+    fn an_encoder_that_refuses_to_open_does_no_harm() {
+        let Some(codec) = H264_ENCODERS
+            .iter()
+            .find_map(|name| AVCodec::find_encoder_by_name(&CString::new(*name).unwrap()))
+        else {
+            return;
+        };
+        let mut cfg = EncoderConfig::new(640, 360, 30);
+        cfg.width = 0;
+        for _ in 0..50 {
+            assert!(configure_and_open(&codec, cfg).is_err());
+        }
+    }
+}

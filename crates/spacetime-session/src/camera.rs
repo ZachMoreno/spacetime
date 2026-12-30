@@ -75,9 +75,21 @@ pub fn locate_helper(resource_dir: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(name))
 }
 
+fn command(helper: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(helper);
+    #[cfg(windows)]
+    {
+        // Or it gets a console window of its own.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    }
+    command
+}
+
 /// Cameras the helper can see. Empty without a helper: an audio-only build.
 pub fn list(helper: &Path) -> Vec<CameraName> {
-    let Ok(out) = Command::new(helper).arg("list").output() else {
+    let Ok(out) = command(helper).arg("list").output() else {
         return Vec::new();
     };
     serde_json::from_slice(&out.stdout).unwrap_or_default()
@@ -141,7 +153,7 @@ impl Camera {
         synthetic: bool,
         on_picture: impl FnMut(Picture) + Send + 'static,
     ) -> Result<Self, CaptureError> {
-        let mut command = Command::new(helper);
+        let mut command = command(helper);
         command.arg("run");
         if let Some(index) = index {
             command.args(["--camera", &index.to_string()]);

@@ -73,17 +73,23 @@ Spacetime is not for guests who need a one-click browser join link with no insta
 
 ## Download
 
-Early previews for phones are on the
+Early previews are on [the website](https://zachmoreno.github.io/spacetime/#get) and the
 [releases page](https://github.com/zachmoreno/spacetime/releases), each with its
 own instructions:
 
+- **Mac**, macOS 11 or later: a disk image, for Apple Silicon or Intel. Apple hasn't
+  checked it, so the first time you have to allow it in System Settings, under
+  Privacy & Security.
+- **Windows** 10 or 11, 64-bit PC: an installer. If Windows says it protected your PC,
+  choose More info, then Run anyway.
+- **Linux**, 64-bit PC or ARM: an AppImage, or a .deb for Ubuntu 22.04 or later and
+  Debian 12 or later.
 - **Android** 10 or later, 64-bit ARM: an APK to open on the phone.
 - **iPhone**, iOS 15 or later: an Xcode project with the app already compiled. Installing
   it takes a Mac with Xcode, a cable and an Apple ID. It's **experimental**: so far it has
   only run in Apple's simulator.
 
-There are no downloads for macOS, Linux or Windows yet, so
-[build those from source](#building-from-source).
+Or [build it from source](#building-from-source).
 
 ## Building from source
 
