@@ -106,7 +106,10 @@ jobs:
 
       - name: Build bundled FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
-        run: cargo xtask vendor-ffmpeg
+        run: |
+          # The Rust cache brings this back without most of its files.
+          rm -rf target/ffmpeg-src
+          cargo xtask vendor-ffmpeg
 
       # Windows has no ./configure without a POSIX shell. MSYS2 supplies one and
       # FFmpeg's own msvc toolchain produces the .lib/.dll pair the MSVC Rust

@@ -248,6 +248,8 @@ async fn a_session_from_hello_to_everyones_files() {
     host.seek(0.5).await;
     let paused = host.snapshot().await.playback.unwrap();
     assert!(!paused.playing && (paused.at - 0.5).abs() < 0.001);
+    // However long a slow computer took to record it, only play the end.
+    host.seek(playing.seconds - 0.5).await;
     host.set_playing(true).await;
     until(&host, "the end", |s| {
         s.playback
@@ -327,6 +329,11 @@ async fn editing_what_was_recorded() {
     // Long enough for clocks to be compared again.
     tokio::time::sleep(Duration::from_millis(2500)).await;
     host.stop_recording().await.unwrap();
+    // On a busy computer, guests may hear of it late, and go on until they do.
+    let stopped = std::time::Instant::now();
+    until(&ana, "Ana stopping", |s| !s.recording).await;
+    until(&ben, "Ben stopping", |s| !s.recording).await;
+    let lag = stopped.elapsed().as_secs_f64();
     until(&host, "everything", |s| all_here(s, 2)).await;
 
     // Everyone is where they were, and only the host can edit.
@@ -345,7 +352,8 @@ async fn editing_what_was_recorded() {
     );
     // They all stopped together.
     for lane in &editor.lanes {
-        assert!((lane.ends - hana.ends).abs() < 1.0, "{editor:#?}");
+        let after = lane.ends - hana.ends;
+        assert!((-1.0..1.0 + lag).contains(&after), "{lag}: {editor:#?}");
         assert_eq!(lane.video.is_some(), encoder().is_some());
     }
 
@@ -510,7 +518,13 @@ async fn a_guest_keeps_recording_when_the_host_vanishes() {
     })
     .await;
     let snapshot = guest.snapshot().await;
-    assert!(snapshot.recording && !snapshot.session.unwrap().over);
+    assert!(snapshot.recording && !snapshot.session.as_ref().unwrap().over);
+    // And it goes on, on our own disk, with nobody there.
+    let bytes = |s: &Snapshot| s.files.iter().filter_map(|f| f.total).sum::<u64>();
+    let before = bytes(&snapshot);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let after = guest.snapshot().await;
+    assert!(after.recording && bytes(&after) > before + 100_000);
     guest.stop_recording().await.unwrap();
     let saved = guest.snapshot().await.saved.unwrap();
     assert!(
