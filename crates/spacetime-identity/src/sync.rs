@@ -10,10 +10,13 @@
 //! it's believed, see [`Account::hear`].
 
 use crate::account::{Account, Known};
+use crate::friends::Friends;
 use crate::list::{DeviceId, DeviceList};
+use crate::online;
 use anyhow::{Context, Result, ensure};
-use iroh::endpoint::{Incoming, RecvStream, SendStream};
+use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use spacetime_wormhole::bind_relayed;
 use std::collections::BTreeSet;
@@ -28,25 +31,29 @@ const ALPN: &[u8] = b"spacetime/devices/1";
 /// from then on. It may be starting up at this very moment. If it's closed, it
 /// dials the others itself once it's back.
 #[cfg(not(test))]
-const AGAIN: [Duration; 4] = [
+pub(crate) const AGAIN: [Duration; 4] = [
     Duration::from_secs(5),
     Duration::from_secs(20),
     Duration::from_secs(60),
     Duration::from_secs(5 * 60),
 ];
 #[cfg(test)]
-const AGAIN: [Duration; 1] = [Duration::from_millis(200)];
+pub(crate) const AGAIN: [Duration; 1] = [Duration::from_millis(200)];
 /// For the whole exchange, most of which is finding the other device.
-const EXCHANGE: Duration = Duration::from_secs(30);
+pub(crate) const EXCHANGE: Duration = Duration::from_secs(30);
 /// Before trying to get on the network again.
 const OFFLINE: Duration = Duration::from_secs(20);
-const MAX_LIST: usize = 1024 * 1024;
-/// Far more than anyone's own devices would.
-const MAX_AT_ONCE: usize = 8;
+const MAX_MESSAGE: usize = 8 * 1024 * 1024;
+/// Others who may be connected, which friends are for as long as they're open.
+const MAX_AT_ONCE: usize = 256;
 
-/// `None` if there's nothing for the other to know.
 #[derive(Serialize, Deserialize)]
-struct Told(Option<DeviceList>);
+struct Told {
+    /// `None` if there's nothing for the other to know.
+    list: Option<DeviceList>,
+    /// Only for devices that are on it.
+    friends: Option<Friends>,
+}
 
 pub(crate) async fn run(account: &Account, local: bool) {
     let mut known = account.known();
@@ -65,7 +72,12 @@ pub(crate) async fn run(account: &Account, local: bool) {
         };
         // From here on, so that nobody who leaves while this connects is missed.
         before.get_or_insert_with(|| me.clone());
-        let bound = bind_relayed(me.key.clone(), vec![ALPN.to_vec()], local).await;
+        let bound = bind_relayed(
+            me.key.clone(),
+            vec![ALPN.to_vec(), online::ALPN.to_vec()],
+            local,
+        )
+        .await;
         let endpoint = match bound {
             Ok(endpoint) => endpoint,
             Err(e) => {
@@ -76,7 +88,11 @@ pub(crate) async fn run(account: &Account, local: bool) {
         };
         #[cfg(test)]
         tests::reachable(&endpoint).await;
-        let answering = tokio::spawn(answer(account.clone(), endpoint.clone()));
+        account.set_endpoint(&endpoint);
+        // Both stop with this, along with every connection they have.
+        let mut answering = JoinSet::new();
+        answering.spawn(answer(account.clone(), endpoint.clone()));
+        answering.spawn(online::run(account.clone(), endpoint.clone()));
 
         let mut tries = 0;
         loop {
@@ -111,7 +127,7 @@ pub(crate) async fn run(account: &Account, local: bool) {
                 Err(_) => tries += 1,
             }
         }
-        answering.abort();
+        answering.shutdown().await;
         endpoint.close().await;
     }
 }
@@ -144,9 +160,14 @@ async fn tell(
         // One of ours from before a recovery isn't on this list at all.
         let list = now.list.for_device(id);
         let list = list.unwrap_or_else(|| now.list.only_start());
+        let friends = now.list.contains(id).then(|| now.friends.clone());
+        let told = Told {
+            list: Some(list),
+            friends,
+        };
         let (account, endpoint) = (account.clone(), endpoint.clone());
         asked.spawn(async move {
-            let swapped = timeout(EXCHANGE, dial(&account, &endpoint, id, list)).await;
+            let swapped = timeout(EXCHANGE, dial(&account, &endpoint, id, told)).await;
             (id, swapped.unwrap_or_else(|e| Err(e.into())))
         });
     }
@@ -169,23 +190,25 @@ async fn tell(
     reached_all
 }
 
-async fn dial(
-    account: &Account,
-    endpoint: &Endpoint,
-    id: DeviceId,
-    list: DeviceList,
-) -> Result<()> {
-    #[cfg(not(test))]
-    let addr = EndpointAddr::new(id);
-    #[cfg(test)]
-    let addr: EndpointAddr = tests::find(id).context("not open")?;
-    let conn = endpoint.connect(addr, ALPN).await?;
+/// Where to dial a device.
+#[cfg(not(test))]
+pub(crate) fn address(id: DeviceId) -> EndpointAddr {
+    EndpointAddr::new(id)
+}
+
+#[cfg(test)]
+pub(crate) fn address(id: DeviceId) -> EndpointAddr {
+    tests::find(id).unwrap_or_else(|| EndpointAddr::new(id))
+}
+
+async fn dial(account: &Account, endpoint: &Endpoint, id: DeviceId, told: Told) -> Result<()> {
+    let conn = endpoint.connect(address(id), ALPN).await?;
     let (mut send, mut recv) = conn.open_bi().await?;
-    write(&mut send, &Told(Some(list))).await?;
-    let Told(theirs) = read(&mut recv).await?;
+    write(&mut send, &told).await?;
+    let theirs: Told = read(&mut recv).await?;
     conn.close(0u32.into(), b"");
-    if let Some(theirs) = theirs {
-        account.hear(id, &theirs).await;
+    if let Some(list) = &theirs.list {
+        account.hear(id, list, theirs.friends.as_ref()).await;
     }
     Ok(())
 }
@@ -203,48 +226,57 @@ async fn answer(account: Account, endpoint: Endpoint) {
         let account = account.clone();
         answering.spawn(async move {
             let _place = place;
-            match timeout(EXCHANGE, answer_one(&account, incoming)).await {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => log::debug!("hearing from a device: {e:#}"),
-                Err(_) => log::debug!("a device went quiet"),
+            let conn = timeout(EXCHANGE, incoming).await;
+            let Ok(Ok(conn)) = conn else {
+                return;
+            };
+            let heard = if conn.alpn() == online::ALPN {
+                online::hold(&account, conn, false).await
+            } else {
+                let swapped = timeout(EXCHANGE, answer_one(&account, conn)).await;
+                swapped.unwrap_or_else(|e| Err(e.into()))
+            };
+            if let Err(e) = heard {
+                log::debug!("hearing from a device: {e:#}");
             }
         });
     }
 }
 
-async fn answer_one(account: &Account, incoming: Incoming) -> Result<()> {
-    let conn = incoming.await?;
+async fn answer_one(account: &Account, conn: Connection) -> Result<()> {
     let from = conn.remote_id();
     let (mut send, mut recv) = conn.accept_bi().await?;
-    let Told(theirs) = read(&mut recv).await?;
-    let theirs = theirs.context("it said nothing")?;
-    let ours = account.hear(from, &theirs).await;
-    let ours = ours.and_then(|ours| {
+    let Told { list, friends } = read(&mut recv).await?;
+    let theirs = list.context("it said nothing")?;
+    let ours = account.hear(from, &theirs, friends.as_ref()).await;
+    let friends = ours.as_ref().filter(|o| o.list.contains(from));
+    let friends = friends.map(|o| o.friends.clone());
+    let list = ours.and_then(|ours| {
         let told = ours.list.for_device(from);
         // It was on an older list, and has missed a recovery.
         let missed = || theirs.contains(from) && ours.list.supersedes(&theirs);
         told.or_else(|| missed().then(|| ours.list.only_start()))
     });
-    write(&mut send, &Told(ours)).await?;
+    write(&mut send, &Told { list, friends }).await?;
     send.finish()?;
     // The other closes once it has read it.
     conn.closed().await;
     Ok(())
 }
 
-async fn write(send: &mut SendStream, told: &Told) -> Result<()> {
-    let json = serde_json::to_vec(told)?;
-    ensure!(json.len() <= MAX_LIST, "too much to send");
+pub(crate) async fn write(send: &mut SendStream, message: &impl Serialize) -> Result<()> {
+    let json = serde_json::to_vec(message)?;
+    ensure!(json.len() <= MAX_MESSAGE, "too much to send");
     let len = (json.len() as u32).to_be_bytes();
     send.write_all(&[&len[..], &json].concat()).await?;
     Ok(())
 }
 
-async fn read(recv: &mut RecvStream) -> Result<Told> {
+pub(crate) async fn read<T: DeserializeOwned>(recv: &mut RecvStream) -> Result<T> {
     let mut len = [0; 4];
     recv.read_exact(&mut len).await?;
     let len = u32::from_be_bytes(len) as usize;
-    ensure!(len <= MAX_LIST, "{len}-byte list");
+    ensure!(len <= MAX_MESSAGE, "{len}-byte message");
     let mut json = vec![0; len];
     recv.read_exact(&mut json).await?;
     Ok(serde_json::from_slice(&json)?)
@@ -253,6 +285,7 @@ async fn read(recv: &mut RecvStream) -> Result<Told> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::friends::{Friend, Named};
     use crate::{AccountView, Identity, RecoveryWords};
     use iroh::SecretKey;
     use std::collections::HashMap;
@@ -352,7 +385,7 @@ mod tests {
         account.remove(&d[1].1.to_string()).await.unwrap();
         thief.remove(d[0].1).unwrap();
         thief.remove(d[2].1).unwrap();
-        let heard = account.hear(d[1].1, thief.list()).await.unwrap();
+        let heard = account.hear(d[1].1, thief.list(), None).await.unwrap();
         assert_eq!(heard.list.devices().len(), 2);
         assert!(heard.list.contains(d[0].1) && heard.list.contains(d[2].1));
         let told = heard.list.for_device(d[1].1).unwrap();
@@ -373,7 +406,125 @@ mod tests {
         // Strangers hear nothing, whoever they say they are.
         let (other, _) = devices(&["other"]);
         let other = Identity::load(other[0].0.path()).unwrap().unwrap();
-        let heard = laptop.0.hear(other.device(), other.list()).await;
+        let heard = laptop.0.hear(other.device(), other.list(), None).await;
         assert!(heard.is_none());
+    }
+
+    /// Make the people whose devices these are friends, as each first has it.
+    fn befriend(a: &Path, b: &Path) {
+        let [x, y] = [a, b].map(|dir| Identity::load(dir).unwrap().unwrap());
+        for (dir, me, them) in [(a, &x, &y), (b, &y, &x)] {
+            let mut friends = Friends::load(dir, me.person()).unwrap();
+            let named = Named::new(&them.devices()[0].name);
+            friends
+                .add(Friend::new(named, them.list().clone()))
+                .unwrap();
+            friends.save(dir).unwrap();
+        }
+    }
+
+    fn online(view: &AccountView) -> bool {
+        view.friends.iter().any(|f| f.online)
+    }
+
+    #[tokio::test]
+    async fn friends_are_online_while_any_device_is_open() {
+        let (z, _) = devices(&["laptop", "phone"]);
+        let (a, _) = devices(&["ana"]);
+        befriend(z[0].0.path(), a[0].0.path());
+        let ana = App::open(a[0].0.path());
+        let laptop = App::open(z[0].0.path());
+        tokio::join!(ana.until(online), laptop.until(online));
+
+        // The phone hears of her from the laptop, and she of the phone.
+        let phone = App::open(z[1].0.path());
+        phone.until(online).await;
+        laptop.0.close().await;
+        drop(laptop);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(online(&ana.0.view()));
+        phone.0.close().await;
+        drop(phone);
+        ana.until(|v| !online(v)).await;
+    }
+
+    #[tokio::test]
+    async fn a_removed_device_or_former_friend_is_not_online() {
+        let (z, _) = devices(&["laptop", "phone"]);
+        let (a, _) = devices(&["ana"]);
+        befriend(z[0].0.path(), a[0].0.path());
+        let ana = App::open(a[0].0.path());
+        let laptop = App::open(z[0].0.path());
+        let phone = App::open(z[1].0.path());
+        tokio::join!(ana.until(online), laptop.until(online), phone.until(online));
+
+        laptop.0.remove(&z[1].1.to_string()).await.unwrap();
+        phone.until(|v| !v.current && !online(v)).await;
+        let mut known = ana.0.known();
+        let heard = known.wait_for(|k| {
+            let friends = &k.as_ref().unwrap().friends;
+            friends.iter().all(|f| !f.list.contains(z[1].1))
+        });
+        timeout(Duration::from_secs(20), heard)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(online(&ana.0.view()));
+
+        let person = laptop.0.view().friends[0].person.clone();
+        laptop.0.unfriend(&person).unwrap();
+        ana.until(|v| v.friends.len() == 1 && !online(v)).await;
+        assert!(laptop.0.view().friends.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_call_rings_everywhere_until_someone_answers() {
+        let (z, _) = devices(&["laptop", "phone"]);
+        let (a, _) = devices(&["ana"]);
+        befriend(z[0].0.path(), a[0].0.path());
+        let ana = App::open(a[0].0.path());
+        let laptop = App::open(z[0].0.path());
+        let zach = laptop.0.view().person.unwrap();
+        assert!(ana.0.call(&zach, "code").is_err());
+        let phone = App::open(z[1].0.path());
+        tokio::join!(ana.until(online), laptop.until(online), phone.until(online));
+        let mut coming = ana.0.coming();
+
+        let rings = |v: &AccountView| v.ringing.len() == 1;
+        let quiet = |v: &AccountView| v.ringing.is_empty();
+        ana.0.call(&zach, "the code").unwrap();
+        tokio::join!(laptop.until(rings), phone.until(rings));
+        let call = phone.0.view().ringing[0].call.clone();
+        assert_eq!(phone.0.code_of(&call).unwrap(), "the code");
+        phone.0.answer_call(&call, Some("guest".into()));
+        let guest = timeout(Duration::from_secs(20), coming.recv()).await;
+        assert_eq!(guest.unwrap().unwrap(), "guest");
+        tokio::join!(laptop.until(quiet), phone.until(quiet));
+        assert_eq!(ana.0.view().calling, None);
+        // Too late.
+        assert!(laptop.0.code_of(&call).is_err());
+
+        ana.0.call(&zach, "again").unwrap();
+        laptop.until(rings).await;
+        let call = laptop.0.view().ringing[0].call.clone();
+        laptop.0.answer_call(&call, None);
+        let declined = |v: &AccountView| {
+            let state = v.calling.as_ref().map(|c| c.state);
+            state == Some(crate::CallState::Declined)
+        };
+        ana.until(declined).await;
+        phone.until(quiet).await;
+
+        // Giving up, and then going away altogether.
+        ana.0.call(&zach, "once more").unwrap();
+        tokio::join!(laptop.until(rings), phone.until(rings));
+        ana.0.hang_up();
+        tokio::join!(laptop.until(quiet), phone.until(quiet));
+        ana.0.call(&zach, "last").unwrap();
+        laptop.until(rings).await;
+        ana.0.close().await;
+        drop(ana);
+        laptop.until(quiet).await;
+        assert!(coming.try_recv().is_err());
     }
 }

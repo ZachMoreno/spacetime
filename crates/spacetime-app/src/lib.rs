@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tauri::http::{Response, StatusCode, header};
 use tauri::{Emitter, Manager, RunEvent, State};
+use tokio::sync::broadcast::error::RecvError;
 
 #[cfg(desktop)]
 mod clipboard;
@@ -90,7 +91,12 @@ async fn studio_snapshot(studio: State<'_, Studio>) -> Reply<Snapshot> {
 }
 
 #[tauri::command]
-async fn host(name: String, studio: State<'_, Studio>) -> Reply<String> {
+async fn host(
+    name: String,
+    studio: State<'_, Studio>,
+    account: State<'_, Account>,
+) -> Reply<String> {
+    account.set_name(&name);
     let code = reply(studio.host(name).await)?;
     #[cfg(mobile)]
     phone::in_session(true);
@@ -98,7 +104,13 @@ async fn host(name: String, studio: State<'_, Studio>) -> Reply<String> {
 }
 
 #[tauri::command]
-async fn join(name: String, code: String, studio: State<'_, Studio>) -> Reply {
+async fn join(
+    name: String,
+    code: String,
+    studio: State<'_, Studio>,
+    account: State<'_, Account>,
+) -> Reply {
+    account.set_name(&name);
     reply(studio.join(name, &code).await)?;
     #[cfg(mobile)]
     phone::in_session(true);
@@ -106,7 +118,8 @@ async fn join(name: String, code: String, studio: State<'_, Studio>) -> Reply {
 }
 
 #[tauri::command]
-async fn leave(studio: State<'_, Studio>) -> Reply {
+async fn leave(studio: State<'_, Studio>, account: State<'_, Account>) -> Reply {
+    account.hang_up();
     let left = reply(studio.leave().await);
     #[cfg(mobile)]
     phone::in_session(false);
@@ -306,13 +319,106 @@ async fn scan_link_code(viewer: u32, studio: State<'_, Studio>) -> Reply<Option<
     Ok(found.map_err(|e| e.to_string())?.map(|c| c.to_string()))
 }
 
+/// Show a code, for someone to become a friend with.
+#[tauri::command]
+async fn show_friend_code(name: String, account: State<'_, Account>) -> Reply {
+    reply(account.offer_friendship(&name).await)
+}
+
+#[tauri::command]
+async fn add_friend(code: String, name: String, account: State<'_, Account>) -> Reply {
+    reply(account.ask_friendship(&code, &name).await)
+}
+
+#[tauri::command]
+async fn remove_friend(person: String, account: State<'_, Account>) -> Reply {
+    reply(account.unfriend(&person))
+}
+
+/// Call a friend to the session we're hosting, or to a new one.
+#[tauri::command]
+async fn call_friend(
+    person: String,
+    name: String,
+    studio: State<'_, Studio>,
+    account: State<'_, Account>,
+) -> Reply {
+    reply(account.ensure_online(&person))?;
+    let code = match studio.snapshot().await.session {
+        Some(s) if s.hosting => s.code,
+        Some(_) => return Err("Only the host can call people.".into()),
+        None => host(name, studio, account.clone()).await?,
+    };
+    reply(account.call(&person, &code))
+}
+
+#[tauri::command]
+async fn stop_calling(account: State<'_, Account>) -> Reply {
+    account.hang_up();
+    Ok(())
+}
+
+#[tauri::command]
+async fn answer_call(
+    call: String,
+    accept: bool,
+    name: String,
+    studio: State<'_, Studio>,
+    account: State<'_, Account>,
+) -> Reply {
+    let mut guest = None;
+    if accept {
+        let code = reply(account.code_of(&call))?;
+        // Not every system opens a speaker twice.
+        studio.ring(false).await;
+        join(name, code, studio.clone(), account.clone()).await?;
+        guest = studio.id().await;
+    }
+    account.answer_call(&call, guest);
+    Ok(())
+}
+
+/// Let friends in who answered a call, without a knock.
+fn let_friends_in(studio: Studio, account: &Account) {
+    let mut coming = account.coming();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match coming.recv().await {
+                Ok(guest) => {
+                    if let Err(e) = studio.answer(&guest, true).await {
+                        log::warn!("letting a friend in: {e:#}");
+                    }
+                }
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return,
+            }
+        }
+    });
+}
+
 /// Tell the UI whenever the account changes.
-fn follow_account(app: tauri::AppHandle, account: &Account) {
+fn follow_account(app: tauri::AppHandle, studio: Studio, account: &Account) {
     let mut views = account.watch();
     tauri::async_runtime::spawn(async move {
+        #[cfg(desktop)]
+        let mut ringing = 0;
         while views.changed().await.is_ok() {
             let view = views.borrow_and_update().clone();
+            // The window may be behind others, or minimized.
+            #[cfg(desktop)]
+            {
+                let attention = tauri::UserAttentionType::Critical;
+                if view.ringing.len() > ringing
+                    && let Some(window) = app.webview_windows().values().next()
+                {
+                    window.request_user_attention(Some(attention)).ok();
+                }
+                ringing = view.ringing.len();
+            }
+            // One session at a time, and nobody wants a ringtone in a recording.
+            let aloud = !view.ringing.is_empty() && studio.id().await.is_none();
             app.emit("account", view).ok();
+            studio.ring(aloud).await;
         }
     });
 }
@@ -420,6 +526,12 @@ pub fn run() {
             answer_link,
             stop_linking,
             scan_link_code,
+            show_friend_code,
+            add_friend,
+            remove_friend,
+            call_friend,
+            stop_calling,
+            answer_call,
         ])
         .register_asynchronous_uri_scheme_protocol("live", |ctx, request, responder| {
             let studio = ctx.app_handle().state::<Studio>().inner().clone();
@@ -441,7 +553,8 @@ pub fn run() {
                 log::error!("keeping the identity from backups: {e:#}");
             }
             let account = Account::open(identity, is_set("SPACETIME_LOCAL"));
-            follow_account(app.handle().clone(), &account);
+            follow_account(app.handle().clone(), studio.clone(), &account);
+            let_friends_in(studio.clone(), &account);
             tauri::async_runtime::spawn({
                 let account = account.clone();
                 async move { account.keep_in_step().await }
@@ -470,8 +583,10 @@ pub fn run() {
             {
                 api.prevent_exit();
                 let (app, studio) = (app.clone(), app.state::<Studio>().inner().clone());
+                let account = app.state::<Account>().inner().clone();
                 tauri::async_runtime::spawn(async move {
-                    match tokio::time::timeout(EXIT_TIMEOUT, studio.leave()).await {
+                    let leaving = async { tokio::join!(studio.leave(), account.close()).0 };
+                    match tokio::time::timeout(EXIT_TIMEOUT, leaving).await {
                         Ok(Ok(())) => {}
                         Ok(Err(e)) => log::error!("leaving: {e:#}"),
                         Err(_) => log::error!("leaving took too long"),

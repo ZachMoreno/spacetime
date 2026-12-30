@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useAccount } from '../hooks/useAccount'
+import type { Account } from '../lib/account'
 import type { Devices } from '../hooks/useDevices'
 import { ME, studio, type Session, type Snapshot } from '../lib/studio'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
 import { Devices as YourDevices } from './Devices'
+import { Friends } from './Friends'
 import { PastSessions } from './PastSessions'
 import { Picture } from './Picture'
 import { SaveStatus } from './SaveStatus'
@@ -21,8 +22,9 @@ function Or({ children }: { children: string }) {
   )
 }
 
-export function Lobby({ snapshot, waiting, devices, onReopened }: {
+export function Lobby({ snapshot, account, waiting, devices, onReopened }: {
   snapshot: Snapshot
+  account: Account | null
   /** The session we've asked to join. */
   waiting: Session | null
   devices: Devices
@@ -34,15 +36,14 @@ export function Lobby({ snapshot, waiting, devices, onReopened }: {
   const [busy, setBusy] = useState<'host' | 'join' | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const account = useAccount()
-  const [showingDevices, setShowingDevices] = useState(false)
+  const [panel, setPanel] = useState<'devices' | 'friends' | null>(null)
+  const online = account?.friends.filter((f) => f.online).length ?? 0
 
   const level = snapshot.muted ? 0 : snapshot.level
 
   const enter = async (how: 'host' | 'join') => {
     setBusy(how)
     setError(null)
-    localStorage.setItem('name', name.trim())
     try {
       if (how === 'host') await studio.host(name)
       else await studio.join(name, code)
@@ -75,8 +76,16 @@ export function Lobby({ snapshot, waiting, devices, onReopened }: {
           <DeviceProblems devices={devices} snapshot={snapshot} />
         </section>
 
-        {waiting ? <Waiting session={waiting} /> : showingDevices && account ? (
-          <YourDevices view={account} cameraOn={snapshot.camera_on} onClose={() => setShowingDevices(false)} />
+        {waiting ? <Waiting session={waiting} /> : panel === 'devices' && account ? (
+          <YourDevices view={account} cameraOn={snapshot.camera_on} onClose={() => setPanel(null)} />
+        ) : panel === 'friends' && account ? (
+          <Friends
+            view={account}
+            name={name}
+            cameraOn={snapshot.camera_on}
+            onDevices={() => setPanel('devices')}
+            onClose={() => setPanel(null)}
+          />
         ) : <form
           className="flex flex-col gap-4 w-full max-w-md mx-auto pb-3 lg:w-80 lg:shrink-0 lg:my-auto lg:px-3 text-left"
           onSubmit={(e) => {
@@ -90,7 +99,10 @@ export function Lobby({ snapshot, waiting, devices, onReopened }: {
               className="field"
               value={name}
               maxLength={48}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value)
+                localStorage.setItem('name', e.target.value.trim())
+              }}
             />
           </label>
           <button
@@ -123,10 +135,16 @@ export function Lobby({ snapshot, waiting, devices, onReopened }: {
           <SaveStatus snapshot={snapshot} />
           <Or>or edit a past one</Or>
           <PastSessions onReopened={onReopened} />
-          <button type="button" className="btn" disabled={!account} onClick={() => setShowingDevices(true)}>
-            Your devices
-            {account?.current && <span className="font-normal tabular-nums text-(--text)">{account.devices.length}</span>}
-          </button>
+          <div className="flex gap-2">
+            <button type="button" className="btn flex-1" disabled={!account} onClick={() => setPanel('friends')}>
+              Friends
+              {online > 0 && <span className="font-normal tabular-nums text-(--text)">{online} online</span>}
+            </button>
+            <button type="button" className="btn flex-1" disabled={!account} onClick={() => setPanel('devices')}>
+              Your devices
+              {account?.current && <span className="font-normal tabular-nums text-(--text)">{account.devices.length}</span>}
+            </button>
+          </div>
         </form>}
       </div>
     </main>

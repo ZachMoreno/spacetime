@@ -51,6 +51,8 @@ mod past;
 mod pictures;
 mod player;
 mod previews;
+#[cfg(feature = "devices")]
+mod ringtone;
 mod shelf;
 mod video;
 pub use camera::{Camera, CameraName, CameraSystem, locate_helper};
@@ -274,6 +276,8 @@ struct Inner {
     /// The folder of the session we host, or last hosted.
     hosted: Mutex<Option<PathBuf>>,
     player: AsyncMutex<Option<Player>>,
+    #[cfg(feature = "devices")]
+    ringing: AsyncMutex<Option<spacetime_capture::Speakers>>,
     previews: Previews,
     saved: Mutex<Option<Saved>>,
     pace: Pace,
@@ -329,6 +333,8 @@ impl Studio {
             received: Mutex::default(),
             hosted: Mutex::default(),
             player: AsyncMutex::default(),
+            #[cfg(feature = "devices")]
+            ringing: AsyncMutex::default(),
             previews: Previews::default(),
             saved: Mutex::default(),
             pace: Pace::default(),
@@ -603,7 +609,37 @@ impl Studio {
         stopped
     }
 
-    /// As host, let someone who knocked in, or turn them away.
+    /// Ring for a call, or stop. Quiet is no reason to miss one, so a speaker
+    /// that can't be opened is only noted.
+    #[cfg(feature = "devices")]
+    pub async fn ring(&self, on: bool) {
+        let mut ringing = self.0.ringing.lock().await;
+        if !on {
+            *ringing = None;
+        } else if ringing.is_none() && !self.0.options.synthetic {
+            let speaker = self.0.devices.lock().await.choice.speaker.clone();
+            let open = move || {
+                let speakers =
+                    spacetime_capture::Speakers::open(speaker.as_deref(), ringtone::fill);
+                speakers.map_err(anyhow::Error::from)
+            };
+            match blocking(open).await {
+                Ok(open) => *ringing = Some(open),
+                Err(e) => log::warn!("ringing: {e:#}"),
+            }
+        }
+    }
+
+    #[cfg(not(feature = "devices"))]
+    pub async fn ring(&self, _: bool) {}
+
+    /// Which guest of the session we are.
+    pub async fn id(&self) -> Option<String> {
+        let session = self.0.session.lock().await;
+        session.as_ref().map(|s| s.node.id().to_string())
+    }
+
+    /// As host, let someone in, or turn them away. They needn't have knocked yet.
     pub async fn answer(&self, id: &str, admit: bool) -> Result<()> {
         let session = self.0.session.lock().await;
         let session = session.as_ref().context("Not in a session.")?;

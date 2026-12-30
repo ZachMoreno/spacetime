@@ -53,16 +53,23 @@ them again.
 
 ## Friends, calls and knocking
 
-- A friend is a permanent id plus their latest device list. Both sides must agree.
-- You are online when any of your devices has Spacetime open. Friends' apps check
-  directly with each other.
-- Calling starts a normal session and sends its code to all of the friend's open
-  devices. The first to answer stops the others ringing. They don't need to knock:
-  the host invited them.
-- Sessions keep using a fresh key each time. A friend who knocks proves who they
-  are, so the host sees a confirmed name rather than whatever was typed.
-- Your phone can join your own session as a second camera, with its microphone and
-  speaker off. It appears as you.
+- A friend is a permanent id plus their latest device list. Both sides must agree:
+  one shows a code, the other enters it, and the first says yes to whoever it is.
+- You are online when any of your devices has Spacetime open. Friends' apps keep a
+  connection to each other, through a relay only, so they don't learn your network
+  address by it. They do see your devices' names.
+- Your devices share your friends. Recovery words alone don't bring them back:
+  link a device that still has them.
+- Removing a friend isn't announced to them. They see you as offline.
+- Calling starts a normal session, or uses the one you host, and sends its code to
+  all of the friend's open devices. The first to answer stops the others ringing.
+  They don't need to knock: the host invited them. A phone only rings while
+  Spacetime is open on it.
+- Sessions keep using a fresh key each time.
+- Not built yet: a friend who knocks proves who they are, so the host sees a
+  confirmed name rather than whatever was typed.
+- Not built yet: your phone can join your own session as a second camera, with its
+  microphone and speaker off. It appears as you.
 
 ## What moves between your devices
 

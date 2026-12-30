@@ -10,14 +10,41 @@ export interface Device {
   this: boolean
 }
 
-/** How far linking has got. */
+export interface Friend {
+  person: string
+  name: string
+  /** Has Spacetime open on some device. */
+  online: boolean
+}
+
+export interface Calling {
+  person: string
+  name: string
+  state: 'ringing' | 'declined' | 'unanswered'
+}
+
+/** A friend who is calling. */
+export interface Ring {
+  call: string
+  name: string
+}
+
+export interface Code {
+  code: string
+  qr: { size: number; path: string }
+}
+
+/** How far linking a device has got, or adding a friend. */
 export type Linking =
-  | { at: 'showing'; code: string; qr: { size: number; path: string } }
+  | ({ at: 'showing' } & Code)
   | { at: 'finding' }
   /** `name` is the new device's, on the other one. */
   | { at: 'comparing'; digits: string; name: string | null }
   | { at: 'finishing' }
   | { at: 'linked' }
+  /** Someone with our code would like to be friends. */
+  | { at: 'asked'; name: string }
+  | { at: 'added'; name: string }
   | { at: 'failed'; why: string }
 
 export interface Account {
@@ -28,6 +55,9 @@ export interface Account {
   current: boolean
   problem: string | null
   linking: Linking | null
+  friends: Friend[]
+  calling: Calling | null
+  ringing: Ring[]
 }
 
 export const account = {
@@ -39,11 +69,19 @@ export const account = {
   /** For another device to link this one. */
   showCode: (device: string) => invoke<void>('show_link_code', { device }),
   link: (code: string) => invoke<void>('link_device', { code }),
-  /** Whether both devices show the same digits. */
+  /** Whether both devices show the same digits, or to be friends. */
   answer: (matches: boolean) => invoke<void>('answer_link', { matches }),
   stop: () => invoke<void>('stop_linking'),
   /** A code our own camera can see just now. */
   scan: (viewer: number) => invoke<string | null>('scan_link_code', { viewer }),
+  /** For someone to become a friend with, who will know us as `name`. */
+  showFriendCode: (name: string) => invoke<void>('show_friend_code', { name }),
+  addFriend: (code: string, name: string) => invoke<void>('add_friend', { code, name }),
+  removeFriend: (person: string) => invoke<void>('remove_friend', { person }),
+  /** To the session we're hosting, or a new one. */
+  call: (person: string, name: string) => invoke<void>('call_friend', { person, name }),
+  stopCalling: () => invoke<void>('stop_calling'),
+  answerCall: (call: string, accept: boolean, name: string) => invoke<void>('answer_call', { call, accept, name }),
 }
 
 /** What to call this device, until its owner says otherwise. */

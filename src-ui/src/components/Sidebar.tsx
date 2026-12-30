@@ -1,6 +1,7 @@
 import { ListVideo, MessageCircle, UserPlus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useChat } from '../hooks/useChat'
+import type { Account } from '../lib/account'
 import type { Session, Snapshot } from '../lib/studio'
 import { Chat } from './Chat'
 import { FileList } from './FileList'
@@ -18,11 +19,13 @@ const onTouch = () => window.matchMedia('(hover: none)').matches
 /** The rail at the window's edge, and the panels it opens. */
 export function Sidebar({
   snapshot,
+  account,
   session,
   editing,
   onEdit,
 }: {
   snapshot: Snapshot
+  account: Account | null
   session: Session
   /** Which recording is open in the editor. */
   editing: number | null
@@ -146,7 +149,7 @@ export function Sidebar({
           }}
         >
           <section id="panel-invite" role="tabpanel" aria-labelledby="tab-invite" inert={panel !== 'invite'}>
-            <Invite session={session} />
+            <Invite session={session} account={account} />
           </section>
           <section id="panel-recordings" role="tabpanel" aria-labelledby="tab-recordings" inert={panel !== 'recordings'}>
             <div className="flex-1 min-h-0 overflow-auto p-4 flex flex-col gap-3 text-left">
