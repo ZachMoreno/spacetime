@@ -20,14 +20,19 @@ jobs:
           gh run download 52840934068 -n spacetime-macos-x86_64 -D packaged
           hdiutil attach -nobrowse -mountpoint "$PWD/disk" "$(find packaged -name '*.dmg')" <<<Y >/dev/null
           cp -R disk/Spacetime.app .
-      - name: Record and edit, five times
+      - name: Measure the helper
         run: |
+          sysctl -n machdep.cpu.brand_string hw.ncpu
+          export SPACETIME_ENCODER_PATTERN=1280x720@10
+          for many in 1 3 1 3; do echo "== $many at once"; python3 measure.py Spacetime.app/Contents/Resources/spacetime-encoder $many 2>&1; done
+      - name: Record and edit, three times
+        run: |
+          export SPACETIME_ENCODER=$PWD/Spacetime.app/Contents/Resources/spacetime-encoder SPACETIME_ENCODER_PATTERN=1280x720@10 SPACETIME_KEEP=$PWD/kept
           mkdir -p kept
-          export SPACETIME_ENCODER=$PWD/Spacetime.app/Contents/Resources/spacetime-encoder SPACETIME_ENCODER_PATTERN=1280x720@10
           cargo test --release -p spacetime-session --test studio --no-run
-          for n in 1 2 3 4 5; do
-            mkdir -p kept/$n
-            SPACETIME_KEEP=$PWD/kept/$n RUST_LOG=debug cargo test --release -p spacetime-session --test studio editing > kept/$n/log.txt 2>&1 && echo "$n ok" || echo "$n failed"
+          for n in 1 2 3; do
+            mkdir -p kept/$n/files
+            TMPDIR=$PWD/kept/$n/files RUST_LOG=info cargo test --release -p spacetime-session --test studio editing > kept/$n/log.txt 2>&1 && echo "$n ok" || echo "$n failed"
           done
       - uses: actions/upload-artifact@v4
         if: always()

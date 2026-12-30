@@ -306,7 +306,10 @@ async fn a_session_from_hello_to_everyones_files() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn editing_what_was_recorded() {
-    let dirs: [_; 3] = std::array::from_fn(|_| tempfile::tempdir().unwrap());
+    let mut dirs: [_; 3] = std::array::from_fn(|_| tempfile::tempdir().unwrap());
+    if std::env::var_os("SPACETIME_KEEP").is_some() {
+        dirs.iter_mut().for_each(|d| d.disable_cleanup(true));
+    }
     let host = studio(dirs[0].path()).await;
     let ana = studio(dirs[1].path()).await;
     let ben = studio(dirs[2].path()).await;
@@ -354,7 +357,7 @@ async fn editing_what_was_recorded() {
     for lane in &editor.lanes {
         let after = lane.ends - hana.ends;
         assert!((-1.0..1.0 + lag).contains(&after), "{lag}: {editor:#?}");
-        assert_eq!(lane.video.is_some(), encoder().is_some());
+        assert_eq!(lane.video.is_some(), encoder().is_some(), "{editor:#?}");
     }
 
     // Hana alone, then only the end of Ben, moved to follow her.
