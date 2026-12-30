@@ -569,6 +569,13 @@ void spacetime_phone_start(void (*answered)(void), void (*resumed)(void)) {
                   usingBlock:^(NSNotification *note) {
                     resumeAudio();
                   }];
+  // Scene-based apps may become active without the old application delegate callback.
+  [center addObserverForName:UISceneDidActivateNotification
+                      object:nil
+                       queue:NSOperationQueue.mainQueue
+                  usingBlock:^(NSNotification *note) {
+                    resumeAudio();
+                  }];
   [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
                            completionHandler:^(BOOL microphone) {
                              activateAudio();
