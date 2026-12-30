@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Technology: how Spacetime works</title>
+<meta name="description" content="How Spacetime records everyone on their own device, connects people without a media server, and gets every file to the host intact.">
+<meta name="theme-color" content="#0c1318">
+<meta property="og:title" content="How Spacetime works">
+<meta property="og:description" content="One microphone, two paths: a live call that can afford to lose sound, and a recording that can’t.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/technology.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="draw.js" defer></script>
+<script src="technology.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="./" aria-label="Spacetime, home"><img src="wordmark.png" alt="" width="132" height="27"></a>
+  <nav aria-label="Main">
+    <a href="technology.html" aria-current="page">Technology</a>
+    <a href="./#get">Download</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="fork">
+  <h1>One voice, two paths.</h1>
+  <p class="lead">Your microphone is opened once and split in two. One copy is for talking right now. The other is for keeping, and nothing that happens to the first can reach it.</p>
+  <div class="fork-view">
+    <canvas id="fork" role="img" aria-label="A voice splits in two. The upper path is cut into packets, some of which go missing. The lower path is unbroken."></canvas>
+    <div class="path path-call"><h2>The call</h2><p>Echo and noise are removed, then Opus squeezes the sound into 20 millisecond packets. Speed matters most, so a lost packet is never waited for.</p></div>
+    <div class="path path-take"><h2>The recording</h2><p>Untouched sound goes straight to a WAV file on your own disk. The network isn’t involved, so it can’t get in the way.</p></div>
+  </div>
+</section>
+
+<section class="mesh" aria-labelledby="mesh-title">
+  <div class="mesh-text">
+    <h2 id="mesh-title">Everyone calls everyone.</h2>
+    <p>There’s no media server. Each person holds a direct, encrypted connection to every other person, using <a href="https://www.iroh.computer">iroh</a> and QUIC. The session code is simply the host’s address on that network, and the host introduces guests to each other.</p>
+    <p>When two people can’t reach each other directly, a public relay passes their encrypted traffic along without being able to read it.</p>
+    <div class="stepper" role="group" aria-label="People on the call">
+      <button class="button ink" id="fewer" type="button" aria-label="Remove a person">−</button>
+      <output id="mesh-count">4 people</output>
+      <button class="button ink" id="more" type="button" aria-label="Add a person">+</button>
+    </div>
+    <p id="mesh-say" role="status"></p>
+  </div>
+  <canvas id="mesh" role="img" aria-label="People arranged in a circle, each connected to all the others. Recordings flow from the guests to the host."></canvas>
+</section>
+
+<section class="fails" aria-labelledby="fails-title">
+  <h2 id="fails-title">Built for bad networks.</h2>
+  <p>Each kind of data gets the transport that fails the right way for it. Late speech is useless, but a late recording is fine as long as all of it arrives.</p>
+  <table>
+    <thead><tr><th scope="col">What</th><th scope="col">How it travels</th><th scope="col">When the network struggles</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Voice</th><td>Opus in QUIC datagrams. Each one also carries the 20 milliseconds before it.</td><td>A single loss is repaired from the next packet. Longer ones are smoothed over.</td></tr>
+      <tr><th scope="row">Video</th><td>H.264 at 640 pixels, in a fresh stream from every keyframe.</td><td>Anyone who falls behind skips ahead to now, so nobody watches the past.</td></tr>
+      <tr><th scope="row">Chat</th><td>One reliable stream, shared with mute and recording status.</td><td>Everyone sends what they said again to whoever reconnects.</td></tr>
+      <tr><th scope="row">Recordings</th><td>Hashed pieces, on a connection of their own.</td><td>They wait, slow down to make room for the call, and carry on where they stopped.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="pieces" aria-labelledby="pieces-title">
+  <div class="pieces-head">
+    <h2 id="pieces-title">Every piece is checked.</h2>
+    <p>Recordings travel in 256 KB pieces, each named by its BLAKE3 hash. The host hashes what arrives, and confirms it only if the two match. Press a piece to flip a single bit on its way.</p>
+  </div>
+  <div class="grid" id="pieces"></div>
+  <p id="pieces-say" role="status">These hashes are real, worked out by this page from the shapes you see.</p>
+</section>
+
+<section class="crash" aria-labelledby="crash-title">
+  <h2 id="crash-title">Pull the power cord. You’ll lose about a second.</h2>
+  <dl>
+    <div><dt>Files are always playable</dt><dd>Sound and video are added straight to their final WAV and MP4 files, which are brought up to date every second. There’s no export step that can fail.</dd></div>
+    <div><dt>The camera has its own process</dt><dd>On computers, video capture and FFmpeg run in a separate helper. If a camera driver crashes, you lose the picture and keep the sound.</dd></div>
+    <div><dt>Recording never waits</dt><dd>Uploads read finished pieces back from the disk. An outage can last an hour without using up memory or dropping a word.</dd></div>
+    <div><dt>Nothing is overwritten</dt><dd>Every recording has its own name, and files are only ever created. No take can replace another.</dd></div>
+  </dl>
+</section>
+
+<section class="stack" aria-labelledby="stack-title">
+  <h2 id="stack-title">What it’s made of</h2>
+  <ul>
+    <li><b>Rust</b> <span>for calls, recording and transfers</span></li>
+    <li><b>iroh</b> <span>for connections between people</span></li>
+    <li><b>Opus</b> <span>for voice on the call</span></li>
+    <li><b>FFmpeg</b> <span>for recording video on computers</span></li>
+    <li><b>BLAKE3</b> <span>for checking every piece</span></li>
+    <li><b>Tauri and React</b> <span>for the interface</span></li>
+  </ul>
+</section>
+
+<section class="limits" aria-labelledby="limits-title">
+  <h2 id="limits-title">Where it stops.</h2>
+  <ul>
+    <li>Calls hold up to eight people but suit two to four, because everyone uploads to everyone.</li>
+    <li>Sound is recorded raw. Video is compressed to H.264, so unlike the sound it isn’t untouched.</li>
+    <li>If a guest quits the app mid-upload, the rest won’t send itself later. The guest still has the complete files.</li>
+    <li>Anyone with a session’s code can join it, so share it like a meeting link.</li>
+  </ul>
+  <p><a class="button" href="https://github.com/ZachMoreno/spacetime/blob/main/ARCHITECTURE.md">Read the full architecture</a></p>
+</section>
+</main>
+
+<footer>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <nav aria-label="More">
+    <a href="https://github.com/ZachMoreno/spacetime">Source code</a>
+    <a href="./">Home</a>
+    <a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a>
+    <a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a>
+  </nav>
+  <p>This page sets no cookies and loads nothing from anyone else.</p>
+</footer>
+</body>
+</html>
