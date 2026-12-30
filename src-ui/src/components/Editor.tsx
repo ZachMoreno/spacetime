@@ -232,7 +232,7 @@ function Stage({ lanes, looks, edit, time }: { lanes: Lane[]; looks: Look[]; edi
             )}
             {!seen && clip && <VoiceBars level={edit.muted.includes(lane.id) ? 0 : heard(lane, looks[i], then)} />}
             {!clip && <span className="text-sm text-white/40">{lane.person}</span>}
-            {clip && <span className="badge left-2 bottom-2 px-2.5! py-1! rounded-full! text-xs">{lane.person}</span>}
+            {clip && <span className="badge left-2 bottom-2 px-2.5! py-1! rounded-(--round)! text-xs">{lane.person}</span>}
           </div>
         )
       })}

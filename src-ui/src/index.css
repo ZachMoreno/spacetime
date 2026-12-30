@@ -11,6 +11,8 @@
   --accent-border: rgba(43, 58, 69, 0.5);
   --primary: #1c262d;
   --on-primary: #fff;
+  --rec: #1c262d;
+  --on-rec: #fff;
   --social-bg: rgba(244, 243, 236, 0.5);
   --shadow:
     rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
@@ -18,6 +20,11 @@
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
+
+  /* Of buttons and fields, of panels, and of pills. */
+  --corner: 8px;
+  --corner-lg: 12px;
+  --round: 9999px;
 
   font: 16px/145% var(--sans);
   letter-spacing: 0.18px;
@@ -43,6 +50,8 @@
     --accent-border: rgba(184, 199, 211, 0.5);
     --primary: #f3f4f6;
     --on-primary: #11181d;
+    --rec: #f3f4f6;
+    --on-rec: #11181d;
     --social-bg: rgba(47, 48, 58, 0.5);
     --shadow:
       rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
@@ -112,7 +121,7 @@ code {
     width: 100%;
     padding: 8px 12px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--corner);
     background: var(--code-bg);
     color: var(--text-h);
     font-size: 14px;
@@ -125,7 +134,7 @@ code {
     gap: 8px;
     padding: 8px 14px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--corner);
     background: var(--code-bg);
     color: var(--text-h);
     font-size: 14px;
@@ -160,7 +169,7 @@ code {
     gap: 8px;
     padding: 6px;
     border: 1px solid var(--border);
-    border-radius: 9999px;
+    border-radius: var(--round);
     background: var(--bg);
     box-shadow: var(--shadow);
   }
@@ -172,7 +181,7 @@ code {
     justify-content: center;
     width: 40px;
     height: 40px;
-    border-radius: 9999px;
+    border-radius: var(--round);
     color: var(--text-h);
     cursor: pointer;
 
@@ -193,7 +202,7 @@ code {
     left: 6px;
     width: 40px;
     height: 40px;
-    border-radius: 9999px;
+    border-radius: var(--round);
     background: var(--accent-bg);
     pointer-events: none;
     transition: 250ms cubic-bezier(0.3, 0.7, 0.2, 1);
@@ -210,7 +219,7 @@ code {
     width: min(288px, 70vw);
     padding: 12px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--corner-lg);
     background: var(--bg);
     box-shadow: var(--shadow);
     text-align: left;
@@ -218,7 +227,7 @@ code {
 
   .controls .btn,
   .rail .btn {
-    border-radius: 9999px;
+    border-radius: var(--round);
   }
 
   .btn-primary {
@@ -227,16 +236,22 @@ code {
     color: var(--on-primary);
   }
 
+  .btn-rec {
+    background: var(--rec);
+    border-color: transparent;
+    color: var(--on-rec);
+  }
+
   .upload-progress {
     accent-color: white;
     appearance: none;
     border: none;
-    border-radius: 9999px;
+    border-radius: var(--round);
     overflow: hidden;
     background: #ffffff40;
-    &::-webkit-progress-bar { background: #ffffff40; border-radius: 9999px; }
-    &::-webkit-progress-value { background: white; border-radius: 9999px; }
-    &::-moz-progress-bar { background: white; border-radius: 9999px; }
+    &::-webkit-progress-bar { background: #ffffff40; border-radius: var(--round); }
+    &::-webkit-progress-value { background: white; border-radius: var(--round); }
+    &::-moz-progress-bar { background: white; border-radius: var(--round); }
   }
 
   .btn-danger {
@@ -267,7 +282,7 @@ code {
       min-width: 0;
       height: 30px;
       padding: 0 10px;
-      border-radius: 9999px;
+      border-radius: var(--round);
       font-size: 13px;
       font-weight: 500;
       cursor: pointer;
@@ -286,7 +301,7 @@ code {
   .pill-tabs-highlight {
     position: absolute;
     inset: 0 auto 0 0;
-    border-radius: 9999px;
+    border-radius: var(--round);
     background: var(--accent-bg);
     transition: transform 300ms cubic-bezier(0.3, 0.7, 0.2, 1);
   }
@@ -314,7 +329,7 @@ code {
   .unread {
     min-width: 18px;
     padding: 0 5px;
-    border-radius: 9999px;
+    border-radius: var(--round);
     background: #dc2626;
     color: #fff;
     font-size: 11px;
@@ -363,7 +378,7 @@ code {
     width: 100%;
     aspect-ratio: 16 / 9;
     overflow: hidden;
-    border-radius: 12px;
+    border-radius: var(--corner-lg);
     background: #1f1f1f;
     box-shadow: 0 0 0 1px var(--border);
     transition: box-shadow 120ms;
@@ -436,7 +451,7 @@ code {
     min-width: 34px;
     height: 34px;
     padding: 0 8px;
-    border-radius: 9999px;
+    border-radius: var(--round);
     color: var(--text-h);
     font-size: 13px;
     font-weight: 500;
@@ -459,7 +474,7 @@ code {
     position: absolute;
     inset-block: 4px;
     overflow: hidden;
-    border-radius: 8px;
+    border-radius: var(--corner);
     background: var(--clip);
     color: #fff;
     cursor: grab;
@@ -514,7 +529,7 @@ code {
     align-items: center;
     gap: 6px;
     padding: 4px 8px;
-    border-radius: 8px;
+    border-radius: var(--corner);
     background: rgb(0 0 0 / 0.6);
     color: #fff;
   }

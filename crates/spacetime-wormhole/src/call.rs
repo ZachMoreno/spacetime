@@ -129,6 +129,9 @@ pub struct PeerLink {
     pub rtt: Duration,
     /// Through a relay rather than a direct path.
     pub relayed: bool,
+    /// Packets sent to them so far, and how many of those were lost.
+    pub sent: u64,
+    pub lost: u64,
     /// Their clock minus ours, in microseconds, once measured.
     pub clock_offset_us: Option<i64>,
     /// Their app is recent enough to have a chat.
@@ -437,11 +440,14 @@ impl Call {
             .map(|(id, p)| {
                 let paths = p.conn.paths();
                 let path = paths.iter().find(|path| path.is_selected());
+                let stats = p.conn.stats();
                 PeerLink {
                     peer: *id,
                     name: p.name.clone(),
                     rtt: path.as_ref().map(|p| p.rtt()).unwrap_or_default(),
                     relayed: path.is_some_and(|p| p.is_relay()),
+                    sent: stats.udp_tx.datagrams,
+                    lost: stats.lost_packets,
                     clock_offset_us: p.clock.lock().unwrap().offset_us(),
                     chats: p.chats,
                 }

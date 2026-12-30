@@ -183,7 +183,7 @@ export function Chat({ messages, session, autoFocus }: {
           <textarea
             ref={input}
             autoFocus={autoFocus}
-            className="field flex-1 min-w-0 resize-none rounded-[20px]! leading-5"
+            className="field flex-1 min-w-0 resize-none rounded-[min(20px,var(--round))]! leading-5"
             rows={1}
             value={draft}
             maxLength={MAX_LENGTH}
@@ -197,7 +197,7 @@ export function Chat({ messages, session, autoFocus }: {
               send()
             }}
           />
-          <button className="btn btn-primary h-[38px] w-[38px] shrink-0 p-0! rounded-full!" aria-label="Send" title="Send" disabled={!draft.trim()}>
+          <button className="btn btn-primary h-[38px] w-[38px] shrink-0 p-0! rounded-(--round)!" aria-label="Send" title="Send" disabled={!draft.trim()}>
             <SendHorizontal size={16} />
           </button>
         </div>

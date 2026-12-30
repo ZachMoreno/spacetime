@@ -7,7 +7,14 @@ export interface Progress {
   total_bytes: number
 }
 
-export interface Person {
+/** How good a connection is. */
+export interface Link {
+  rtt_ms: number
+  relayed: boolean
+  loss: number
+}
+
+export interface Person extends Link {
   id: string
   name: string
   is_host: boolean
@@ -17,9 +24,6 @@ export interface Person {
   camera_on: boolean
   recording: boolean
   devices: { kind: string; name: string }[]
-  rtt_ms: number
-  relayed: boolean
-  loss: number
   /** Their app is recent enough to have a chat. */
   chats: boolean
 }
@@ -41,6 +45,8 @@ export interface Session {
   name: string
   over: boolean
   people: Person[]
+  /** Your own, while there's someone to measure it with. */
+  link: Link | null
   /** Changes whenever the chat does. */
   chat_revision: number
 }

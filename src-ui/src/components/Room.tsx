@@ -1,7 +1,7 @@
 import { Crown, MicOff } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Devices } from '../hooks/useDevices'
-import { clock, initials, loudness, ME, studio, unfinished, type Person, type Session, type Snapshot } from '../lib/studio'
+import { clock, initials, loudness, ME, studio, unfinished, type Link, type Person, type Session, type Snapshot } from '../lib/studio'
 import { Avatar } from './Avatar'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
 import { Picture } from './Picture'
@@ -11,12 +11,12 @@ import { VoiceBars } from './VoiceBars'
 import { VuMeter } from './VuMeter'
 
 /** Bars out of three, and the numbers behind them. */
-function LinkBars({ person }: { person: Person }) {
-  const { rtt_ms, loss, relayed } = person
+function LinkBars({ link, mine = false }: { link: Link; mine?: boolean }) {
+  const { rtt_ms, loss, relayed } = link
   const bars = rtt_ms > 350 || loss > 0.1 ? 1 : rtt_ms > 150 || loss > 0.03 ? 2 : 3
-  const title = `${rtt_ms} ms, ${(loss * 100).toFixed(1)}% lost, ${relayed ? 'via relay' : 'direct'}`
+  const title = `${rtt_ms} ms, ${(loss * 100).toFixed(1)}% ${mine ? 'of what you send ' : ''}lost, ${relayed ? 'via relay' : 'direct'}`
   return (
-    <span className="flex items-end gap-px" title={title} aria-label={`Connection: ${title}`}>
+    <span className="flex items-end gap-px" title={title} aria-label={`${mine ? 'Your connection' : 'Connection'}: ${title}`}>
       {[1, 2, 3].map((i) => (
         <span
           key={i}
@@ -82,10 +82,12 @@ interface TileProps {
   timed?: boolean
   mirrored?: boolean
   person?: Person
+  /** Your own connection, on your own tile. */
+  link?: Link | null
   className?: string
 }
 
-function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, person, className = '' }: TileProps) {
+function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, person, link, className = '' }: TileProps) {
   const away = person !== undefined && !person.connected
   const talking = !muted && loudness(level) > 0.4
   const mic = person?.devices.find((d) => d.kind === 'audio')?.name
@@ -114,15 +116,16 @@ function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, pe
           {timed && <Elapsed />}
         </div>
       )}
-      <div className="badge left-3 bottom-3 max-w-[calc(100%-24px)] px-3! rounded-full! text-sm" title={mic}>
+      <div className="badge left-3 bottom-3 max-w-[calc(100%-24px)] px-3! rounded-(--round)! text-sm" title={mic}>
         {muted && <MicOff size={14} className="text-red-400" aria-label="Muted" />}
         {person?.is_host && <Crown size={14} aria-label="Host" />}
         {person ? <span className="truncate max-w-48">{name}</span> : <OwnName name={name} />}
-        {person && !away && <LinkBars person={person} />}
+        {person && !away && <LinkBars link={person} />}
+        {!person && link && <LinkBars link={link} mine />}
       </div>
       {(cameraOn || away) && (
         // A narrow tile only has room for the name.
-        <div className="badge right-3 bottom-3 px-3! rounded-full! hidden! @3xs:flex!">
+        <div className="badge right-3 bottom-3 px-3! rounded-(--round)! hidden! @3xs:flex!">
           <VuMeter level={muted ? 0 : level} />
         </div>
       )}
@@ -263,6 +266,7 @@ export function Room({
               // The host's is on the stop button.
               timed={!hosting}
               mirrored={devices.facingMe}
+              link={session.link}
               className={last}
             />
           </div>
@@ -281,7 +285,7 @@ export function Room({
           <DeviceControls devices={devices} snapshot={snapshot} />
           {hosting ? (
             <button
-              className={`btn h-10 ${recording ? 'btn-danger' : 'btn-primary'}`}
+              className={`btn h-10 ${recording ? 'btn-danger' : 'btn-rec'}`}
               aria-label={recording ? 'Stop recording' : 'Record everyone'}
               title={recording ? 'Stop recording' : 'Record everyone'}
               disabled={busy}
