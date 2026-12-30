@@ -14,6 +14,8 @@
 
 **Local-first, native multi-track recorder for podcasts, interviews, and shows.**
 
+[See it in action](https://zachmoreno.github.io/spacetime/)
+
 Every mic, every camera, every screen. Captured as separate raw tracks on each participant's own machine. No cloud storage. No subscriptions. No browser.
 
 <!-- demo gif -->
@@ -151,7 +153,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for full dev setup.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — system design and invariants
 - [CONTRIBUTING.md](CONTRIBUTING.md) — dev setup, MSRV policy, sad-path-first project value
-- [docs/](docs/) — full documentation (served via GitHub Pages)
+- [docs/](docs/) — the original specification, and brand assets
+- [site/](site/) — [the website](https://zachmoreno.github.io/spacetime/): plain HTML, published when `main` changes
 
 ## Sponsors
 

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spacetime: record people anywhere, at full quality</title>
+<meta name="description" content="A free, open source app for recording podcasts and interviews with people anywhere. Everyone is recorded on their own device, and the files go straight to the host.">
+<meta name="theme-color" content="#0c1318">
+<meta property="og:title" content="Spacetime">
+<meta property="og:description" content="Far apart. Recorded up close. Free, open source recording for podcasts and interviews.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="#top" aria-label="Spacetime, back to top"><img src="wordmark.png" alt="" width="162" height="30"></a>
+  <nav aria-label="Main">
+    <a href="#get">Get it</a>
+    <a href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="fold" id="top">
+  <div class="fold-view">
+    <canvas id="wormhole" aria-hidden="true"></canvas>
+    <h1><span class="far">Far apart.</span> <span class="near">Recorded up close.</span></h1>
+    <div class="fold-foot">
+      <p>Talk live with people anywhere. Spacetime records each of them on their own device, at full quality, and sends the files straight to you.</p>
+      <div class="actions">
+        <a class="button" href="#get">Get the preview</a>
+        <button class="button quiet" id="voice" type="button" aria-pressed="false">Try it with your voice</button>
+      </div>
+      <p class="note" id="voice-note" role="status"></p>
+    </div>
+  </div>
+</section>
+
+<section class="cut" aria-labelledby="cut-title">
+  <div class="cut-head">
+    <h2 id="cut-title">Cut the connection. Keep the recording.</h2>
+    <p>The live call is only for talking. Each person’s real recording is made on their own device, so bad Wi‑Fi can’t touch it. Go on, pull the plug on Jonas.</p>
+  </div>
+  <div class="lanes">
+    <div class="lane"><h3>What you hear on the call</h3><canvas data-lane="call" role="img" aria-label="Jonas’s voice on the live call. It goes silent while Jonas is disconnected."></canvas></div>
+    <div class="lane"><h3>What Jonas’s laptop records</h3><canvas data-lane="local" role="img" aria-label="Jonas’s own recording. It never stops."></canvas></div>
+    <div class="lane"><h3>What has reached you</h3><canvas data-lane="host" role="img" aria-label="Your copy of the recording. It pauses while Jonas is disconnected, then catches up."></canvas></div>
+  </div>
+  <div class="cut-foot">
+    <button class="button ink" id="plug" type="button">Cut Jonas off</button>
+    <p id="plug-state" role="status">Jonas is connected.</p>
+  </div>
+</section>
+
+<section class="app" aria-labelledby="app-title">
+  <div class="app-head">
+    <h2 id="app-title">Every voice on its own track.</h2>
+    <p>Watch everyone’s recordings arrive while you talk. When you stop, click anywhere on one to hear it from there. What you’re left with is a folder of ordinary WAV and MP4 files, ready for any editor.</p>
+  </div>
+  <div class="shots">
+    <img class="shot-desk" src="app.webp" width="2720" height="1640" loading="lazy" alt="Spacetime on a computer: three people on a call shown as sound bars, with a list of each person’s recordings beside them.">
+    <figure class="shot-phone">
+      <img src="phone.webp" width="1170" height="2400" loading="lazy" alt="Spacetime on a phone, showing the session’s chat with emoji reactions.">
+    </figure>
+  </div>
+</section>
+
+<section class="how" aria-labelledby="how-title">
+  <h2 id="how-title">Send a code. Press Rec.</h2>
+  <ol>
+    <li><h3>Start a session</h3><p>You get a code. Send it to up to seven people. Nobody needs an account.</p></li>
+    <li><h3>Talk</h3><p>Everyone connects directly to everyone else, with voice, video and chat. If a direct path isn’t possible, a relay passes along encrypted traffic it can’t read.</p></li>
+    <li><h3>Record</h3><p>One button starts every microphone and camera. Files stream to you as they’re made, and everyone keeps a copy of their own.</p></li>
+  </ol>
+</section>
+
+<section class="none" aria-labelledby="none-title">
+  <h2 id="none-title" class="none-title">What we left out</h2>
+  <ul>
+    <li>No cloud.</li>
+    <li>No account.</li>
+    <li>No subscription.</li>
+    <li>No browser tab.</li>
+    <li>No processing.</li>
+  </ul>
+  <p>Your recordings are exactly what the devices captured. They live on your machines and nowhere else. The code is open under Apache 2.0.</p>
+</section>
+
+<section class="get" id="get" aria-labelledby="get-title">
+  <div class="get-head">
+    <h2 id="get-title">Get in early.</h2>
+    <p>Spacetime is a young preview, so expect rough edges. Tell us about them on <a href="https://github.com/ZachMoreno/spacetime/issues">GitHub</a>.</p>
+  </div>
+  <div class="ways">
+    <a class="way" href="https://github.com/ZachMoreno/spacetime/releases?q=Android&amp;expanded=true"><h3>Android</h3><p>Download the APK and open it on your phone. For Android 10 or later.</p><span>Download</span></a>
+    <a class="way" href="https://github.com/ZachMoreno/spacetime/releases?q=iPhone&amp;expanded=true"><h3>iPhone</h3><p>Experimental. Install it from a Mac with Xcode. For iOS 15 or later.</p><span>Download</span></a>
+    <a class="way" href="https://github.com/ZachMoreno/spacetime#building-from-source"><h3>Mac, Linux and Windows</h3><p>Build it from source. There are no installers yet.</p><span>Instructions</span></a>
+  </div>
+</section>
+</main>
+
+<footer>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <nav aria-label="More">
+    <a href="https://github.com/ZachMoreno/spacetime">Source code</a>
+    <a href="https://github.com/ZachMoreno/spacetime/blob/main/ARCHITECTURE.md">How it works inside</a>
+    <a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a>
+    <a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a>
+  </nav>
+  <p>This page sets no cookies and loads nothing from anyone else.</p>
+</footer>
+</body>
+</html>
