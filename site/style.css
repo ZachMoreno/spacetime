@@ -202,6 +202,8 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
 /* The pricing page. */
 .price { padding: clamp(150px, 27vh, 300px) var(--edge) clamp(20px, 5vh, 60px); }
 .price h1 { font-size: 18.6vw; line-height: 0.86; white-space: nowrap; }
+.terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20em), 1fr)); gap: 24px clamp(32px, 6vw, 100px); max-width: 66em; margin-top: clamp(48px, 7vw, 110px); }
+.terms p { max-width: 32em; margin: 0; }
 
 @media (max-width: 800px) {
   .bar img { width: clamp(68px, 25vw, 100px); height: auto; }
