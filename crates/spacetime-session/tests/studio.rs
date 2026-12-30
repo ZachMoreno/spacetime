@@ -304,7 +304,9 @@ async fn editing_what_was_recorded() {
         clip.span = spacetime_session::Span { at, from, to };
         clip
     };
-    let end = bens.ends - 0.2;
+    // A busy computer can't be relied on to end both at once.
+    let ends = [&bens.sound, &bens.video].into_iter().flatten();
+    let end = ends.map(|t| t.starts + t.seconds).fold(f64::MAX, f64::min) - 0.2;
     let edit = Edit {
         clips: vec![clip(0, 0.0, 0.6, 1.6), clip(2, 1.5, end - 0.5, end)],
         muted: Vec::new(),
@@ -353,7 +355,8 @@ async fn editing_what_was_recorded() {
             .map(|b| f32::from_le_bytes(b.try_into().unwrap()).abs())
             .fold(0.0, f32::max)
     };
-    assert!(loudest(0.1, 0.9) > 0.05 && loudest(1.6, 1.9) > 0.05);
+    let heard = [loudest(0.1, 0.9), loudest(1.6, 1.9)];
+    assert!(heard.iter().all(|l| *l > 0.05), "{heard:?} {editor:#?}");
     assert_eq!(loudest(1.01, 1.49), 0.0);
 
     let nothing = Edit::default();
