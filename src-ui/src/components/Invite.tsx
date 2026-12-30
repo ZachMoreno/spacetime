@@ -39,29 +39,29 @@ export function Invite({ session }: { session: Session }) {
 
   return (
     <div className="flex-1 min-h-0 overflow-auto p-4 flex flex-col gap-6 text-left">
-      <section className="flex flex-col gap-2" aria-label="Session code">
-        <h2 className="m-0! text-xs! font-normal! tracking-normal! text-(--text)!">Session code</h2>
-        {whole ? (
-          <code className="block! select-all break-all text-sm!">{code}</code>
-        ) : (
-          <button
-            className="text-left cursor-pointer rounded-(--corner) focus-visible:outline-2 focus-visible:outline-(--accent)"
-            aria-label="Show the whole session code"
-            title="Show all of it"
-            onClick={() => setWhole(true)}
-          >
-            <code className="block! select-none text-sm!">{code.slice(0, 4)}…</code>
+      <section className="flex flex-col gap-2" aria-label="Invite code">
+        <h2 className="m-0! text-xs! font-normal! tracking-normal! text-(--text)!">Invite code</h2>
+        {/* All of it takes two lines, and leaves no room beside it. */}
+        <div className={`flex gap-2 ${whole ? 'flex-col' : ''}`}>
+          {whole ? (
+            <code className="block! select-all break-all text-sm!">{code}</code>
+          ) : (
+            <button
+              className="flex-1 min-w-0 text-left cursor-pointer rounded-(--corner) focus-visible:outline-2 focus-visible:outline-(--accent)"
+              aria-label="Show the whole invite code"
+              title="Show all of it"
+              onClick={() => setWhole(true)}
+            >
+              <code className="flex! items-center h-full select-none text-sm!">{code.slice(0, 4)}…</code>
+            </button>
+          )}
+          <button className={`btn ${whole ? '' : 'w-32'}`} onClick={copy}>
+            {outcome === 'copied' ? <Check size={16} /> : <Copy size={16} />}
+            <span aria-live="polite">
+              {outcome === 'copied' ? 'Copied' : outcome === 'failed' ? 'Couldn’t copy' : 'Copy code'}
+            </span>
           </button>
-        )}
-        <button
-          className="btn"
-          onClick={copy}
-        >
-          {outcome === 'copied' ? <Check size={16} /> : <Copy size={16} />}
-          <span aria-live="polite">
-            {outcome === 'copied' ? 'Copied' : outcome === 'failed' ? 'Couldn’t copy' : 'Copy code'}
-          </span>
-        </button>
+        </div>
         <p className="text-xs">
           {hosting
             ? 'People with this code can ask to join. You decide who gets in.'

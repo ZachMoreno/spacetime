@@ -96,7 +96,7 @@ export function Lobby({ snapshot, waiting, devices, onReopened }: {
           </button>
           <Or>or join one</Or>
           <label className="flex flex-col gap-1">
-            <span className="text-xs text-(--text)">Session code</span>
+            <span className="text-xs text-(--text)">Invite code</span>
             <input
               className="field font-mono"
               value={code}

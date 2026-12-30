@@ -306,7 +306,7 @@ fn parse_code(code: &str) -> Result<EndpointAddr> {
         Some((id, ip)) => (id, Some(ip)),
         None => (code, None),
     };
-    let wrong = "That session code isn't right. Paste the whole code from the host.";
+    let wrong = "That invite code isn't right. Paste the whole code from the host.";
     let mut addr = EndpointAddr::new(id.parse().map_err(|_| anyhow!(wrong))?);
     if let Some(ip) = ip {
         addr = addr.with_ip_addr(ip.parse().map_err(|_| anyhow!(wrong))?);
