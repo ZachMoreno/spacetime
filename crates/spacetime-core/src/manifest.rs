@@ -177,6 +177,9 @@ pub struct SessionManifest {
     pub session_id: String,
     /// Unix-millis timestamp the session started.
     pub started_at_ms: u64,
+    /// Only in what a host received from a guest: whether all of it arrived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrived: Option<bool>,
     /// Tracks keyed by [`TrackId::key`].
     pub tracks: BTreeMap<String, TrackManifest>,
 }
@@ -186,6 +189,7 @@ impl SessionManifest {
         Self {
             session_id: session_id.into(),
             started_at_ms,
+            arrived: None,
             tracks: BTreeMap::new(),
         }
     }

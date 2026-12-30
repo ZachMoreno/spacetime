@@ -2,12 +2,28 @@ import { useState } from 'react'
 import type { Devices } from '../hooks/useDevices'
 import { ME, studio, type Snapshot } from '../lib/studio'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
+import { PastSessions } from './PastSessions'
 import { Picture } from './Picture'
 import { SaveStatus } from './SaveStatus'
 import { VoiceBars } from './VoiceBars'
 import { VuMeter } from './VuMeter'
 
-export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devices }) {
+function Or({ children }: { children: string }) {
+  return (
+    <div className="flex items-center gap-3 text-xs text-(--text)">
+      <hr className="flex-1 border-(--border)" />
+      {children}
+      <hr className="flex-1 border-(--border)" />
+    </div>
+  )
+}
+
+export function Lobby({ snapshot, devices, onReopened }: {
+  snapshot: Snapshot
+  devices: Devices
+  /** A past session's files are in the snapshot now. */
+  onReopened: () => void
+}) {
   const [name, setName] = useState(() => localStorage.getItem('name') ?? '')
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState<'host' | 'join' | null>(null)
@@ -75,11 +91,7 @@ export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devi
           >
             {busy === 'host' ? 'Starting…' : 'Start a session'}
           </button>
-          <div className="flex items-center gap-3 text-xs text-(--text)">
-            <hr className="flex-1 border-(--border)" />
-            or join one
-            <hr className="flex-1 border-(--border)" />
-          </div>
+          <Or>or join one</Or>
           <label className="flex flex-col gap-1">
             <span className="text-xs text-(--text)">Session code</span>
             <input
@@ -99,6 +111,8 @@ export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devi
           </p>
           {error && <p className="text-sm text-red-500">{error}</p>}
           <SaveStatus snapshot={snapshot} />
+          <Or>or edit a past one</Or>
+          <PastSessions onReopened={onReopened} />
         </form>
       </div>
     </main>

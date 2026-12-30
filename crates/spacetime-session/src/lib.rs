@@ -46,6 +46,7 @@ mod edit;
 mod film;
 mod fmp4;
 mod mix;
+mod past;
 mod pictures;
 mod player;
 mod previews;
@@ -56,6 +57,7 @@ use chat::Chat;
 pub use chat::{MessageView, ReactionView};
 pub use edit::{Clip, Edit, EditorView, LaneView, TrackView};
 pub use mix::Span;
+pub use past::PastSession;
 pub use pictures::Pictures;
 use player::Player;
 pub use player::{PLAYER, Playback};
@@ -424,7 +426,7 @@ impl Studio {
         let mut dir = options.out_dir.clone();
         let (mut collector, mut recordings) = (None, None);
         if host.is_none() {
-            dir = dir.join(format!("session-{}", new_id()));
+            dir = dir.join(format!("{}{}", past::PREFIX, new_id()));
             let (handle, receiver) = Collector::shared(&dir)?;
             (collector, recordings) = (Some(handle), Some(receiver));
         }
@@ -672,6 +674,32 @@ impl Studio {
         Ok(())
     }
 
+    /// Sessions we hosted before, newest first.
+    pub async fn past(&self) -> Result<Vec<PastSession>> {
+        let dir = self.0.options.out_dir.clone();
+        blocking(move || Ok(past::list(&dir))).await
+    }
+
+    /// Go back to the recordings of a session we hosted before, as if it had
+    /// just ended.
+    pub async fn reopen(&self, id: &str) -> Result<()> {
+        // Held, so that another can't begin meanwhile.
+        let session = self.0.session.lock().await;
+        ensure!(session.is_none(), "Leave this session first.");
+        let dir = past::folder(&self.0.options.out_dir, id)?;
+        let from = dir.clone();
+        let (ours, received) = blocking(move || past::open(&from)).await?;
+        *self.0.player.lock().await = None;
+        self.0.previews.clear();
+        let mut takes = self.0.takes.lock().unwrap();
+        takes.retain(Take::is_sending);
+        takes.extend(ours);
+        *self.0.received.lock().unwrap() = received;
+        *self.0.hosted.lock().unwrap() = Some(dir);
+        *self.0.saved.lock().unwrap() = None;
+        Ok(())
+    }
+
     /// Play one of the files from the session we host, or last hosted. A
     /// camera comes with the sound of the same person's microphone. Starts
     /// `from` this far through, between 0 and 1.
@@ -795,7 +823,7 @@ impl Studio {
             let sounds = edit.sounds(&lanes, &files, &dir)?;
             ensure!(!sounds.is_empty(), "There's no sound in this edit.");
             let path = edit::export_path(&dir, take);
-            mix::export(sounds, &path)?;
+            mix::export(sounds, edit.seconds(), &path)?;
             Ok(path)
         })
         .await

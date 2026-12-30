@@ -44,6 +44,9 @@ The category Spacetime explicitly does not target is music recording. Music has 
    move, delete and mute, then export the mixed sound as a WAV. The recordings themselves
    never change.
 
+Sessions you've hosted stay on your computer. Open **Past sessions** on the start screen to
+go back and edit one.
+
 There's a chat beside the recordings, with emoji reactions. It goes directly between the
 people in the session, like the call, and is gone when you leave.
 

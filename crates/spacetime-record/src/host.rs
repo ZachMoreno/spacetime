@@ -89,6 +89,7 @@ impl Shelf {
             "unsupported number of tracks"
         );
         let mut manifest = SessionManifest::new(&hello.recording_id, hello.started_at_ms);
+        manifest.arrived = Some(false);
         let mut files = BTreeMap::new();
         for offered in &hello.tracks {
             let source = offered.track_id.source;
@@ -188,6 +189,7 @@ impl ChunkReceiver for Shelf {
             held == *totals,
             "incomplete: have {held:?}, expected {totals:?}"
         );
+        rec.manifest.arrived = Some(true);
         rec.save()?;
         rec.complete = true;
         Ok(())

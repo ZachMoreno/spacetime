@@ -10,6 +10,17 @@ export const endOf = (clip: Clip) => clip.at + clip.to - clip.from
 
 export const lengthOf = (edit: Edit) => edit.clips.reduce((end, c) => Math.max(end, endOf(c)), 0)
 
+/**
+ * Where to begin looking. Guests start a moment after the host, so at 0 most of
+ * them aren't there yet.
+ */
+export function opening(edit: Edit) {
+  const first = new Map<string, number>()
+  for (const c of edit.clips) first.set(c.lane, Math.min(c.at, first.get(c.lane) ?? Infinity))
+  const soon = [...first.values()].filter((at) => at < 1)
+  return soon.length ? Math.max(...soon) + 0.01 : 0
+}
+
 /** Whose clip plays at `time`, if any. */
 export const clipAt = (edit: Edit, lane: string, time: number) =>
   edit.clips.find((c) => c.lane === lane && c.at <= time && time < endOf(c))

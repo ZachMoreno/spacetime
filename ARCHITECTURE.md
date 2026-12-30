@@ -216,6 +216,12 @@ of recordings, each with the spans it plays in. `mix.rs` mixes their sound, and
 also writes it to a 48 kHz, 32-bit float WAV for export. Edited video can't be
 exported yet, and clocks that drift apart during a long recording aren't corrected.
 
+A past session is reopened (`past.rs`) by reading the manifests in its folder back
+into what the app holds just after a session ends, so everything else works as it
+did then. A guest's manifest says whether all of it arrived, which also tells it
+from the host's. In folders from before that was written, whoever began recording
+first was the host.
+
 ## Testing strategy
 
 Logic that can be wrong is tested where it lives: chunking/reassembly, the

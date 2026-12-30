@@ -191,6 +191,12 @@ impl Edit {
         Ok(())
     }
 
+    /// When the last of it ends.
+    pub(crate) fn seconds(&self) -> f64 {
+        let ends = self.clips.iter().map(|c| c.span.end());
+        ends.fold(0.0, f64::max)
+    }
+
     fn spans(&self, lane: &str, track: &TrackView) -> Vec<Span> {
         (self.clips.iter().filter(|c| c.lane == lane))
             .filter_map(|c| c.span.within(track.starts, track.seconds))
@@ -252,9 +258,7 @@ impl Edit {
             edit: Some(take),
             films,
             sounds: self.sounds(lanes, files, dir)?,
-            seconds: (self.clips.iter())
-                .map(|c| c.span.end())
-                .fold(0.0, f64::max),
+            seconds: self.seconds(),
         })
     }
 }

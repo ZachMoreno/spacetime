@@ -479,3 +479,8 @@ code {
     color: #fff;
   }
 }
+
+/* What's moving is only a picture of the page; clicks are for what's beneath. */
+::view-transition {
+  pointer-events: none;
+}

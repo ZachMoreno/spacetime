@@ -1,11 +1,62 @@
 import { useState } from 'react'
 import { Editor } from './components/Editor'
+import { FileList } from './components/FileList'
 import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { Sidebar } from './components/Sidebar'
 import { useDevices } from './hooks/useDevices'
 import { useStudio } from './hooks/useStudio'
 import { smoothly } from './lib/smoothly'
+import type { Snapshot } from './lib/studio'
+
+/** What there is of a session that's over, beside the editor. */
+function Shelf({ snapshot, editing, onEdit }: {
+  snapshot: Snapshot
+  editing: number | null
+  onEdit: (take: number) => void
+}) {
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <aside
+      className="shrink-0 w-80 max-w-1/2 overflow-auto border-l border-(--border) p-4 flex flex-col gap-3 text-left max-sm:hidden"
+      aria-label="Recordings"
+    >
+      {error && <p className="text-sm text-red-500">{error}</p>}
+      <FileList
+        snapshot={snapshot}
+        hosting
+        onError={setError}
+        onPlay={() => setError(null)}
+        editing={editing}
+        onEdit={onEdit}
+      />
+    </aside>
+  )
+}
+
+/** On a phone, where the shelf doesn't fit, which recording to edit. */
+function Takes({ snapshot, editing, onEdit }: {
+  snapshot: Snapshot
+  editing: number | null
+  onEdit: (take: number) => void
+}) {
+  const takes = [...new Set(snapshot.files.map((f) => f.take))].sort((a, b) => a - b)
+  if (takes.length < 2) return null
+  return (
+    <nav className="sm:hidden shrink-0 flex gap-1 overflow-auto px-3 pt-3" aria-label="Recordings">
+      {takes.map((take) => (
+        <button
+          key={take}
+          className={`tool ${take === editing ? 'bg-(--accent-bg)' : ''}`}
+          aria-current={take === editing}
+          onClick={() => onEdit(take)}
+        >
+          Recording {take}
+        </button>
+      ))}
+    </nav>
+  )
+}
 
 export default function App() {
   const snapshot = useStudio()
@@ -26,9 +77,15 @@ export default function App() {
         {session ? (
           <Room snapshot={snapshot} session={session} devices={devices} editor={editor} />
         ) : (
-          editor || <Lobby snapshot={snapshot} devices={devices} />
+          (editor && (
+            <>
+              <Takes snapshot={snapshot} editing={editing} onEdit={edit} />
+              {editor}
+            </>
+          )) || <Lobby snapshot={snapshot} devices={devices} onReopened={() => edit(1)} />
         )}
       </div>
+      {!session && editor && <Shelf snapshot={snapshot} editing={editing} onEdit={edit} />}
       {session && <Sidebar snapshot={snapshot} session={session} editing={open ? editing : null} onEdit={edit} />}
     </div>
   )

@@ -359,9 +359,56 @@ async fn editing_what_was_recorded() {
     let nothing = Edit::default();
     let e = host.export_edit(1, nothing).await.unwrap_err();
     assert!(e.to_string().contains("no sound"), "{e}");
+    let id = host.past().await.unwrap()[0].id.clone();
+    assert!(host.reopen(&id).await.is_err());
     for studio in [&ben, &ana, &host] {
         studio.leave().await.unwrap();
     }
+
+    // All of it is there again the next day.
+    let shelf = |s: Snapshot| {
+        assert!(s.hosted && s.session.is_none());
+        let files = s.files.into_iter();
+        let seen = files.map(|f| (f.file, f.person, f.mine, f.take, f.state, f.bytes));
+        seen.collect::<Vec<_>>()
+    };
+    let before = shelf(host.snapshot().await);
+    let next = studio(dirs[0].path()).await;
+    let past = next.past().await.unwrap();
+    assert_eq!(past.len(), 1);
+    assert_eq!(past[0].people, ["Hana", "Ana", "Ben"]);
+    assert_eq!(past[0].recordings, 1);
+    assert!((past[0].seconds - hana.ends).abs() < 0.5, "{past:?}");
+    for wrong in ["", "..", "session-", "session-/..", "nope"] {
+        assert!(next.reopen(wrong).await.is_err(), "{wrong}");
+    }
+    next.reopen(&past[0].id).await.unwrap();
+    assert_eq!(shelf(next.snapshot().await), before);
+    let again = next.open_edit(1).await.unwrap();
+    assert_eq!(again.edit, edit);
+    for (now, then) in again.lanes.iter().zip(&editor.lanes) {
+        assert_eq!((&now.id, now.mine), (&then.id, then.mine));
+        assert!((now.starts - then.starts).abs() < 1e-6);
+    }
+    next.play_edit(1, edit, 0.2, false).await.unwrap();
+    next.close_player().await;
+    // Guests' own copies aren't sessions they hosted.
+    assert!(ana.past().await.unwrap().is_empty());
+
+    // From before it was written down, whoever began first was hosting.
+    let folder = dirs[0].path().join(&past[0].id);
+    for path in files(&folder, "json") {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        json.as_object_mut().unwrap().remove("arrived");
+        std::fs::write(&path, json.to_string()).unwrap();
+    }
+    next.reopen(&past[0].id).await.unwrap();
+    assert_eq!(shelf(next.snapshot().await), before);
+    // It makes way for a new one.
+    next.host("Hana".into()).await.unwrap();
+    assert!(next.snapshot().await.files.is_empty());
+    next.leave().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

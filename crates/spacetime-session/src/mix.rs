@@ -201,15 +201,17 @@ impl Mixer {
     }
 }
 
-/// Write it all to a new file. Nothing is limited or evened out: 32-bit float
+/// Write `seconds` of it to a new file, however soon the last of it is heard: a
+/// camera can outlast its microphone. Nothing is limited or evened out: 32-bit float
 /// has room for everyone talking at once.
-pub(crate) fn export(sounds: Vec<(Wave, Vec<Span>)>, path: &Path) -> Result<()> {
+pub(crate) fn export(sounds: Vec<(Wave, Vec<Span>)>, seconds: f64, path: &Path) -> Result<()> {
     let params = AudioParams {
         sample_rate: EXPORT_RATE,
         channels: 2,
         format: SampleFormat::F32,
     };
     let mut mixer = Mixer::new(sounds, EXPORT_RATE);
+    mixer.ends = (seconds * f64::from(EXPORT_RATE)).round() as u64;
     let mut file = TrackFile::create(path, Some(&params))
         .with_context(|| format!("Can't create {}", path.display()))?;
     let written = (|| {
@@ -317,17 +319,18 @@ mod tests {
         check(1.75, &mixer.read(30_000));
 
         let path = dir.path().join("out.wav");
-        export(sounds(), &path).unwrap();
+        // A second longer than there is anything to hear.
+        export(sounds(), 4.0, &path).unwrap();
         let params = AudioParams {
             sample_rate: EXPORT_RATE,
             channels: 2,
             format: SampleFormat::F32,
         };
         let wave = Wave::open(path.clone(), params).unwrap();
-        assert_eq!(wave.len, 144_000);
+        assert_eq!(wave.len, 192_000);
         let [left, _] = wave.read(0, wave.len).unwrap();
         check(0.0, &left.iter().map(|l| [*l, *l]).collect::<Vec<_>>());
         // It never replaces anything, not even another export.
-        assert!(export(sounds(), &path).is_err() && path.exists());
+        assert!(export(sounds(), 4.0, &path).is_err() && path.exists());
     }
 }

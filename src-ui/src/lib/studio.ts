@@ -92,6 +92,15 @@ export interface Lane {
   video: Track | null
 }
 
+/** A session hosted before. */
+export interface PastSession {
+  id: string
+  started_at_ms: number
+  people: string[]
+  recordings: number
+  seconds: number
+}
+
 export interface EditorState {
   take: number
   lanes: Lane[]
@@ -168,6 +177,10 @@ export const studio = {
   filmstrip: (file: string) => invoke<ArrayBuffer>('filmstrip', { file }),
   /** Twenty a second, from 0 at -54 dB to 255 at full scale. */
   loudness: (file: string) => invoke<ArrayBuffer>('loudness', { file }),
+  /** Newest first. */
+  past: () => invoke<PastSession[]>('past'),
+  /** Its files then show up as if it had just ended. */
+  reopen: (id: string) => invoke<void>('reopen', { id }),
   openEdit: (take: number) => invoke<EditorState>('open_edit', { take }),
   saveEdit: (take: number, edit: Edit) => invoke<void>('save_edit', { take, edit }),
   playEdit: (take: number, edit: Edit, at: number, playing: boolean) =>
@@ -181,8 +194,10 @@ export const studio = {
 }
 
 let serial = 0
-/** Resolves, on load, to this person's next picture. */
-export const pictureUrl = (id: string) => `${convertFileSrc(id, 'live')}?${serial++}`
+/** To tell whoever wants pictures apart. */
+export const newViewer = () => Math.floor(Math.random() * 0xffffffff) + 1
+/** Resolves, on load, to this person's next picture that `viewer` hasn't had. */
+export const pictureUrl = (id: string, viewer: number) => `${convertFileSrc(id, 'live')}?${viewer}-${serial++}`
 
 /** Minutes and seconds, and hours if there are any. */
 export function clock(seconds: number) {

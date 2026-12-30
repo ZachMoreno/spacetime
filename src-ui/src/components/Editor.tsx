@@ -23,7 +23,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
-import { clipAt, endOf, lengthOf, move, remove, snap, split, toggleMute, trim } from '../lib/edit'
+import { clipAt, endOf, lengthOf, move, opening, remove, snap, split, toggleMute, trim } from '../lib/edit'
 import { clock, levelOf, studio, type Clip, type Edit, type EditorState, type Lane, type Playback } from '../lib/studio'
 import { Avatar } from './Avatar'
 import { Picture } from './Picture'
@@ -265,7 +265,7 @@ function Desk({ opened, playback, onClose }: { opened: EditorState; playback: Pl
   const [zoom, setZoom] = useState<number | null>(null)
   const [view, setView] = useState<View>({ left: 0, width: 600 })
   /** Where playback has been told to go, until it says it's there. */
-  const [sought, setSought] = useState<number | null>(null)
+  const [sought, setSought] = useState<number | null>(() => opening(opened.edit))
   const [problem, setProblem] = useState<string | null>(null)
   const [exported, setExported] = useState<string | 'busy' | null>(null)
   const [onLook] = useState(() => (id: string, look: Look) => setLooks((l) => ({ ...l, [id]: look })))

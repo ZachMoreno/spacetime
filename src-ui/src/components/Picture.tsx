@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { pictureUrl } from '../lib/studio'
+import { newViewer, pictureUrl } from '../lib/studio'
 
 const feeds = new Map<string, { viewers: Set<HTMLCanvasElement>; stop: () => void }>()
 
@@ -21,8 +21,9 @@ function watch(id: string, canvas: HTMLCanvasElement): () => void {
     let stopped = false
     let retry: ReturnType<typeof setTimeout>
     const image = new Image()
+    const viewer = newViewer()
     const next = () => {
-      if (!stopped) image.src = pictureUrl(id)
+      if (!stopped) image.src = pictureUrl(id, viewer)
     }
     image.onload = () => {
       const { naturalWidth: width, naturalHeight: height } = image
