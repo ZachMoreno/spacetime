@@ -6,6 +6,7 @@
 //! therefore costs no memory and can't slow or stop the recording, and the
 //! backlog drains whenever a connection exists.
 
+use crate::Starts;
 use anyhow::{Result, anyhow};
 use iroh::EndpointAddr;
 use spacetime_core::Chunk;
@@ -61,6 +62,7 @@ struct State {
 /// Finished chunks awaiting upload, shared by the writer and the uploader.
 pub(crate) struct Outbox {
     chunk_size: usize,
+    starts: Arc<Starts>,
     state: Mutex<State>,
     changed: watch::Sender<()>,
 }
@@ -68,6 +70,7 @@ pub(crate) struct Outbox {
 impl Outbox {
     pub(crate) fn new(
         chunk_size: usize,
+        starts: Arc<Starts>,
         tracks: impl IntoIterator<Item = (TrackId, PathBuf, Option<AudioParams>)>,
     ) -> Self {
         let tracks = tracks
@@ -85,6 +88,7 @@ impl Outbox {
             .collect();
         Self {
             chunk_size,
+            starts,
             state: Mutex::new(State {
                 tracks,
                 ended: false,
@@ -137,6 +141,9 @@ impl Outbox {
         let tracks = self.tracks();
         Recorded {
             bytes: tracks.iter().map(|(s, p)| (*s, p.total_bytes)).collect(),
+            starts_at_ms: (tracks.keys())
+                .filter_map(|s| Some((*s, self.starts.at_ms(*s)?)))
+                .collect(),
             ended: self.state.lock().unwrap().ended,
         }
     }

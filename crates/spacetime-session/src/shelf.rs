@@ -1,5 +1,6 @@
 //! What has been recorded, as a list of files.
 
+use crate::edit::{LaneFile, LaneFiles};
 use crate::player::Reel;
 use serde::Serialize;
 use spacetime_core::SessionManifest;
@@ -89,13 +90,25 @@ pub(crate) struct Shelf<'a> {
 /// disagree.
 const CLOCK_SLACK_MS: u64 = 1_500;
 
-pub(crate) fn list(shelf: &Shelf) -> Vec<FileView> {
-    let mut starts: Vec<u64> = shelf.takes.iter().map(|t| t.started_at_ms).collect();
-    starts.extend(shelf.recording.map(Recorder::started_at_ms));
-    let take_of = |at: u64| {
+/// Which press of record something belongs to, by when it began.
+fn numbering(takes: &[Take], recording: Option<&Recorder>) -> impl Fn(u64) -> usize {
+    let mut starts: Vec<u64> = takes.iter().map(|t| t.started_at_ms).collect();
+    starts.extend(recording.map(Recorder::started_at_ms));
+    move |at: u64| {
         let begun = starts.iter().filter(|s| **s <= at + CLOCK_SLACK_MS);
         begun.count().max(1)
-    };
+    }
+}
+
+/// When a guest began. What they first said may be from before our clocks were
+/// compared.
+fn began(r: &Received) -> u64 {
+    let exact = r.tracks.iter().filter_map(|t| t.starts_at_ms).min();
+    exact.unwrap_or(r.started_at_ms)
+}
+
+pub(crate) fn list(shelf: &Shelf) -> Vec<FileView> {
+    let take_of = numbering(shelf.takes, shelf.recording);
     // Playing aloud would end up in the recording.
     let playable = shelf.hosting && shelf.recording.is_none();
 
@@ -149,7 +162,7 @@ pub(crate) fn list(shelf: &Shelf) -> Vec<FileView> {
                 person: r.participant.clone(),
                 mine: false,
                 kind: t.kind,
-                take: take_of(r.started_at_ms),
+                take: take_of(began(r)),
                 state: match () {
                     _ if r.complete => FileState::Done,
                     _ if !shelf.open => FileState::Incomplete,
@@ -223,4 +236,35 @@ pub(crate) fn reel(file: &str, dir: &Path, takes: &[Take], received: &[Received]
         });
     }
     None
+}
+
+/// Everyone's part of one recording: ourselves first, then by name. `takes` and
+/// `received` are of a session we host.
+pub(crate) fn lanes(take: usize, takes: &[Take], received: &[Received]) -> Vec<LaneFiles> {
+    let take_of = numbering(takes, None);
+    let lane = |person: &str, mine, started_at_ms, tracks: &[RecordedTrack]| {
+        let of = |kind: TrackKind| {
+            let track = tracks.iter().find(|t| t.kind == kind && t.bytes > 0)?;
+            Some(LaneFile {
+                file: track.file.clone(),
+                audio: track.audio.clone(),
+                starts_at_ms: track.starts_at_ms,
+            })
+        };
+        LaneFiles {
+            person: person.to_string(),
+            mine,
+            started_at_ms,
+            sound: of(TrackKind::Audio),
+            video: of(TrackKind::Video),
+        }
+    };
+    let ours = (takes.iter().filter(|t| t.upload.is_none()))
+        .filter(|t| take_of(t.started_at_ms) == take)
+        .map(|t| lane(&t.name, true, t.started_at_ms, &t.tracks));
+    let theirs = (received.iter().filter(|r| take_of(began(r)) == take))
+        .map(|r| lane(&r.participant, false, r.started_at_ms, &r.tracks));
+    let mut lanes: Vec<_> = ours.chain(theirs).collect();
+    lanes.sort_by_key(|l| (!l.mine, l.person.clone(), l.started_at_ms));
+    lanes
 }

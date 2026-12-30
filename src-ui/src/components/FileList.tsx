@@ -1,4 +1,4 @@
-import { Check, Mic, Pause, Play, TriangleAlert, Video } from 'lucide-react'
+import { Check, Mic, Pause, Play, Scissors, TriangleAlert, Video } from 'lucide-react'
 import { clock, megabytes, studio, type Playback, type RecordedFile, type Snapshot } from '../lib/studio'
 import { Timeline } from './Timeline'
 
@@ -125,17 +125,25 @@ function Row({ file, hosting, playback, onError, onPlay }: {
   )
 }
 
+/** Nothing more is coming. */
+const ready = (files: RecordedFile[]) => files.every((f) => f.state === 'done' || f.state === 'incomplete')
+
 /** Everyone's recordings on the host; our own, on their way there, elsewhere. */
 export function FileList({
   snapshot,
   hosting,
   onError,
   onPlay,
+  editing,
+  onEdit,
 }: {
   snapshot: Snapshot
   hosting: boolean
   onError: (problem: string) => void
   onPlay: () => void
+  /** Which recording is open in the editor. */
+  editing: number | null
+  onEdit: (take: number) => void
 }) {
   const { files, playback, recording } = snapshot
   const takes = [...new Set(files.map((f) => f.take))]
@@ -146,7 +154,20 @@ export function FileList({
         const people = [...new Set(these.map((f) => f.person))]
         return (
           <section key={take} className="flex flex-col gap-3">
-            <h3 className="text-xs font-medium">Recording {take}</h3>
+            <div className="flex items-center justify-between min-h-7">
+              <h3 className="text-xs font-medium">Recording {take}</h3>
+              {hosting && editing !== take && (
+                <button
+                  type="button"
+                  className="btn px-2.5! py-1! text-xs! rounded-full!"
+                  disabled={!ready(these)}
+                  title={ready(these) ? undefined : 'You can edit this once everything has arrived.'}
+                  onClick={() => onEdit(take)}
+                >
+                  <Scissors size={12} aria-hidden /> Edit
+                </button>
+              )}
+            </div>
             {people.map((person) => (
               <div key={person} className="flex flex-col gap-2">
                 <div className="text-sm font-medium text-(--text-h) truncate">{person}</div>

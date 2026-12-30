@@ -40,6 +40,9 @@ The category Spacetime explicitly does not target is music recording. Music has 
    quality on their own device, and sent to the host as they go.
 4. The host sees every recording arrive as a waveform or filmstrip, and once recording
    stops can click anywhere on one to play it from there.
+5. **Edit** puts everyone on one timeline, late arrivals where they came in. Split, trim,
+   move, delete and mute, then export the mixed sound as a WAV. The recordings themselves
+   never change.
 
 There's a chat beside the recordings, with emoji reactions. It goes directly between the
 people in the session, like the call, and is gone when you leave.

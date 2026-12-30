@@ -15,7 +15,18 @@ type Panel = 'recordings' | 'chat'
 const onTouch = () => window.matchMedia('(hover: none)').matches
 
 /** The rail at the window's edge, and the recordings and chat it opens. */
-export function Sidebar({ snapshot, session }: { snapshot: Snapshot; session: Session }) {
+export function Sidebar({
+  snapshot,
+  session,
+  editing,
+  onEdit,
+}: {
+  snapshot: Snapshot
+  session: Session
+  /** Which recording is open in the editor. */
+  editing: number | null
+  onEdit: (take: number) => void
+}) {
   const { files, hosted, saved } = snapshot
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>('recordings')
@@ -119,6 +130,8 @@ export function Sidebar({ snapshot, session }: { snapshot: Snapshot; session: Se
                 hosting={hosted}
                 onError={setError}
                 onPlay={() => setError(null)}
+                editing={editing}
+                onEdit={onEdit}
               />
             </div>
             {saved && saved.tracks > 0 && (

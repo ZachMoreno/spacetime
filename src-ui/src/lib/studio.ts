@@ -58,8 +58,50 @@ export interface RecordedFile {
   playable: boolean
 }
 
+/** A stretch of someone's part, `from` to `to`, that plays from `at`. */
+export interface Clip {
+  id: number
+  lane: string
+  at: number
+  from: number
+  to: number
+}
+
+export interface Edit {
+  clips: Clip[]
+  /** Lanes that aren't heard. */
+  muted: string[]
+}
+
+export interface Track {
+  file: string
+  starts: number
+  seconds: number
+}
+
+/** Someone's part of a recording, in seconds from when it began. */
+export interface Lane {
+  id: string
+  person: string
+  mine: boolean
+  /** Id of the picture shown while it plays. */
+  picture: string
+  starts: number
+  ends: number
+  sound: Track | null
+  video: Track | null
+}
+
+export interface EditorState {
+  take: number
+  lanes: Lane[]
+  edit: Edit
+}
+
 export interface Playback {
   file: string
+  /** Which recording this is an edit of, if it isn't just a file. */
+  edit: number | null
   has_video: boolean
   has_sound: boolean
   playing: boolean
@@ -124,6 +166,14 @@ export const studio = {
   waveform: (file: string) => invoke<number[]>('waveform', { file }),
   /** A JPEG of pictures side by side. */
   filmstrip: (file: string) => invoke<ArrayBuffer>('filmstrip', { file }),
+  /** Twenty a second, from 0 at -54 dB to 255 at full scale. */
+  loudness: (file: string) => invoke<ArrayBuffer>('loudness', { file }),
+  openEdit: (take: number) => invoke<EditorState>('open_edit', { take }),
+  saveEdit: (take: number, edit: Edit) => invoke<void>('save_edit', { take, edit }),
+  playEdit: (take: number, edit: Edit, at: number, playing: boolean) =>
+    invoke<void>('play_edit', { take, edit, at, playing }),
+  /** Where the new file is. */
+  exportEdit: (take: number, edit: Edit) => invoke<string>('export_edit', { take, edit }),
   setPlaying: (playing: boolean) => invoke<void>('set_playing', { playing }),
   seek: (seconds: number) => invoke<void>('seek', { seconds }),
   closePlayer: () => invoke<void>('close_player'),
@@ -153,4 +203,16 @@ export const megabytes = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
 /** Speech sits around 2–20% RMS, so show decibels: -54 dB to full scale. */
 export function loudness(level: number): number {
   return level <= 0 ? 0 : Math.min(1, Math.max(0, 1 + (20 * Math.log10(level)) / 54))
+}
+
+/** Undoes `loudness`, for a byte of `studio.loudness`. */
+export const levelOf = (byte: number) => (byte <= 0 ? 0 : 10 ** (((byte / 255 - 1) * 54) / 20))
+
+export function initials(name: string) {
+  const words = name.trim().split(/\s+/)
+  return words
+    .slice(0, 2)
+    .map((w) => [...w][0] ?? '')
+    .join('')
+    .toUpperCase()
 }

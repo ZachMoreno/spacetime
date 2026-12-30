@@ -42,8 +42,10 @@ use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 pub mod camera;
 mod chat;
+mod edit;
 mod film;
 mod fmp4;
+mod mix;
 mod pictures;
 mod player;
 mod previews;
@@ -52,6 +54,8 @@ mod video;
 pub use camera::{Camera, CameraName, CameraSystem, locate_helper};
 use chat::Chat;
 pub use chat::{MessageView, ReactionView};
+pub use edit::{Clip, Edit, EditorView, LaneView, TrackView};
+pub use mix::Span;
 pub use pictures::Pictures;
 use player::Player;
 pub use player::{PLAYER, Playback};
@@ -714,6 +718,101 @@ impl Studio {
         blocking(move || previews.filmstrip(path)).await
     }
 
+    /// How loud a listed microphone file is, 20 times a second. Each is a byte:
+    /// 0 for -54 dB and below, 255 for full scale.
+    pub async fn loudness(&self, file: &str) -> Result<Vec<u8>> {
+        let (path, track) = self.locate(file).await?;
+        let params = track.audio.context("That file has no sound.")?;
+        let previews = self.0.previews.clone();
+        blocking(move || Ok(previews.loudness(path, params))).await
+    }
+
+    /// Everyone's part of recording `take`, lined up, with the edit made of it
+    /// so far. Only for the session we host, or last hosted.
+    pub async fn open_edit(&self, take: usize) -> Result<EditorView> {
+        let (files, dir) = self.lanes(take).await?;
+        blocking(move || {
+            let lanes = edit::lanes(&files, &dir);
+            ensure!(!lanes.is_empty(), "There's nothing in that recording.");
+            // One that can't be read is left alone, until there's another.
+            let saved = std::fs::read(edit::edit_path(&dir, take)).ok();
+            let saved = saved.and_then(|json| serde_json::from_slice::<Edit>(&json).ok());
+            let saved = saved.filter(|e| e.check(&lanes).is_ok());
+            Ok(EditorView {
+                take,
+                edit: saved.unwrap_or_else(|| edit::untouched(&lanes)),
+                lanes,
+            })
+        })
+        .await
+    }
+
+    /// Keep an edit, beside the recordings. They are never changed.
+    pub async fn save_edit(&self, take: usize, edit: Edit) -> Result<()> {
+        let (files, dir) = self.lanes(take).await?;
+        blocking(move || {
+            edit.check(&edit::lanes(&files, &dir))?;
+            let path = edit::edit_path(&dir, take);
+            let unfinished = path.with_extension("json.tmp");
+            std::fs::write(&unfinished, serde_json::to_vec_pretty(&edit)?)?;
+            Ok(std::fs::rename(unfinished, path)?)
+        })
+        .await
+        .context("Can't save the edit")
+    }
+
+    /// Play an edit from `at` seconds, or have it ready there.
+    pub async fn play_edit(&self, take: usize, edit: Edit, at: f64, playing: bool) -> Result<()> {
+        let (files, dir) = self.lanes(take).await?;
+        // Held, so that a recording can't begin meanwhile.
+        let recorder = self.0.recorder.lock().await;
+        ensure!(
+            recorder.is_none(),
+            "Stop recording first, or it would record the playback."
+        );
+        let devices = self.0.devices.lock().await;
+        let (speaker, pictures) = (devices.choice.speaker.clone(), self.0.pictures.clone());
+        let aloud = !self.0.options.synthetic;
+        let mut player = self.0.player.lock().await;
+        let program = blocking(move || {
+            let lanes = edit::lanes(&files, &dir);
+            edit.program(take, &lanes, &files, &dir)
+        })
+        .await?;
+        // Closed first: some systems won't open a device twice.
+        *player = None;
+        let start = move || Player::run(program, at, playing, speaker, aloud, pictures);
+        *player = Some(blocking(start).await?);
+        Ok(())
+    }
+
+    /// Mix an edit's sound down to a new WAV file, and say where it is.
+    pub async fn export_edit(&self, take: usize, edit: Edit) -> Result<PathBuf> {
+        let (files, dir) = self.lanes(take).await?;
+        blocking(move || {
+            let lanes = edit::lanes(&files, &dir);
+            edit.check(&lanes)?;
+            let sounds = edit.sounds(&lanes, &files, &dir)?;
+            ensure!(!sounds.is_empty(), "There's no sound in this edit.");
+            let path = edit::export_path(&dir, take);
+            mix::export(sounds, &path)?;
+            Ok(path)
+        })
+        .await
+    }
+
+    /// The files of one of our recordings, and the folder they're in.
+    async fn lanes(&self, take: usize) -> Result<(Vec<edit::LaneFiles>, PathBuf)> {
+        let session = self.0.session.lock().await;
+        let recorder = self.0.recorder.lock().await;
+        ensure!(recorder.is_none(), "Stop recording first.");
+        let dir = self.0.hosted.lock().unwrap().clone();
+        let dir = dir.context("Only the host can edit recordings.")?;
+        let takes = self.0.takes.lock().unwrap();
+        let received = self.received(session.as_ref());
+        Ok((shelf::lanes(take, &takes, &received), dir))
+    }
+
     async fn locate(&self, file: &str) -> Result<(PathBuf, RecordedTrack)> {
         let session = self.0.session.lock().await;
         let recorder = self.0.recorder.lock().await;
@@ -1098,6 +1197,13 @@ async fn heartbeat(studio: std::sync::Weak<Inner>) {
         }
 
         let links = session.node.call().links();
+        // Compared again every second, for as long as there's a recording.
+        if let (Some(recorder), Some(host)) = (recorder.as_ref(), &session.host)
+            && let Some(link) = links.iter().find(|l| l.peer == host.id)
+            && let Some(ahead) = link.clock_offset_us
+        {
+            recorder.set_clock_offset_us(ahead);
+        }
         let mut suffering = false;
         for link in links.iter().filter(|l| !l.rtt.is_zero()) {
             let best = best.entry(link.peer).or_insert(link.rtt);

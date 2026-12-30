@@ -22,6 +22,9 @@ const RANGE: f32 = 42.0;
 /// A recording quieter than this doesn't get full-height bars.
 const QUIET: f32 = -36.0;
 
+/// The quietest that [`Previews::loudness`] tells from silence.
+const FLOOR: f32 = -54.0;
+
 /// Pictures in a filmstrip, and the size of each.
 const CELLS: usize = 8;
 const CELL: (usize, usize) = (80, 96);
@@ -53,6 +56,20 @@ impl Previews {
     }
 
     pub fn waveform(&self, path: PathBuf, params: AudioParams) -> Vec<u8> {
+        self.listen(path, params, bars)
+    }
+
+    /// Every measurement, from 0 at `FLOOR` decibels to 255 at full scale.
+    pub fn loudness(&self, path: PathBuf, params: AudioParams) -> Vec<u8> {
+        self.listen(path, params, |power| {
+            let db = power.iter().map(|p| 10.0 * p.max(1e-12).log10());
+            db.map(|db| ((1.0 - db / FLOOR).clamp(0.0, 1.0) * 255.0) as u8)
+                .collect()
+        })
+    }
+
+    /// Measure whatever is new, and show all of it to `see`.
+    fn listen(&self, path: PathBuf, params: AudioParams, see: fn(&[f32]) -> Vec<u8>) -> Vec<u8> {
         let stretch = u64::from(params.sample_rate / DETAIL).max(1);
         // Nothing there yet.
         let Ok(wave) = Wave::open(path.clone(), params) else {
@@ -72,7 +89,7 @@ impl Previews {
             }
             seen.read += whole * stretch;
         }
-        bars(&seen.power)
+        see(&seen.power)
     }
 
     pub fn filmstrip(&self, path: PathBuf) -> Result<Vec<u8>> {

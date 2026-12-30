@@ -195,7 +195,13 @@ impl ChunkReceiver for Shelf {
 
     fn recorded(&self, peer: EndpointId, recording_id: &str, so_far: Recorded) {
         if let Ok(recording) = self.find(peer, recording_id) {
-            recording.lock().unwrap().recorded = Some(so_far);
+            let mut rec = recording.lock().unwrap();
+            for track in rec.manifest.tracks.values_mut() {
+                if let Some(at) = so_far.starts_at_ms.get(&track.track_id.source) {
+                    track.starts_at_ms = Some(*at);
+                }
+            }
+            rec.recorded = Some(so_far);
         }
     }
 }
@@ -287,6 +293,7 @@ impl CollectorHandle {
                             audio: t.audio.clone(),
                             file: t.file.clone().unwrap_or_default(),
                             bytes: t.total_bytes,
+                            starts_at_ms: t.starts_at_ms,
                         })
                         .collect(),
                     recorded: r.recorded.clone(),

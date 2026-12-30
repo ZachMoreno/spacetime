@@ -1,7 +1,7 @@
 //! Entire sessions: several studios, one machine, generated tone and picture.
 
 use spacetime_session::{
-    CameraChoice, Choice, FileState, FileView, ME, Options, PLAYER, Snapshot, Studio,
+    CameraChoice, Choice, Edit, FileState, FileView, ME, Options, PLAYER, Snapshot, Studio,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -250,6 +250,117 @@ async fn a_session_from_hello_to_everyones_files() {
                 assert!(bytes == std::fs::read(received).unwrap(), "{local:?}");
             }
         }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn editing_what_was_recorded() {
+    let dirs: [_; 3] = std::array::from_fn(|_| tempfile::tempdir().unwrap());
+    let host = studio(dirs[0].path()).await;
+    let ana = studio(dirs[1].path()).await;
+    let ben = studio(dirs[2].path()).await;
+    let code = host.host("Hana".into()).await.unwrap();
+    ana.join("Ana".into(), &code).await.unwrap();
+    until(&host, "Ana", |s| {
+        s.session.as_ref().unwrap().people.len() == 1
+    })
+    .await;
+    host.start_recording().await.unwrap();
+    assert!(host.open_edit(1).await.is_err());
+    until(&ana, "Ana recording", |s| s.recording).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let late = std::time::Instant::now();
+    ben.join("Ben".into(), &code).await.unwrap();
+    until(&ben, "Ben recording", |s| s.recording).await;
+    let took = late.elapsed().as_secs_f64();
+    // Long enough for clocks to be compared again.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    host.stop_recording().await.unwrap();
+    until(&host, "everything", |s| all_here(s, 2)).await;
+
+    // Everyone is where they were, and only the host can edit.
+    assert!(ana.open_edit(1).await.is_err());
+    assert!(host.open_edit(2).await.is_err());
+    let editor = host.open_edit(1).await.unwrap();
+    let names: Vec<_> = editor.lanes.iter().map(|l| l.person.as_str()).collect();
+    assert_eq!(names, ["Hana", "Ana", "Ben"]);
+    let [hana, anas, bens] = &editor.lanes[..] else {
+        unreachable!()
+    };
+    assert!(hana.starts < 0.5 && anas.starts < 0.5, "{editor:#?}");
+    assert!(
+        (1.5..1.6 + took + 0.5).contains(&bens.starts),
+        "{took}: {editor:#?}"
+    );
+    // They all stopped together.
+    for lane in &editor.lanes {
+        assert!((lane.ends - hana.ends).abs() < 1.0, "{editor:#?}");
+        assert_eq!(lane.video.is_some(), encoder().is_some());
+    }
+
+    // Hana alone, then only the end of Ben, moved to follow her.
+    let clip = |n: usize, at: f64, from: f64, to: f64| {
+        let mut clip = editor.edit.clips[n].clone();
+        clip.span = spacetime_session::Span { at, from, to };
+        clip
+    };
+    let end = bens.ends - 0.2;
+    let edit = Edit {
+        clips: vec![clip(0, 0.0, 0.6, 1.6), clip(2, 1.5, end - 0.5, end)],
+        muted: Vec::new(),
+    };
+    host.save_edit(1, edit.clone()).await.unwrap();
+    assert_eq!(host.open_edit(1).await.unwrap().edit, edit);
+
+    host.play_edit(1, edit.clone(), 0.2, false).await.unwrap();
+    let ready = host.snapshot().await.playback.unwrap();
+    assert!(!ready.playing && ready.at == 0.2 && ready.edit == Some(1));
+    assert!((ready.seconds - 2.0).abs() < 1e-9);
+    let second = Duration::from_secs(5);
+    if encoder().is_some() {
+        let jpeg = host.pictures().next(&hana.picture, second).await;
+        assert!(jpeg.expect("Hana").starts_with(&[0xff, 0xd8]));
+        host.seek(1.7).await;
+        let jpeg = host.pictures().next(&bens.picture, second).await;
+        assert!(jpeg.expect("Ben").starts_with(&[0xff, 0xd8]));
+    }
+    host.set_playing(true).await;
+    until(&host, "the end", |s| {
+        let p = s.playback.as_ref().unwrap();
+        !p.playing && p.at == p.seconds && p.problem.is_none()
+    })
+    .await;
+    host.close_player().await;
+
+    // The recordings are as they were, and exports pile up beside them.
+    let recorded = |dir: &Path| {
+        let mut all = files(dir, "wav");
+        all.retain(|p| !p.to_string_lossy().contains(" edit"));
+        let read = |p: PathBuf| std::fs::read(p).unwrap();
+        all.into_iter().map(read).collect::<Vec<_>>()
+    };
+    let before = recorded(dirs[0].path());
+    let first = host.export_edit(1, edit.clone()).await.unwrap();
+    let again = host.export_edit(1, edit.clone()).await.unwrap();
+    assert!(first.ends_with("Recording 1 edit.wav") && again.ends_with("Recording 1 edit 2.wav"));
+    assert_eq!(recorded(dirs[0].path()), before);
+    // Two seconds of 32-bit stereo, silent in the gap and nowhere else.
+    let wav = std::fs::read(first).unwrap();
+    assert_eq!(wav.len(), 80 + 2 * 48_000 * 8);
+    let loudest = |from: f64, to: f64| {
+        let at = |t: f64| 80 + (t * 48_000.0) as usize * 8;
+        (wav[at(from)..at(to)].chunks_exact(4))
+            .map(|b| f32::from_le_bytes(b.try_into().unwrap()).abs())
+            .fold(0.0, f32::max)
+    };
+    assert!(loudest(0.1, 0.9) > 0.05 && loudest(1.6, 1.9) > 0.05);
+    assert_eq!(loudest(1.01, 1.49), 0.0);
+
+    let nothing = Edit::default();
+    let e = host.export_edit(1, nothing).await.unwrap_err();
+    assert!(e.to_string().contains("no sound"), "{e}");
+    for studio in [&ben, &ana, &host] {
+        studio.leave().await.unwrap();
     }
 }
 

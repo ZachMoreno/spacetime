@@ -285,7 +285,7 @@ Specific failure handling:
 - Browser guests (probably needed for adoption beyond technical users; revisit in v1.x)
 - Mobile clients (iOS first if pursued; large scope)
 - More than 4 participants validated (works above but unsupported)
-- Editing, transcription, post-processing
+- Transcription and post-processing. Editing is limited to cutting and arranging a recording, and exporting its sound
 - Cloud backup or hosted recording (against the manifesto)
 - Team accounts, billing, auth servers (against the manifesto)
 - Music recording use cases (different latency/sync requirements)

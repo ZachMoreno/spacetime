@@ -79,6 +79,11 @@ pub struct Recorded {
     pub bytes: BTreeMap<u32, u64>,
     /// Nothing more will be recorded.
     pub ended: bool,
+    /// When each source's track begins, in Unix milliseconds by the host's
+    /// clock. Gets more accurate as the clocks are compared; older versions
+    /// don't say.
+    #[serde(default)]
+    pub starts_at_ms: BTreeMap<u32, u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

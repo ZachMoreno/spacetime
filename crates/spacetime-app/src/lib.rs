@@ -6,7 +6,7 @@
 
 #[cfg(desktop)]
 use spacetime_session::locate_helper;
-use spacetime_session::{Available, Choice, MessageView, Options, Studio};
+use spacetime_session::{Available, Choice, Edit, EditorView, MessageView, Options, Studio};
 use std::path::PathBuf;
 use std::time::Duration;
 use tauri::http::{Response, StatusCode, header};
@@ -137,6 +137,38 @@ async fn filmstrip(file: String, studio: State<'_, Studio>) -> Reply<tauri::ipc:
     reply(studio.filmstrip(&file).await).map(tauri::ipc::Response::new)
 }
 
+/// Raw bytes, as an hour of it is a lot of numbers.
+#[tauri::command]
+async fn loudness(file: String, studio: State<'_, Studio>) -> Reply<tauri::ipc::Response> {
+    reply(studio.loudness(&file).await).map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
+async fn open_edit(take: usize, studio: State<'_, Studio>) -> Reply<EditorView> {
+    reply(studio.open_edit(take).await)
+}
+
+#[tauri::command]
+async fn save_edit(take: usize, edit: Edit, studio: State<'_, Studio>) -> Reply {
+    reply(studio.save_edit(take, edit).await)
+}
+
+#[tauri::command]
+async fn play_edit(
+    take: usize,
+    edit: Edit,
+    at: f64,
+    playing: bool,
+    studio: State<'_, Studio>,
+) -> Reply {
+    reply(studio.play_edit(take, edit, at, playing).await)
+}
+
+#[tauri::command]
+async fn export_edit(take: usize, edit: Edit, studio: State<'_, Studio>) -> Reply<PathBuf> {
+    reply(studio.export_edit(take, edit).await)
+}
+
 #[tauri::command]
 async fn set_playing(playing: bool, studio: State<'_, Studio>) -> Reply {
     studio.set_playing(playing).await;
@@ -229,6 +261,11 @@ pub fn run() {
             play,
             waveform,
             filmstrip,
+            loudness,
+            open_edit,
+            save_edit,
+            play_edit,
+            export_edit,
             set_playing,
             seek,
             close_player,
