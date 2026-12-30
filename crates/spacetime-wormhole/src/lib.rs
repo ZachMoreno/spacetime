@@ -19,7 +19,7 @@ pub use blobs::{
     Ack, AckReader, BLOB_ALPN, BlobNode, BlobReceiver, ChunkCounts, ChunkReceiver, ChunkSender,
     Hello, MAX_CHUNK_LEN, ProgressSender, Recorded, UploadError,
 };
-pub use call::{Call, CallEvent, CallSink, ChatItem, PeerLink, VideoFrame, clean_name};
+pub use call::{Call, CallEvent, CallSink, ChatItem, Knock, PeerLink, VideoFrame, clean_name};
 pub use gossip::{GossipNode, topic_for};
 pub use iroh::{Endpoint, EndpointAddr, EndpointId};
 pub use node::{Node, NodeConfig, bind_endpoint};

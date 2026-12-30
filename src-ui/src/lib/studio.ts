@@ -44,6 +44,10 @@ export interface Session {
   hosting: boolean
   name: string
   over: boolean
+  /** How far a guest has got. */
+  entry: { at: 'connecting' | 'denied' | 'inside' } | { at: 'waiting'; host: string }
+  /** People for the host to let in or turn away, longest waiting first. */
+  knocks: { id: string; name: string }[]
   people: Person[]
   /** Your own, while there's someone to measure it with. */
   link: Link | null
@@ -168,6 +172,8 @@ export const studio = {
   host: (name: string) => invoke<string>('host', { name }),
   join: (name: string, code: string) => invoke<void>('join', { name, code }),
   leave: () => invoke<void>('leave'),
+  /** Let someone who knocked in, or turn them away. */
+  answer: (id: string, admit: boolean) => invoke<void>('answer', { id, admit }),
   rename: (name: string) => invoke<void>('rename', { name }),
   chat: () => invoke<Message[]>('chat'),
   say: (text: string) => invoke<void>('say', { text }),

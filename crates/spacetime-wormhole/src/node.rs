@@ -6,13 +6,15 @@
 //! protocol still gets its own connections and congestion control: bulk
 //! transfer and speech never share a pipe.
 
-use crate::blobs::{BLOB_ALPN, BlobReceiver};
+use crate::blobs::{BLOB_ALPN, BlobReceiver, ChunkCounts, ChunkReceiver, Hello, Recorded};
 use crate::call::{CALL_ALPN, Call, CallSink};
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, ensure};
 use iroh::endpoint::presets;
 use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode};
+use spacetime_core::Chunk;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long to wait for a relay before carrying on with direct paths only.
@@ -37,9 +39,38 @@ pub struct NodeConfig {
     /// Name shown to others.
     pub name: String,
     pub on_call: CallSink,
-    /// Receives recordings. Only hosts have one, and only hosts take calls from
-    /// people they weren't introduced to.
+    /// Receives recordings, from people who were let in. Only hosts have one, and
+    /// only hosts can be knocked on.
     pub recordings: Option<BlobReceiver>,
+}
+
+/// Recordings from people who were let in, and nobody else's.
+struct Guarded {
+    call: Call,
+    inner: Arc<dyn ChunkReceiver>,
+}
+
+impl ChunkReceiver for Guarded {
+    // Nothing else is of any use without this first.
+    fn hello(&self, peer: EndpointId, hello: &Hello) -> Result<ChunkCounts> {
+        ensure!(
+            self.call.may_send(hello.pass.as_deref()),
+            "the host hasn't let you in"
+        );
+        self.inner.hello(peer, hello)
+    }
+
+    fn chunk(&self, peer: EndpointId, recording_id: &str, chunk: &Chunk) -> Result<u64> {
+        self.inner.chunk(peer, recording_id, chunk)
+    }
+
+    fn end(&self, peer: EndpointId, recording_id: &str, totals: &ChunkCounts) -> Result<()> {
+        self.inner.end(peer, recording_id, totals)
+    }
+
+    fn recorded(&self, peer: EndpointId, recording_id: &str, so_far: Recorded) {
+        self.inner.recorded(peer, recording_id, so_far);
+    }
 }
 
 /// A participant, reachable on every protocol the session uses.
@@ -63,8 +94,9 @@ impl Node {
             cfg.on_call,
         );
         let mut router = Router::builder(endpoint.clone()).accept(CALL_ALPN, call.clone());
-        if let Some(recordings) = cfg.recordings {
-            router = router.accept(BLOB_ALPN, recordings);
+        if let Some(BlobReceiver(inner)) = cfg.recordings {
+            let call = call.clone();
+            router = router.accept(BLOB_ALPN, BlobReceiver(Arc::new(Guarded { call, inner })));
         }
         Self {
             router: router.spawn(),

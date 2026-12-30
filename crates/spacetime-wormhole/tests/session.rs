@@ -3,8 +3,8 @@
 use bytes::Bytes;
 use spacetime_core::Chunk;
 use spacetime_wormhole::{
-    BlobReceiver, CallEvent, ChunkCounts, ChunkReceiver, EndpointId, Hello, Node, NodeConfig,
-    PresenceState, VideoFrame, bind_endpoint,
+    BlobNode, BlobReceiver, CallEvent, ChunkCounts, ChunkReceiver, EndpointId, Hello, Node,
+    NodeConfig, PresenceState, UploadError, VideoFrame, bind_endpoint,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -56,6 +56,22 @@ impl Person {
         .expect("expected event never came")
     }
 
+    /// Let in the next `count` people who knock. Returns their names.
+    async fn admit(&self, count: usize) -> Vec<String> {
+        let mut names = Vec::new();
+        for _ in 0..400 {
+            for knock in self.node.call().knocks() {
+                self.node.call().admit(knock.peer).unwrap();
+                names.push(knock.name);
+            }
+            if names.len() >= count {
+                return names;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("only {names:?} knocked");
+    }
+
     async fn joined(&mut self) -> String {
         self.until(|e| match e {
             CallEvent::Joined { name, .. } => Some(name),
@@ -96,6 +112,7 @@ async fn voice_and_video_cross_the_call_both_ways() {
     let mut host = Person::new("Hana", true).await;
     let mut guest = Person::new("Gus", false).await;
     guest.node.call().join(host.node.addr().await.unwrap());
+    host.admit(1).await;
     assert_eq!(host.joined().await, "Gus");
     assert_eq!(guest.joined().await, "Hana");
 
@@ -142,6 +159,7 @@ async fn leaving_on_purpose_is_not_mistaken_for_a_dropped_call() {
     let mut guest = Person::new("Gus", false).await;
     let addr = host.node.addr().await.unwrap();
     guest.node.call().join(addr.clone());
+    host.admit(1).await;
     host.joined().await;
     guest.joined().await;
 
@@ -152,7 +170,7 @@ async fn leaving_on_purpose_is_not_mistaken_for_a_dropped_call() {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(host.node.call().links().is_empty());
 
-    // Dialing again works.
+    // Dialing again works, without having to knock again.
     guest.node.call().join(addr);
     host.joined().await;
 }
@@ -180,6 +198,7 @@ async fn guests_meet_through_the_host_and_outlive_it() {
     a.node.call().set_state(state);
     a.node.call().join(addr.clone());
     b.node.call().join(addr);
+    host.admit(2).await;
 
     let named = |want: &'static str| {
         move |e: CallEvent| {
@@ -204,4 +223,89 @@ async fn guests_meet_through_the_host_and_outlive_it() {
     a.node.call().send_audio(Bytes::from_static(b"still here?"));
     b.until(|e| matches!(e, CallEvent::Audio { .. }).then_some(()))
         .await;
+}
+
+fn hello(pass: Option<String>) -> Hello {
+    Hello {
+        recording_id: "r".into(),
+        participant: "Gus".into(),
+        started_at_ms: 0,
+        tracks: Vec::new(),
+        pass,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_gets_in_unless_the_host_says_so() {
+    let host = Person::new("Hana", true).await;
+    let mut guest = Person::new("Gus", false).await;
+    let mut other = Person::new("Olu", false).await;
+    let addr = host.node.addr().await.unwrap();
+    guest.node.call().join(addr.clone());
+    other.node.call().join(addr.clone());
+    let waiting = |e| match e {
+        CallEvent::Waiting { host } => Some(host),
+        CallEvent::Joined { .. } => panic!("walked straight in"),
+        _ => None,
+    };
+    assert_eq!(guest.until(waiting).await, "Hana");
+    assert_eq!(other.until(waiting).await, "Hana");
+    // They hear nothing, and can't send anything either.
+    host.node.call().send_audio(Bytes::from_static(b"secret"));
+    assert!(host.node.call().links().is_empty());
+    let uploads = BlobNode::bind_local().await.unwrap();
+    let refused = |e: UploadError| match e {
+        UploadError::Rejected(why) => why,
+        e => panic!("{e:?}"),
+    };
+    let sending = uploads.open_upload(addr.clone(), &hello(None)).await;
+    assert!(refused(sending.err().unwrap()).contains("let you in"));
+
+    let id = |name: &str| {
+        let knocks = host.node.call().knocks();
+        assert_eq!(knocks.len(), 2);
+        knocks.iter().find(|k| k.name == name).unwrap().peer
+    };
+    let (gus, olu) = (id("Gus"), id("Olu"));
+    host.node.call().admit(gus).unwrap();
+    host.node.call().deny(olu);
+    assert_eq!(guest.joined().await, "Hana");
+    let denied = |e| matches!(e, CallEvent::Denied).then_some(());
+    other.until(denied).await;
+    assert!(host.node.call().knocks().is_empty());
+    let links = host.node.call().links();
+    assert_eq!(links.len(), 1);
+    // Trying again gets the same answer.
+    other.node.call().join(addr.clone());
+    other.until(denied).await;
+    assert!(host.node.call().knocks().is_empty());
+
+    // Being let in is what lets us send recordings.
+    let pass = guest.node.call().pass();
+    assert!(pass.is_some() && other.node.call().pass().is_none());
+    for wrong in [None, Some("guess".to_string())] {
+        let sending = uploads.open_upload(addr.clone(), &hello(wrong)).await;
+        assert!(refused(sending.err().unwrap()).contains("let you in"));
+    }
+    let sending = uploads.open_upload(addr, &hello(pass)).await;
+    assert_eq!(refused(sending.err().unwrap()), "not in this test");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn giving_up_at_the_door_is_noticed() {
+    let host = Person::new("Hana", true).await;
+    let mut guest = Person::new("Gus", false).await;
+    guest.node.call().join(host.node.addr().await.unwrap());
+    guest
+        .until(|e| matches!(e, CallEvent::Waiting { .. }).then_some(()))
+        .await;
+    assert_eq!(host.node.call().knocks().len(), 1);
+    guest.node.close().await;
+    for _ in 0..100 {
+        if host.node.call().knocks().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("still at the door");
 }

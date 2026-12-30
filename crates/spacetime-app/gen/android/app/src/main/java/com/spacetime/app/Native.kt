@@ -35,7 +35,7 @@ object Native {
 
   @JvmStatic fun copy(text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
-    clipboard.setPrimaryClip(ClipData.newPlainText("Session code", text))
+    clipboard.setPrimaryClip(ClipData.newPlainText("Invite code", text))
   }
 
   @JvmStatic fun inSession(yes: Boolean) {

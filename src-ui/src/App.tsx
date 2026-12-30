@@ -69,7 +69,9 @@ export default function App() {
       <p className="text-sm">Starting the studio…</p>
     </main>
   )
-  const { session } = snapshot
+  // Until they're let in, guests stay in the green room.
+  const inside = snapshot.session?.entry.at === 'inside'
+  const session = inside ? snapshot.session : null
   // Recording would pick up what's played, and there's nothing to edit in a
   // session that has only just begun.
   const open = !snapshot.recording && snapshot.hosted && snapshot.files.some((f) => f.take === editing)
@@ -90,7 +92,7 @@ export default function App() {
                 <Takes snapshot={snapshot} editing={editing} onEdit={edit} />
                 {editor}
               </>
-            )) || <Lobby snapshot={snapshot} devices={devices} onReopened={() => edit(1)} />
+            )) || <Lobby snapshot={snapshot} waiting={snapshot.session} devices={devices} onReopened={() => edit(1)} />
           )}
         </div>
         {!session && editor && <Shelf snapshot={snapshot} editing={editing} onEdit={edit} />}

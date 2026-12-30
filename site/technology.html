@@ -45,7 +45,7 @@
 <section class="mesh" aria-labelledby="mesh-title">
   <div class="mesh-text">
     <h2 id="mesh-title">Everyone calls everyone.</h2>
-    <p>There’s no media server. Each person holds a direct, encrypted connection to every other person, using <a href="https://www.iroh.computer">iroh</a> and <a href="https://quicwg.org/">QUIC</a>. The session code is simply the host’s address on that network, and the host introduces guests to each other.</p>
+    <p>There’s no media server. Each person holds a direct, encrypted connection to every other person, using <a href="https://www.iroh.computer">iroh</a> and <a href="https://quicwg.org/">QUIC</a>. The invite code is simply the host’s address on that network, and the host introduces guests to each other.</p>
     <p>When two people can’t reach each other directly, a public relay passes their encrypted traffic along without being able to read it.</p>
     <div class="stepper" role="group" aria-label="People on the call">
       <button class="button ink" id="fewer" type="button" aria-label="Remove a person">−</button>
@@ -108,7 +108,7 @@
     <li>Calls hold up to eight people but suit two to four, because everyone uploads to everyone.</li>
     <li>Sound is recorded raw. Video is compressed to H.264, so unlike the sound it isn’t untouched.</li>
     <li>If a guest quits the app mid-upload, the rest won’t send itself later. The guest still has the complete files.</li>
-    <li>Anyone with a session’s code can join it, so share it like a meeting link.</li>
+    <li>An invite code only lets people ask to join. The host decides who gets in.</li>
   </ul>
   <p><a class="button" href="https://github.com/ZachMoreno/spacetime/blob/main/ARCHITECTURE.md">Read the full architecture</a></p>
 </section>

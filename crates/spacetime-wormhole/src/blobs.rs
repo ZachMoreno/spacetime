@@ -70,6 +70,9 @@ pub struct Hello {
     pub started_at_ms: u64,
     /// Track formats. Their chunk lists are empty; chunks follow as frames.
     pub tracks: Vec<TrackManifest>,
+    /// From the host, for people it let in. Older versions have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<String>,
 }
 
 /// How much a guest has recorded, sent or not.
@@ -534,6 +537,7 @@ mod tests {
             participant: "alice".into(),
             started_at_ms: 0,
             tracks: vec![],
+            pass: None,
         }
     }
 

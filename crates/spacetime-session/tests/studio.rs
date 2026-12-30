@@ -1,7 +1,7 @@
 //! Entire sessions: several studios, one machine, generated tone and picture.
 
 use spacetime_session::{
-    CameraChoice, Choice, Edit, FileState, FileView, ME, Options, PLAYER, Snapshot, Studio,
+    CameraChoice, Choice, Edit, Entry, FileState, FileView, ME, Options, PLAYER, Snapshot, Studio,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -45,6 +45,53 @@ async fn until(studio: &Studio, what: &str, mut ok: impl FnMut(&Snapshot) -> boo
     panic!("never saw: {what}\n{:#?}", studio.snapshot().await);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn guests_wait_at_the_door() {
+    let dirs: [_; 2] = std::array::from_fn(|_| tempfile::tempdir().unwrap());
+    let host = studio(dirs[0].path()).await;
+    let guest = studio(dirs[1].path()).await;
+    let code = host.host("Hana".into()).await.unwrap();
+    host.start_recording().await.unwrap();
+    let entry = |s: &Snapshot| s.session.as_ref().unwrap().entry.clone();
+    assert_eq!(entry(&host.snapshot().await), Entry::Inside);
+
+    guest.join("Gus".into(), &code).await.unwrap();
+    let hana = Entry::Waiting {
+        host: "Hana".into(),
+    };
+    until(&guest, "waiting", |s| entry(s) == hana).await;
+    answer(&host, "Gus", false).await;
+    let seen = until(&guest, "denied", |s| entry(s) == Entry::Denied).await;
+    assert!(!seen.recording && seen.session.unwrap().people.is_empty());
+    guest.leave().await.unwrap();
+
+    // They can ask again, and are told of nothing until they're in.
+    guest.join("Gus".into(), &code).await.unwrap();
+    until(&guest, "waiting", |s| entry(s) == hana).await;
+    assert!(!guest.snapshot().await.recording);
+    answer(&host, "Gus", true).await;
+    until(&guest, "inside", |s| {
+        entry(s) == Entry::Inside && s.recording
+    })
+    .await;
+    host.stop_recording().await.unwrap();
+    until(&host, "their file", |s| all_here(s, 1)).await;
+    guest.leave().await.unwrap();
+    host.leave().await.unwrap();
+}
+
+/// Wait for someone to knock, and answer.
+async fn answer(host: &Studio, name: &str, admit: bool) {
+    let knocked = |s: &Snapshot| {
+        let knocks = &s.session.as_ref().unwrap().knocks;
+        knocks.iter().any(|k| k.name == name)
+    };
+    let seen = until(host, name, knocked).await;
+    let knocks = seen.session.unwrap().knocks;
+    let knock = knocks.iter().find(|k| k.name == name).unwrap();
+    host.answer(&knock.id, admit).await.unwrap();
+}
+
 /// Everything guests recorded has reached this host.
 fn all_here(s: &Snapshot, guests: usize) -> bool {
     let theirs: Vec<_> = s.files.iter().filter(|f| !f.mine).collect();
@@ -74,6 +121,7 @@ async fn a_session_from_hello_to_everyones_files() {
 
     let code = host.host("Hana".into()).await.unwrap();
     ana.join("Ana".into(), &code).await.unwrap();
+    answer(&host, "Ana", true).await;
     // Everyone hears and sees everyone.
     let talking = |n: usize| {
         move |s: &Snapshot| {
@@ -98,6 +146,7 @@ async fn a_session_from_hello_to_everyones_files() {
     host.start_recording().await.unwrap();
     until(&ana, "Ana recording", |s| s.recording).await;
     ben.join("Ben".into(), &code).await.unwrap();
+    answer(&host, "Ben", true).await;
     until(&ben, "Ben recording and talking to both", |s| {
         s.recording && talking(2)(s)
     })
@@ -261,6 +310,7 @@ async fn editing_what_was_recorded() {
     let ben = studio(dirs[2].path()).await;
     let code = host.host("Hana".into()).await.unwrap();
     ana.join("Ana".into(), &code).await.unwrap();
+    answer(&host, "Ana", true).await;
     until(&host, "Ana", |s| {
         s.session.as_ref().unwrap().people.len() == 1
     })
@@ -271,6 +321,7 @@ async fn editing_what_was_recorded() {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let late = std::time::Instant::now();
     ben.join("Ben".into(), &code).await.unwrap();
+    answer(&host, "Ben", true).await;
     until(&ben, "Ben recording", |s| s.recording).await;
     let took = late.elapsed().as_secs_f64();
     // Long enough for clocks to be compared again.
@@ -434,6 +485,7 @@ async fn a_guest_keeps_recording_when_the_host_vanishes() {
     guest.mute(true).await;
     assert!(guest.snapshot().await.muted);
     guest.join("Gus".into(), &code).await.unwrap();
+    answer(&host, "Gus", true).await;
     until(&guest, "recording", |s| s.recording).await;
     doomed
         .spawn({
@@ -524,6 +576,7 @@ async fn a_bare_code_is_enough_over_the_real_network() {
     println!("hosting after {:?}", started.elapsed());
     let started = std::time::Instant::now();
     guest.join("Gus".into(), &code).await.unwrap();
+    answer(&host, "Gus", true).await;
     let heard = until(&guest, "Hana talking", |s| {
         let people = &s.session.as_ref().unwrap().people;
         people.iter().any(|p| p.level > 0.01)
@@ -557,6 +610,7 @@ async fn chatting_and_reacting() {
     // Said before anyone could hear it.
     host.say("welcome").await.unwrap();
     ana.join("Ana".into(), &code).await.unwrap();
+    answer(&host, "Ana", true).await;
     let said = |n: usize| {
         async move |studio: &Studio| {
             for _ in 0..200 {
@@ -578,6 +632,7 @@ async fn chatting_and_reacting() {
 
     // Someone late catches up, from each of the others.
     ben.join("Ben".into(), &code).await.unwrap();
+    answer(&host, "Ben", true).await;
     let chat = said(2)(&ben).await;
     let texts: Vec<_> = chat.iter().map(|m| m.text.as_str()).collect();
     assert_eq!(texts, ["welcome", "hi!"]);
