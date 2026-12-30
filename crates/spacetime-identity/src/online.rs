@@ -10,6 +10,7 @@ use crate::account::{Account, Answer, CallState, Calling, Known};
 use crate::friends::Named;
 use crate::list::{DeviceId, DeviceList, PersonId};
 use crate::sync::{AGAIN, EXCHANGE, address, read, write};
+use crate::wake::Wakes;
 use anyhow::{Context, Result, bail};
 use iroh::Endpoint;
 use iroh::endpoint::Connection;
@@ -21,10 +22,19 @@ use tokio::time::timeout;
 
 pub(crate) const ALPN: &[u8] = b"spacetime/friends/1";
 
+/// Who someone is, and how to reach them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Card {
+    pub named: Named,
+    pub list: DeviceList,
+    /// Of the devices on it that can be rung while closed.
+    pub wakes: Wakes,
+}
+
 #[derive(Serialize, Deserialize)]
 enum Message {
     /// Who I am. Always the first.
-    Greeting { named: Named, list: DeviceList },
+    Greeting(Card),
     /// Come to the session with this `code`.
     Ring { call: String, code: String },
     /// Someone answered on another device, or the caller gave up.
@@ -166,16 +176,18 @@ async fn say(conn: &Connection, message: &Message) -> Result<()> {
 }
 
 /// Say who we are, if that isn't what we last `said`.
-async fn greet(
-    conn: &Connection,
-    known: Option<Known>,
-    said: &mut Option<(Named, DeviceList)>,
-) -> Result<()> {
+async fn greet(conn: &Connection, known: Option<Known>, said: &mut Option<Card>) -> Result<()> {
     let known = known.context("nobody any more")?;
-    let now = (known.friends.me.clone(), known.list);
+    let on_list = |id: &DeviceId| known.list.contains(*id);
+    let mut wakes = known.friends.wakes;
+    wakes.retain(|id, _| on_list(id));
+    let now = Card {
+        named: known.friends.me,
+        list: known.list,
+        wakes,
+    };
     if said.as_ref() != Some(&now) {
-        let (named, list) = now.clone();
-        say(conn, &Message::Greeting { named, list }).await?;
+        say(conn, &Message::Greeting(now.clone())).await?;
         *said = Some(now);
     }
     Ok(())
@@ -184,19 +196,14 @@ async fn greet(
 /// The first thing they say. An error if they aren't a friend.
 async fn meet(account: &Account, conn: &Connection) -> Result<PersonId> {
     let mut recv = conn.accept_uni().await?;
-    let Message::Greeting { named, list } = read(&mut recv).await? else {
+    let Message::Greeting(card) = read(&mut recv).await? else {
         bail!("they didn't say who they are");
     };
-    known_as(account, conn, &named, &list)
+    known_as(account, conn, &card)
 }
 
-fn known_as(
-    account: &Account,
-    conn: &Connection,
-    named: &Named,
-    list: &DeviceList,
-) -> Result<PersonId> {
-    let person = account.heard_from_friend(conn.remote_id(), named, list);
+fn known_as(account: &Account, conn: &Connection, card: &Card) -> Result<PersonId> {
+    let person = account.heard_from_friend(conn.remote_id(), card);
     if person.is_none() {
         conn.close(0u32.into(), b"");
     }
@@ -208,8 +215,8 @@ async fn hear(account: &Account, conn: &Connection) -> Result<()> {
     let mut recv = conn.accept_uni().await?;
     let from = conn.remote_id();
     match read(&mut recv).await? {
-        Message::Greeting { named, list } => {
-            known_as(account, conn, &named, &list)?;
+        Message::Greeting(card) => {
+            known_as(account, conn, &card)?;
         }
         Message::Ring { call, code } => account.rung(from, call, code),
         Message::StopRinging { call } => account.stopped_ringing(from, &call),

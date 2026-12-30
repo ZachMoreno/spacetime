@@ -15,6 +15,8 @@ export interface Friend {
   name: string
   /** Has Spacetime open on some device. */
   online: boolean
+  /** Has a phone that rings even while Spacetime is closed. */
+  rings: boolean
 }
 
 export interface Calling {

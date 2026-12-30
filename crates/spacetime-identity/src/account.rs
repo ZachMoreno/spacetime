@@ -6,8 +6,10 @@ use crate::friends::{Friend, Friends, Named};
 use crate::identity::Identity;
 use crate::link::{Joining, LinkCode, Linking};
 use crate::list::{DeviceId, DeviceList, PersonId};
+use crate::online::Card;
 use crate::qr::{self, Drawing};
 use crate::sync;
+use crate::wake::{self, Address, Push, Wake};
 use crate::words::RecoveryWords;
 use anyhow::{Context, Result, ensure};
 use iroh::{Endpoint, EndpointAddr, SecretKey};
@@ -66,6 +68,8 @@ pub struct FriendView {
     pub name: String,
     /// Has Spacetime open on some device.
     pub online: bool,
+    /// Has a phone that rings even while Spacetime is closed.
+    pub rings: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -133,6 +137,8 @@ struct Inner {
     /// Calls to us, and which device each comes from.
     ringing: Mutex<Vec<Ring>>,
     answers: broadcast::Sender<Answer>,
+    /// Rings for phones, to be passed on.
+    pushes: broadcast::Sender<Push>,
     /// Guests to let in, as they answered.
     coming: broadcast::Sender<String>,
     /// What other devices reach this one at.
@@ -208,6 +214,7 @@ impl Account {
             calling: watch::Sender::new(None),
             ringing: Mutex::default(),
             answers: broadcast::Sender::new(16),
+            pushes: broadcast::Sender::new(64),
             coming: broadcast::Sender::new(16),
             endpoint: Mutex::default(),
             known,
@@ -366,6 +373,13 @@ impl Account {
             .context("they aren't your friend")
     }
 
+    /// What friends call this person.
+    pub fn name(&self) -> Option<String> {
+        let known = self.0.known.borrow();
+        let name = known.as_ref()?.friends.me.shown();
+        (!name.is_empty()).then_some(name)
+    }
+
     /// What friends call this person, from now on. Does nothing for nobody.
     pub fn set_name(&self, name: &str) {
         if self.view().person.is_some()
@@ -423,13 +437,8 @@ impl Account {
         out
     }
 
-    pub(crate) fn heard_from_friend(
-        &self,
-        from: DeviceId,
-        named: &Named,
-        list: &DeviceList,
-    ) -> Option<PersonId> {
-        let heard = self.edit_friends(|f| Ok(f.heard(from, named, list)));
+    pub(crate) fn heard_from_friend(&self, from: DeviceId, card: &Card) -> Option<PersonId> {
+        let heard = self.edit_friends(|f| Ok(f.heard(from, &card.named, &card.list, &card.wakes)));
         heard.unwrap_or_else(|e| {
             log::warn!("keeping what a friend said: {e:#}");
             None
@@ -452,7 +461,7 @@ impl Account {
     /// Ask a friend to the session with this `code`, on every device they have
     /// open.
     pub fn call(&self, person: &str, code: &str) -> Result<()> {
-        let person = self.ensure_online(person)?;
+        let person = self.ensure_reachable(person)?;
         let id = SecretKey::generate().public().to_string();
         self.0.calling.send_replace(Some(Calling {
             id: id.clone(),
@@ -463,21 +472,73 @@ impl Account {
         self.show_friends();
         let account = self.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(RINGS).await;
-            account.end_call(&id, Some(CallState::Unanswered));
+            account.push(person, &id, false);
+            let mut calling = account.calling();
+            let ringing = |c: &Option<Calling>| {
+                let ours = c.as_ref().filter(|c| c.id == id);
+                ours.is_some_and(|c| c.state == CallState::Ringing)
+            };
+            let over = calling.wait_for(|c| !ringing(c));
+            if tokio::time::timeout(RINGS, over).await.is_err() {
+                account.end_call(&id, Some(CallState::Unanswered));
+            }
+            account.push(person, &id, true);
         });
         Ok(())
     }
 
     /// The friend, if they could be called.
-    pub fn ensure_online(&self, person: &str) -> Result<PersonId> {
+    pub fn ensure_reachable(&self, person: &str) -> Result<PersonId> {
         let friend = self.friend(person)?;
+        let known = self.0.known.borrow();
+        let phone = known.as_ref().and_then(|k| k.friends.get(friend));
         let open = self.0.open.lock().unwrap();
         ensure!(
-            open.values().any(|(p, _)| *p == friend),
+            open.values().any(|(p, _)| *p == friend) || phone.is_some_and(rings),
             "they aren't online"
         );
         Ok(friend)
+    }
+
+    /// Ring all of a friend's phones, or stop. Those that are open may be about
+    /// to be put away, so they aren't left out.
+    fn push(&self, person: PersonId, call: &str, stop: bool) {
+        let known = self.0.known.borrow();
+        let Some(known) = known.as_ref() else { return };
+        let Some(friend) = known.friends.get(person) else {
+            return;
+        };
+        for (id, wake) in &friend.wakes {
+            if !friend.list.contains(*id) {
+                continue;
+            }
+            match wake::seal(&known.key, *id, wake, call, stop) {
+                // Fails if nothing passes them on.
+                Ok(Some(push)) => drop(self.0.pushes.send(push)),
+                Ok(None) => {}
+                Err(e) => log::warn!("ringing a phone: {e:#}"),
+            }
+        }
+    }
+
+    /// Rings for whoever wakes phones.
+    pub fn pushes(&self) -> broadcast::Receiver<Push> {
+        self.0.pushes.subscribe()
+    }
+
+    /// Where this device can be woken, for friends to know. A new one after
+    /// `None` keeps out whoever knew the last.
+    pub fn set_address(&self, address: Option<Address>) -> Result<()> {
+        let known = self.0.known.borrow().clone().context(NOBODY)?;
+        let me = known.key.public();
+        self.edit_friends(|f| {
+            let before = f.wakes.get(&me);
+            if before.and_then(|w| w.address.as_ref()) != address.as_ref() {
+                let wake = Wake::new(address, before)?;
+                f.wakes.insert(me, wake);
+            }
+            Ok(())
+        })
     }
 
     /// Stop calling, or put away how it went.
@@ -597,6 +658,7 @@ impl Account {
                 person: f.person().to_string(),
                 name: f.named.shown(),
                 online: open.values().any(|(p, _)| *p == f.person()),
+                rings: rings(f),
             })
             .collect();
         friends.sort_by_cached_key(|f| (f.name.to_lowercase(), f.person.clone()));
@@ -805,6 +867,12 @@ const MAX_CODE: usize = 1024;
 const PATIENCE: Duration = Duration::from_secs(2);
 const BUSY: &str = "another device is being linked: finish that first";
 const NOBODY: &str = "this device isn't anybody's yet";
+
+/// Whether they have a phone that can be woken.
+fn rings(friend: &Friend) -> bool {
+    let mut wakes = friend.wakes.iter();
+    wakes.any(|(id, w)| w.address.is_some() && friend.list.contains(*id))
+}
 
 fn describe(view: &mut AccountView, identity: Option<&Identity>) {
     let Some(me) = identity else { return };

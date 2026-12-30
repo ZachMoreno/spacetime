@@ -121,3 +121,6 @@ jobs:
         run: npx eslint src
       - name: Build
         run: npm run build
+      # What passes rings on to phones. Its tests need none of its packages.
+      - run: npm test
+        working-directory: relay

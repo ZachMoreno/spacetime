@@ -28,6 +28,7 @@ spacetime/
 │   ├── spacetime-session/    # devices + call + recording as one studio, no UI
 │   └── spacetime-app/        # Tauri 2 shell: buttons in, snapshots out
 ├── src-ui/                   # React + Vite + TypeScript + Tailwind + shadcn/ui
+├── relay/                    # a Firebase function that has closed phones ring; keeps nothing
 └── xtask/                    # Rust build automation (dev harness, vendor-ffmpeg)
 ```
 

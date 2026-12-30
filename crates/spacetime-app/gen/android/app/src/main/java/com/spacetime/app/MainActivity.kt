@@ -1,6 +1,7 @@
 package com.spacetime.app
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -19,6 +20,7 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     // Before anything in Rust runs.
     Native.start(applicationContext)
+    called(intent)
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     // The camera and microphone stop when the screen locks.
@@ -38,5 +40,21 @@ class MainActivity : TauriActivity() {
     if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
     // Answers at once if they have all been granted already.
     askPermissions.launch(wanted.toTypedArray())
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    called(intent)
+  }
+
+  /** Opened by a call, perhaps on a locked phone. */
+  private fun called(intent: Intent?) {
+    val forCall = intent?.hasExtra(Ringing.ANSWER) == true
+    setShowWhenLocked(forCall)
+    setTurnScreenOn(forCall)
+    if (!forCall) return
+    // From here on, the app rings by itself.
+    Ringing.stop(this)
+    intent?.getStringExtra(Ringing.ANSWER)?.let(Native::answer)
   }
 }
