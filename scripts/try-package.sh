@@ -6,7 +6,9 @@ cd "$(dirname "$0")/.."
 out=$PWD/tried
 rm -rf "$out"
 mkdir -p "$out"
-work=$(mktemp -d)
+# By its real name: macOS keeps these behind a symlink, and an app opened through
+# one can't find what it was packaged with.
+work=$(cd "$(mktemp -d)" && pwd -P)
 
 mv third_party/ffmpeg third_party/ffmpeg-away
 trap 'mv third_party/ffmpeg-away third_party/ffmpeg' EXIT
@@ -18,21 +20,37 @@ sessions() {
   SPACETIME_ENCODER=$1 cargo test -p spacetime-session --test studio
 }
 
-# Whether an app is still running after a while, and what it shows.
+helper_runs() {
+  if [ "${OS:-}" = Windows_NT ]; then
+    tasklist | grep -i spacetime-encoder
+  else
+    pgrep -fl spacetime-encoder
+  fi
+}
+
+# Whether an app is still running after a while, has found its video helper, and
+# what it shows. There are no cameras here, so it's given a made-up one.
 opens() {
   local name=$1 picture=$2
   shift 2
   echo "== opening $name"
-  SPACETIME_DIR=$work/recordings "$@" >"$out/$name.log" 2>&1 &
+  SPACETIME_DIR=$work/recordings SPACETIME_SYNTHETIC=1 "$@" >"$out/$name.log" 2>&1 &
   local app=$!
   sleep 15
   $picture "$out/$name.png" || echo "no picture"
+  local video=yes
+  helper_runs || video=no
   if ! kill "$app" 2>/dev/null; then
     cat "$out/$name.log"
     echo "$name closed by itself" >&2
     return 1
   fi
   wait "$app" 2>/dev/null || true
+  if [ $video = no ]; then
+    cat "$out/$name.log"
+    echo "$name has no video" >&2
+    return 1
+  fi
 }
 
 if [ "$(uname)" = Darwin ]; then
@@ -69,6 +87,8 @@ elif [ "${OS:-}" = Windows_NT ]; then
       [Drawing.Graphics]::FromImage(\$shot).CopyFromScreen(0, 0, 0, 0, \$shot.Size)
       \$shot.Save('$(cygpath -w "$1")')"
   }
+  # Whatever is open already would be in the way.
+  powershell -Command "(New-Object -ComObject Shell.Application).MinimizeAll()"
   opens app picture "$app/spacetime-app.exe"
 else
   dpkg-deb -x target/release/bundle/deb/*.deb "$work/deb"
