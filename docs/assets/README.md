@@ -19,3 +19,6 @@ crisp on high-DPI displays.
 
 `spacetime-icon.svg` is the app icon: the mark alone, on dark slate.
 `scripts/icons.py` draws it and every platform's icons.
+
+The lettering is [Bricolage Grotesque](https://github.com/ateliertriay/bricolage)
+Bold, under the Open Font License. The website uses it for headings too.
