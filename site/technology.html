@@ -24,7 +24,8 @@
   <a href="./" aria-label="Spacetime, home"><img src="wordmark.png" alt="" width="132" height="27"></a>
   <nav aria-label="Main">
     <a href="technology.html" aria-current="page">Technology</a>
-    <a href="./#get">Download</a>
+    <a href="pricing.html">Pricing</a>
+    <a href="./#get">Downloads</a>
     <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
   </nav>
 </header>
@@ -43,7 +44,7 @@
 <section class="mesh" aria-labelledby="mesh-title">
   <div class="mesh-text">
     <h2 id="mesh-title">Everyone calls everyone.</h2>
-    <p>There’s no media server. Each person holds a direct, encrypted connection to every other person, using <a href="https://www.iroh.computer">iroh</a> and QUIC. The session code is simply the host’s address on that network, and the host introduces guests to each other.</p>
+    <p>There’s no media server. Each person holds a direct, encrypted connection to every other person, using <a href="https://www.iroh.computer">iroh</a> and <a href="https://quicwg.org/">QUIC</a>. The session code is simply the host’s address on that network, and the host introduces guests to each other.</p>
     <p>When two people can’t reach each other directly, a public relay passes their encrypted traffic along without being able to read it.</p>
     <div class="stepper" role="group" aria-label="People on the call">
       <button class="button ink" id="fewer" type="button" aria-label="Remove a person">−</button>
@@ -91,12 +92,12 @@
 <section class="stack" aria-labelledby="stack-title">
   <h2 id="stack-title">What it’s made of</h2>
   <ul>
-    <li><b>Rust</b> <span>for calls, recording and transfers</span></li>
-    <li><b>iroh</b> <span>for connections between people</span></li>
-    <li><b>Opus</b> <span>for voice on the call</span></li>
-    <li><b>FFmpeg</b> <span>for recording video on computers</span></li>
-    <li><b>BLAKE3</b> <span>for checking every piece</span></li>
-    <li><b>Tauri and React</b> <span>for the interface</span></li>
+    <li><b><a href="https://rust-lang.org/">Rust</a></b> <span>for calls, recording and transfers</span></li>
+    <li><b><a href="https://www.iroh.computer">iroh</a></b> <span>for connections between people</span></li>
+    <li><b><a href="https://opus-codec.org/">Opus</a></b> <span>for voice on the call</span></li>
+    <li><b><a href="https://ffmpeg.org/">FFmpeg</a></b> <span>for recording video on computers</span></li>
+    <li><b><a href="https://github.com/BLAKE3-team/BLAKE3">BLAKE3</a></b> <span>for checking every piece</span></li>
+    <li><b><a href="https://tauri.app/">Tauri</a> and <a href="https://react.dev/">React</a></b> <span>for the interface</span></li>
   </ul>
 </section>
 
