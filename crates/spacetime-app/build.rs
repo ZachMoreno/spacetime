@@ -17,5 +17,13 @@ fn main() {
         // The static C++ library the codecs use comes in two halves.
         println!("cargo:rustc-link-arg=-lc++abi");
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rerun-if-changed=ios/phone.m");
+        cc::Build::new()
+            .file("ios/phone.m")
+            .flags(["-fobjc-arc", "-fmodules", "-Wno-unused-parameter"])
+            .warnings_into_errors(true)
+            .compile("phone");
+    }
     tauri_build::build()
 }

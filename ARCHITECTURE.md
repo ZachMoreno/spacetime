@@ -80,8 +80,9 @@ order and you have the original stream back.
   supplies both the live preview and, on request, the full-quality recording;
   starting a recording never reopens the camera. Closing its stdin is the stop
   signal, so it flushes the trailer instead of dying mid-file.
-- **Android has no helper.** The app drives the camera and the phone's hardware
-  encoder itself (`PhoneCamera.kt`), speaking the helper's protocol over pipes.
+- **Phones have no helper.** The app drives the camera and the phone's hardware
+  encoder itself (`PhoneCamera.kt`, `phone.m`), speaking the helper's protocol
+  over pipes.
   The rest of the studio can't tell the difference.
 - **The microphone is opened once** and fanned out (`Mic`) to the call, the
   recording and the level meter, which therefore can't disagree about the device.
@@ -124,7 +125,7 @@ category's biggest mistakes.
 
 | Responsibility | What it carries | Tech | Status |
 |---|---|---|---|
-| **Call** | live voice, video and presence | iroh QUIC datagrams and streams | ✅ |
+| **Call** | live voice, video, presence and chat | iroh QUIC datagrams and streams | ✅ |
 | **Blobs** | recording chunks (BLAKE3, resumable, idempotent) | iroh QUIC streams | ✅ |
 | **Sync** | converged session state; opaque CRDT updates | yrs (Y-CRDT) over gossip | built, not used by the app |
 | **Rpc** | request/response between peers | iroh QUIC streams | built, not used by the app |
@@ -145,6 +146,11 @@ connections, so bulk transfer and speech never share a stream or a queue.
   Guests also say how much they have recorded, on a stream beside the chunks, so
   the host can show progress. Only the host hears it: guests see their own files
   and nobody else's.
+- **Chat** goes over the call's control streams. Nobody holds it for everyone:
+  each person sends their own messages and reactions, and sends them all again to
+  anyone who connects, so late arrivals and dropped connections catch up. It lasts
+  as long as the session and isn't saved. What someone who left had said is only
+  known to those who were there.
 - **Sync**: a `yrs` document replicated over gossip. Local edits broadcast;
   remote updates apply under a `"remote"` transaction origin so they aren't
   echoed back; a new neighbor receives full state to catch up.

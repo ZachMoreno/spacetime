@@ -12,7 +12,7 @@
 //! - **Video** is one stream per group of pictures. Frames only make sense in
 //!   order and from a keyframe on, so when a peer falls behind, its stream is
 //!   reset and it resumes at a fresh keyframe rather than seconds in the past.
-//! - **Control** is one bidirectional stream: presence, introductions, pings,
+//! - **Control** is one bidirectional stream: presence, chat, introductions, pings,
 //!   keyframe requests. The pings double as liveness and as a clock comparison
 //!   between machines.
 //!
@@ -85,6 +85,30 @@ pub enum CallEvent {
         peer: EndpointId,
         state: Box<PresenceState>,
     },
+    Chat {
+        peer: EndpointId,
+        item: ChatItem,
+    },
+}
+
+/// Something said in the chat. Whoever sent it is who said it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChatItem {
+    Message {
+        /// Which of the sender's messages this is.
+        number: u64,
+        text: String,
+        /// How long ago it was written, since clocks differ.
+        age_ms: u64,
+    },
+    Reaction {
+        /// Whose message it is to, and which of theirs.
+        author: EndpointId,
+        number: u64,
+        emoji: String,
+        /// False to take it back.
+        on: bool,
+    },
 }
 
 /// One encoded video frame.
@@ -107,6 +131,8 @@ pub struct PeerLink {
     pub relayed: bool,
     /// Their clock minus ours, in microseconds, once measured.
     pub clock_offset_us: Option<i64>,
+    /// Their app is recent enough to have a chat.
+    pub chats: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -114,6 +140,10 @@ enum Control {
     Hello {
         name: String,
         addr: EndpointAddr,
+        /// Understands [`Control::Chat`]. Versions without it hang up on any
+        /// message they don't know.
+        #[serde(default)]
+        chats: bool,
     },
     State(Box<PresenceState>),
     /// From the host: everyone else on the call.
@@ -126,6 +156,7 @@ enum Control {
         theirs_us: i64,
     },
     WantKeyframe,
+    Chat(ChatItem),
 }
 
 fn now_us() -> i64 {
@@ -216,6 +247,7 @@ struct Peer {
     conn: Connection,
     name: String,
     addr: EndpointAddr,
+    chats: bool,
     control: mpsc::UnboundedSender<Control>,
     video: Arc<VideoQueue>,
     clock: Arc<Mutex<ClockSync>>,
@@ -387,6 +419,16 @@ impl Call {
         }
     }
 
+    /// Say something in the chat, to one person or everyone.
+    pub fn send_chat(&self, to: Option<EndpointId>, item: &ChatItem) {
+        let peers = self.0.peers.lock().unwrap();
+        for (id, peer) in peers.iter() {
+            if peer.chats && to.is_none_or(|to| to == *id) {
+                let _ = peer.control.send(Control::Chat(item.clone()));
+            }
+        }
+    }
+
     /// Everyone currently connected.
     pub fn links(&self) -> Vec<PeerLink> {
         let peers = self.0.peers.lock().unwrap();
@@ -401,6 +443,7 @@ impl Call {
                     rtt: path.as_ref().map(|p| p.rtt()).unwrap_or_default(),
                     relayed: path.is_some_and(|p| p.is_relay()),
                     clock_offset_us: p.clock.lock().unwrap().offset_us(),
+                    chats: p.chats,
                 }
             })
             .collect();
@@ -432,12 +475,13 @@ impl Call {
         let hello = Control::Hello {
             name: self.0.name.clone(),
             addr: self.0.endpoint.addr(),
+            chats: true,
         };
         write_control(&mut send, &hello).await?;
         let first = tokio::time::timeout(PEER_TIMEOUT, read_control(&mut recv))
             .await
             .context("no greeting")??;
-        let Control::Hello { name, addr } = first else {
+        let Control::Hello { name, addr, chats } = first else {
             return Err(anyhow!("expected a greeting"));
         };
         // Others will dial this on our word, so it had better be theirs.
@@ -457,6 +501,7 @@ impl Call {
                 conn: conn.clone(),
                 name: name.clone(),
                 addr,
+                chats,
                 control: control.clone(),
                 video: video.clone(),
                 clock: clock.clone(),
@@ -510,6 +555,7 @@ impl Call {
                             self.meet(people);
                         }
                     }
+                    Control::Chat(item) => sink(CallEvent::Chat { peer: id, item }),
                     Control::Hello { .. } => {}
                 }
             }
@@ -703,6 +749,25 @@ mod tests {
         // A clock stepped backwards mid-flight is ignored.
         clock.observe(300_000, 0, 200_000);
         assert_eq!(clock.offset_us(), Some(5_000));
+    }
+
+    #[tokio::test]
+    async fn greetings_work_with_versions_that_have_no_chat() {
+        #[derive(Serialize, Deserialize)]
+        enum Before {
+            Hello { name: String, addr: EndpointAddr },
+        }
+        let addr = crate::bind_endpoint(true).await.unwrap().addr();
+        let name = "Ana".to_string();
+        let theirs = Before::Hello {
+            name: name.clone(),
+            addr: addr.clone(),
+        };
+        let theirs = serde_json::from_slice(&serde_json::to_vec(&theirs).unwrap()).unwrap();
+        assert!(matches!(theirs, Control::Hello { chats: false, .. }));
+        let chats = true;
+        let ours = serde_json::to_vec(&Control::Hello { name, addr, chats }).unwrap();
+        assert!(serde_json::from_slice::<Before>(&ours).is_ok());
     }
 
     #[test]

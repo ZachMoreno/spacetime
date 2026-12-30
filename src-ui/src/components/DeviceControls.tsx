@@ -114,12 +114,11 @@ function Toggle({ on, name, title, disabled, onToggle, onOpen, sections, childre
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const problem = sections.map((s) => s.problem).find(Boolean)
-  const look = on ? '' : 'btn-danger'
   return (
     <div className="flex">
       <button
         type="button"
-        className={`btn h-10 w-11 p-0! rounded-r-none! ${look}`}
+        className={`btn h-10 w-11 p-0! rounded-r-none! ${on ? '' : 'text-red-500!'}`}
         aria-label={`Turn ${name} ${on ? 'off' : 'on'}`}
         title={title}
         disabled={disabled}

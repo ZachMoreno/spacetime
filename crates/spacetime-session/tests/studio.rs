@@ -383,3 +383,57 @@ async fn a_bare_code_is_enough_over_the_real_network() {
     guest.leave().await.unwrap();
     host.leave().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chatting_and_reacting() {
+    let dirs: [_; 3] = std::array::from_fn(|_| tempfile::tempdir().unwrap());
+    let host = studio(dirs[0].path()).await;
+    let ana = studio(dirs[1].path()).await;
+    let ben = studio(dirs[2].path()).await;
+    assert!(ana.say("anyone?").await.is_err());
+
+    let code = host.host("Hana".into()).await.unwrap();
+    // Said before anyone could hear it.
+    host.say("welcome").await.unwrap();
+    ana.join("Ana".into(), &code).await.unwrap();
+    let said = |n: usize| {
+        async move |studio: &Studio| {
+            for _ in 0..200 {
+                let chat = studio.chat().await;
+                if chat.len() == n {
+                    return chat;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("never saw {n} messages: {:#?}", studio.chat().await);
+        }
+    };
+    let chat = said(1)(&ana).await;
+    assert_eq!((chat[0].name.as_str(), chat[0].mine), ("Hana", false));
+    ana.react(&chat[0].id, "👍", true).await.unwrap();
+    ana.say("hi!").await.unwrap();
+    let before = said(2)(&host).await;
+    assert_eq!(before[0].reactions[0].people, ["Ana"]);
+
+    // Someone late catches up, from each of the others.
+    ben.join("Ben".into(), &code).await.unwrap();
+    let chat = said(2)(&ben).await;
+    let texts: Vec<_> = chat.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(texts, ["welcome", "hi!"]);
+    ben.react(&chat[0].id, "👍", true).await.unwrap();
+    ana.react(&chat[0].id, "👍", false).await.unwrap();
+    for _ in 0..200 {
+        let reactions = host.chat().await[0].reactions.clone();
+        if reactions.len() == 1 && reactions[0].people == ["Ben"] {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(host.chat().await[0].reactions[0].people, ["Ben"]);
+    assert!(host.snapshot().await.session.unwrap().chat_revision > 0);
+
+    for studio in [&ben, &ana, &host] {
+        studio.leave().await.unwrap();
+    }
+    assert!(host.chat().await.is_empty());
+}

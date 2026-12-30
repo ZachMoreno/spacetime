@@ -30,10 +30,10 @@ export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devi
   }
 
   return (
-    <main className="flex-1 min-h-0 overflow-auto flex p-4 sm:p-8" data-tauri-drag-region>
-      <div className="flex flex-col lg:flex-row gap-6 lg:gap-10 w-full max-w-5xl items-center m-auto">
-        <section className="flex flex-col gap-4 w-full lg:flex-1 min-w-0">
-          <div className="tile">
+    <main className="flex-1 min-h-0 overflow-auto p-3" data-tauri-drag-region>
+      <div className="flex flex-col lg:flex-row gap-6 min-h-full lg:h-full">
+        <section className="flex flex-col gap-3 flex-1 min-w-0">
+          <div className="tile tile-cell flex-1 min-h-60!">
             {snapshot.camera_on ? (
               <Picture id={ME} mirrored={devices.facingMe} />
             ) : (
@@ -52,7 +52,7 @@ export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devi
         </section>
 
         <form
-          className="flex flex-col gap-4 w-full lg:w-80 text-left"
+          className="flex flex-col gap-4 w-full max-w-md mx-auto pb-3 lg:w-80 lg:shrink-0 lg:my-auto lg:px-3 text-left"
           onSubmit={(e) => {
             e.preventDefault()
             enter(code.trim() ? 'join' : 'host')
@@ -94,7 +94,7 @@ export function Lobby({ snapshot, devices }: { snapshot: Snapshot; devices: Devi
             {busy === 'join' ? 'Joining…' : 'Join'}
           </button>
           <p className="text-xs text-(--text)">
-            When the host records, your microphone and camera are recorded on this computer and sent
+            When the host records, your microphone and camera are recorded on this device and sent
             to them.
           </p>
           {error && <p className="text-sm text-red-500">{error}</p>}

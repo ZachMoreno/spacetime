@@ -25,7 +25,7 @@ Every mic, every camera, every screen. Captured as separate raw tracks on each p
 
 ## What it is
 
-Spacetime captures raw, unprocessed media from native desktop clients and transfers files peer-to-peer directly to a host's machine. Participants can be in the same room with multiple sources and/or remote across the internet.
+Spacetime captures raw, unprocessed media from native apps on computers and phones, and transfers files peer-to-peer directly to a host's machine. Participants can be in the same room with multiple sources and/or remote across the internet.
 
 The category Spacetime explicitly does not target is music recording. Music has fundamentally different latency, clock-sync, and signal-chain requirements.
 
@@ -34,8 +34,13 @@ The category Spacetime explicitly does not target is music recording. Music has 
 1. The host clicks **Start a session** and sends guests the code.
 2. Guests paste it. Everyone sees and hears each other live, connected directly.
    There's no account, no server to run, and no per-minute bill.
-3. The host clicks **Record everyone**. Each person's microphone and camera are recorded
-   at full quality on their own computer, and sent to the host as they go.
+3. The host clicks **Rec**. Each person's microphone and camera are recorded at full
+   quality on their own device, and sent to the host as they go.
+4. The host sees every recording arrive as a waveform or filmstrip, and once recording
+   stops can click anywhere on one to play it from there.
+
+There's a chat beside the recordings, with emoji reactions. It goes directly between the
+people in the session, like the call, and is gone when you leave.
 
 The live call is only for talking. Its glitches never reach the recordings, and if
 someone's connection drops, their recording carries on and catches up afterwards. Voice is
@@ -63,12 +68,17 @@ Spacetime is not for guests who need a one-click browser join link with no insta
 
 ## Download
 
-Builds for macOS (Apple Silicon and Intel), Linux, and Windows are published on
-the [releases page](https://github.com/zachmoreno/spacetime/releases). FFmpeg is
-bundled — there is nothing else to install.
+Early previews for phones are on the
+[releases page](https://github.com/zachmoreno/spacetime/releases), each with its
+own instructions:
 
-They are currently **unsigned**: macOS needs a right-click → Open the first
-time, and Windows shows a SmartScreen warning.
+- **Android** 10 or later, 64-bit ARM: an APK to open on the phone.
+- **iPhone**, iOS 15 or later: an Xcode project with the app already compiled. Installing
+  it takes a Mac with Xcode, a cable and an Apple ID. It's **experimental**: so far it has
+  only run in Apple's simulator.
+
+There are no downloads for macOS, Linux or Windows yet, so
+[build those from source](#building-from-source).
 
 ## Building from source
 
@@ -79,15 +89,23 @@ build the bundled FFmpeg. **No system FFmpeg install is required** — the video
 compiles its own.
 
 ```sh
-# Audio-only: records the mic and streams it peer-to-peer. Needs no FFmpeg.
-cargo test                      # run the workspace tests
-cargo run -p spacetime-app      # launch the app (audio recording + call)
+# The interface. Build it again whenever it changes.
+(cd src-ui && npm ci && npm run build)
 
-# Video: build a bundled LGPL FFmpeg once, then the encoder helper.
+# Audio-only: records the mic and streams it peer-to-peer. Needs no FFmpeg.
+cargo run -p spacetime-app --features tauri/custom-protocol
+
+# Video: build a bundled LGPL FFmpeg once, then the encoder helper. The app
+# picks up the helper it finds beside itself.
 cargo xtask vendor-ffmpeg       # builds third_party/ffmpeg (a few minutes)
 cargo build -p spacetime-encoder
-cargo run -p spacetime-app      # picks up the helper it finds beside itself
+cargo run -p spacetime-app --features tauri/custom-protocol
 ```
+
+Without `--features tauri/custom-protocol`, the app expects the interface from a
+development server. `cargo xtask dev` starts one, with two copies of the app that can
+join each other. For phones, see [Android](CONTRIBUTING.md#android) and
+[iPhone](CONTRIBUTING.md#iphone).
 
 The `spacetime-encoder` helper adds camera capture + H.264/fragmented-MP4 encoding and
 links the bundled FFmpeg via `FFMPEG_PKG_CONFIG_PATH` (wired in `.cargo/config.toml`).
@@ -103,18 +121,18 @@ lump at the end. Already have an FFmpeg installed? See
 
 ```sh
 xcode-select --install                  # C toolchain + AVFoundation/VideoToolbox
-cargo test                              # audio + transfer, fully offline
-cargo run -p spacetime-app              # audio-only app
 cargo xtask vendor-ffmpeg               # optional: bundle FFmpeg for video
 cargo build -p spacetime-encoder        # the encoder helper
-cargo run -p spacetime-app
+(cd src-ui && npm ci && npm run build)
+cargo run -p spacetime-app --features tauri/custom-protocol
 ```
 
 The peer-to-peer transfer uses the n0 relay + discovery network by default, so a host
 and guest on different machines/networks connect without any manual port setup. Tests
 use an offline loopback transport and never touch the network.
 
-Recordings are saved in `~/Spacetime`. A hosted session gets its own folder with the
+Recordings are saved in `~/Spacetime` on computers, and in the app's own documents folder
+on phones. A hosted session gets its own folder with the
 host's and every guest's tracks as ordinary WAV and MP4 files.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for full dev setup.

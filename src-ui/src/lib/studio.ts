@@ -20,6 +20,19 @@ export interface Person {
   rtt_ms: number
   relayed: boolean
   loss: number
+  /** Their app is recent enough to have a chat. */
+  chats: boolean
+}
+
+export interface Message {
+  id: string
+  author: string
+  name: string
+  mine: boolean
+  text: string
+  at_ms: number
+  /** `people` are their names. */
+  reactions: { emoji: string; people: string[]; mine: boolean }[]
 }
 
 export interface Session {
@@ -28,6 +41,8 @@ export interface Session {
   name: string
   over: boolean
   people: Person[]
+  /** Changes whenever the chat does. */
+  chat_revision: number
 }
 
 export interface RecordedFile {
@@ -96,6 +111,9 @@ export const studio = {
   join: (name: string, code: string) => invoke<void>('join', { name, code }),
   leave: () => invoke<void>('leave'),
   rename: (name: string) => invoke<void>('rename', { name }),
+  chat: () => invoke<Message[]>('chat'),
+  say: (text: string) => invoke<void>('say', { text }),
+  react: (message: string, emoji: string, on: boolean) => invoke<void>('react', { message, emoji, on }),
   copy: (text: string) => invoke<void>('copy', { text }),
   mute: (muted: boolean) => invoke<void>('mute', { muted }),
   record: (on: boolean) => invoke<void>('record', { on }),

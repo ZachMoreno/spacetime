@@ -9,9 +9,36 @@ use crate::{CaptureError, FrameSink, Source, SourceHandle, SourceInfo};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use spacetime_core::manifest::{AudioParams, SampleFormat};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// How often open devices look for something to do.
+const POLL: Duration = Duration::from_millis(100);
+
+/// Counts calls to [`restart_audio`].
+static RESTARTS: AtomicUsize = AtomicUsize::new(0);
+
+/// Start every open device again. Phones stop them all for a phone call, and
+/// leave them stopped.
+pub fn restart_audio() {
+    RESTARTS.fetch_add(1, Ordering::SeqCst);
+}
+
+/// Restart `stream` if that has been asked for since `seen`.
+fn restart_if_asked(stream: &cpal::Stream, seen: &mut usize) -> bool {
+    let asked = RESTARTS.load(Ordering::SeqCst);
+    if asked == *seen {
+        return false;
+    }
+    *seen = asked;
+    // Pausing first, since it still believes it's playing.
+    let _ = stream.pause();
+    if let Err(e) = stream.play() {
+        log::error!("restarting audio: {e}");
+    }
+    true
+}
 
 /// Buffers per second asked of devices: latency is felt on a call.
 const BUFFERS_PER_SECOND: u32 = 50;
@@ -154,9 +181,12 @@ impl Speakers {
                 .map_err(backend)
                 .and_then(|s| s.play().map_err(backend).map(|()| s));
             match started {
-                Ok(_stream) => {
+                Ok(stream) => {
                     let _ = ready_tx.send(Ok(()));
-                    let _ = stopped.recv();
+                    let mut restarts = RESTARTS.load(Ordering::SeqCst);
+                    while stopped.recv_timeout(POLL) == Err(mpsc::RecvTimeoutError::Timeout) {
+                        restart_if_asked(&stream, &mut restarts);
+                    }
                 }
                 Err(e) => drop(ready_tx.send(Err(e))),
             }
@@ -296,9 +326,32 @@ impl Source for CpalSource {
                 }
             };
 
+            let sample = match params.format {
+                SampleFormat::I16 => 2,
+                SampleFormat::F32 => 4,
+            };
+            let frame_bytes = usize::from(params.channels) * sample;
+            let bytes_per_second = params.sample_rate as usize * frame_bytes;
+            let mut restarts = RESTARTS.load(Ordering::SeqCst);
+            let mut last = Instant::now();
             while !stop_thread.load(Ordering::SeqCst) {
-                match rx.recv_timeout(Duration::from_millis(100)) {
-                    Ok(buf) => sink(buf),
+                if restart_if_asked(&stream, &mut restarts) {
+                    // Silence for the time missed, so what follows stays in step
+                    // with everyone else's recordings.
+                    let frames = last.elapsed().as_secs_f64() * f64::from(params.sample_rate);
+                    let mut missed = frames as usize * frame_bytes;
+                    while missed > 0 {
+                        let some = missed.min(bytes_per_second);
+                        sink(vec![0; some]);
+                        missed -= some;
+                    }
+                    last = Instant::now();
+                }
+                match rx.recv_timeout(POLL) {
+                    Ok(buf) => {
+                        last = Instant::now();
+                        sink(buf);
+                    }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
@@ -321,7 +374,6 @@ impl Source for CpalSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
 
     /// Plays silence. `cargo test -p spacetime-capture --features cpal-backend
     /// -- --ignored`.

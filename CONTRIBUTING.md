@@ -18,11 +18,19 @@ already have, see [Working on the video path](#working-on-the-video-path).
 
 ## Building and testing
 
+Build the interface first, and again whenever it changes. `tauri/custom-protocol` puts it
+inside the app; without that, the app expects a development server, which
+`cargo xtask dev` runs for you:
+
+```sh
+(cd src-ui && npm ci && npm run build)
+```
+
 The default build is **audio-only** and needs no FFmpeg:
 
 ```sh
 cargo test                       # workspace tests (see note on the app crate)
-cargo run -p spacetime-app       # audio recording + call
+cargo run -p spacetime-app --features tauri/custom-protocol       # audio recording + call
 ```
 
 Enable **video** (camera capture + H.264/fMP4 encode) by building the encoder
@@ -31,7 +39,7 @@ helper against the bundled FFmpeg. The app finds it beside itself and uses it:
 ```sh
 cargo xtask vendor-ffmpeg                        # build third_party/ffmpeg (once)
 cargo build -p spacetime-encoder
-cargo run -p spacetime-app
+cargo run -p spacetime-app --features tauri/custom-protocol
 ```
 
 If building the encoder fails with errors like ``no field `pb` on type
@@ -70,7 +78,7 @@ cargo build -p spacetime-encoder
 FFMPEG_PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig \
   cargo build -p spacetime-encoder --no-default-features --features ffmpeg6
 
-cargo run -p spacetime-app   # finds the helper in target/debug
+cargo run -p spacetime-app --features tauri/custom-protocol   # finds the helper in target/debug
 ```
 
 The helper takes `--synthetic` (or `SPACETIME_ENCODER_SYNTHETIC=1`) to generate
@@ -126,6 +134,23 @@ Google publishes these tools for x86-64 only. On ARM Linux, run
 The APK is signed with your machine's debug key, which is enough for your own
 phone. Phones have no helper process: `PhoneCamera.kt` supplies the camera and
 hardware H.264, and `spacetime-session` writes the MP4 itself (`fmp4.rs`).
+
+### iPhone
+
+Building needs a Mac with Xcode, so `.github/workflows/ios.yml` does it for every
+pull request, and tries the app in a simulator. On a Mac, with
+`cargo install tauri-cli`, from `crates/spacetime-app`:
+
+```sh
+../../scripts/iphone-project.sh                                       # once
+cargo tauri ios dev                                                   # in a simulator
+cargo test -p spacetime-app --lib --target aarch64-apple-ios-sim      # see ios.rs
+```
+
+`ios/phone.m` supplies the camera and hardware H.264, as `PhoneCamera.kt` does on
+Android. The `spacetime-iphone` artifact is an Xcode project with the app already
+compiled inside, to install from a Mac with only Xcode. Running the workflow by hand with `upload` sends a build to TestFlight;
+the secrets it needs are listed at its top.
 
 CI runs one more job on top of these: the FFmpeg-backed half of
 `spacetime-encode`, built against Ubuntu's system FFmpeg (see above). Without
