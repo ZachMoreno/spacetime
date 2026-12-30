@@ -1,8 +1,7 @@
 # Identity: one person, many devices
 
 A design, being built in the [order below](#order-of-work). Step 1 is in
-`crates/spacetime-identity`, and in the app under Your devices. Devices don't tell
-each other about changes to the list yet.
+`crates/spacetime-identity`, and in the app under Your devices.
 
 ## What it has to do
 
@@ -44,6 +43,13 @@ Friends and handles point to your permanent id, never to a device.
 If two devices change the list at the same moment, additions are combined and
 removals win. A removal also lists the devices the removed one had added, so it
 can't add more afterwards and claim it did so before.
+
+Your devices tell each other directly, whenever two of them have Spacetime open. A
+removed device is told that it was removed, and nothing else that's new. Those that
+have heard stop listening to it, so a thief can't get them to remove each other.
+
+After a recovery, devices that only know the old list can't find the new one. Link
+them again.
 
 ## Friends, calls and knocking
 
@@ -151,7 +157,10 @@ friends have it. Without a handle, friends have to be added again.
 ## To check before building
 
 - What someone who knows a device's public id can learn from it, such as whether
-  it is online or its network address. Only friends should ever have it.
+  it is online or its network address. Only friends should ever have it. Between your
+  own devices, everything goes through a relay, so an id shows whether that device is
+  online and which relay it uses, and never its address. Calls between friends will
+  need another answer.
 - Where each system keeps the device key. For now it's in a file only you can read,
   everywhere. The system keychain would be better where there is one.
 

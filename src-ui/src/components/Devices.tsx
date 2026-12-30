@@ -352,7 +352,7 @@ function DeviceRow({ device, removable, trier }: { device: Device; removable: bo
       {asking && (
         <div role="alertdialog" aria-label={`Remove ${device.name}`} className="flex flex-col gap-2">
           <p className="text-sm">
-            It will need linking again to be yours. For now your other devices aren’t told, so remove it on each of them too.
+            It will need linking again to be yours. Your other devices hear of this when Spacetime is open on them and on one that knows.
           </p>
           <div className="flex gap-2">
             <button type="button" autoFocus className="btn flex-1" onClick={() => setAsking(false)}>Keep</button>
@@ -408,6 +408,17 @@ export function Devices({ view, cameraOn, onClose }: { view: Account; cameraOn: 
         </ul>
         {trier.problem}
         <button type="button" className="btn btn-primary" onClick={() => setPage('link')}>Link a device</button>
+        <div className="flex flex-col gap-2">
+          <p className="text-xs">Used your recovery words on another device? Then this one needs linking to it.</p>
+          <button
+            type="button"
+            className="btn"
+            disabled={trier.busy}
+            onClick={() => trier.attempt(() => account.showCode(devices.find((d) => d.this)?.name ?? device))}
+          >
+            Link this one again
+          </button>
+        </div>
       </Step>
     )
     return (
