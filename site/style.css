@@ -196,7 +196,7 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
   .cut-head, .how ol { grid-template-columns: 1fr; }
   .app .shots { margin-right: calc(-1 * var(--edge)); margin-left: 0; padding-bottom: 120px; }
   .shot-desk { width: 175%; }
-  .shot-phone { left: auto; right: calc(var(--edge) * 2); width: 42vw; }
+  .shot-phone { left: 0; width: 42vw; }
   .way { grid-template-columns: 1fr; }
   .bar .wide { display: none; }
   .fork-view { padding-bottom: 0; }
