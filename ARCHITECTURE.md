@@ -20,6 +20,7 @@ spacetime/
 │   ├── spacetime-capture/    # Source trait; cpal (audio), synthetic sine
 │   ├── spacetime-encode/     # rsmpeg H.264 → fragmented MP4; nokhwa camera source
 │   ├── spacetime-encoder/    # the above as a helper process (see below)
+│   ├── spacetime-identity/   # one person on many devices: keys, recovery words, linking (not in the app yet)
 │   ├── spacetime-storage/    # track files (always-playable WAV/MP4), chunk store, manifests
 │   ├── spacetime-record/     # orchestration: capture → local files; upload follows behind
 │   ├── spacetime-wormhole/   # the connection layer (see below)

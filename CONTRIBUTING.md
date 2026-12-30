@@ -229,7 +229,7 @@ and in its own commit.
 
 ```sh
 cargo fmt --all
-cargo clippy -p spacetime-core -p spacetime-capture -p spacetime-storage \
+cargo clippy -p spacetime-core -p spacetime-capture -p spacetime-storage -p spacetime-identity \
              -p spacetime-record -p spacetime-encode -- -D warnings
 cargo clippy -p spacetime-wormhole --no-default-features -- -D warnings
 # frontend

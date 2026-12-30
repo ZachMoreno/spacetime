@@ -1,6 +1,7 @@
 # Identity: one person, many devices
 
-A design for review. Nothing here is built yet.
+A design, being built in the [order below](#order-of-work). Step 1 exists in
+`crates/spacetime-identity`, and the app doesn't use it yet.
 
 ## What it has to do
 
@@ -26,7 +27,8 @@ Friends and handles point to your permanent id, never to a device.
 
 1. The new device shows a QR code and a short code.
 2. You scan or type it on a device that is already yours.
-3. Both show the same few digits. You confirm on the old one.
+3. Both show the same six digits. You confirm on both. If only the old one asked,
+   someone in between could make the new device theirs before you answered.
 4. The old one signs a new list, and sends over your friends and profile.
 
 ## Losing a device
@@ -39,7 +41,8 @@ Friends and handles point to your permanent id, never to a device.
 - **No device and no words:** the identity is gone. Nobody can restore it, us included.
 
 If two devices change the list at the same moment, additions are combined and
-removals win.
+removals win. A removal also lists the devices the removed one had added, so it
+can't add more afterwards and claim it did so before.
 
 ## Friends, calls and knocking
 
@@ -148,8 +151,8 @@ friends have it. Without a handle, friends have to be added again.
 
 - What someone who knows a device's public id can learn from it, such as whether
   it is online or its network address. Only friends should ever have it.
-- Where each system keeps the device key: the system keychain where there is one,
-  otherwise a file only you can read.
+- Where each system keeps the device key. For now it's in a file only you can read,
+  everywhere. The system keychain would be better where there is one.
 
 ## Order of work
 

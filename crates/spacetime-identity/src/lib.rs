@@ -1,0 +1,16 @@
+//! One person, on however many devices they have. See `docs/identity.md`.
+//!
+//! - [`words`]: twelve words that are the master key. Shown once, never kept.
+//! - [`list`]: the signed note that says "these devices are me".
+//! - [`identity`]: what one device keeps, and what it can do with it.
+//! - [`link`]: making another device yours.
+
+pub mod identity;
+pub mod link;
+pub mod list;
+pub mod words;
+
+pub use identity::Identity;
+pub use link::{Asked, Joining, LinkCode, Linking};
+pub use list::{Device, DeviceId, DeviceList, PersonId};
+pub use words::RecoveryWords;
