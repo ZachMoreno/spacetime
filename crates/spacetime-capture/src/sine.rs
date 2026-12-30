@@ -10,7 +10,7 @@ use spacetime_core::manifest::{AudioParams, SampleFormat};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Generates a constant-frequency sine tone as interleaved PCM.
 #[derive(Clone, Debug)]
@@ -91,6 +91,7 @@ impl Source for SineSource {
 
         let join = std::thread::spawn(move || {
             let mut frame_idx: u64 = 0;
+            let mut due = Instant::now();
             let step = TAU * src.freq_hz / src.sample_rate as f32;
             while !stop_thread.load(Ordering::SeqCst) {
                 let remaining = src
@@ -111,7 +112,10 @@ impl Source for SineSource {
                 }
                 sink(buf);
                 if src.paced {
-                    std::thread::sleep(buffer_period);
+                    // By the clock, as a microphone would, however long the
+                    // work in between took.
+                    due += buffer_period;
+                    std::thread::sleep(due.saturating_duration_since(Instant::now()));
                 }
             }
         });

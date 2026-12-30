@@ -135,6 +135,10 @@ The APK is signed with your machine's debug key, which is enough for your own
 phone. Phones have no helper process: `PhoneCamera.kt` supplies the camera and
 hardware H.264, and `spacetime-session` writes the MP4 itself (`fmp4.rs`).
 
+For every pull request, `.github/workflows/android.yml` builds the APK and records
+a session with it in an emulator. `scripts/open-on-android.sh <apk>` does the same
+with whatever `adb` is connected to.
+
 ### iPhone
 
 Building needs a Mac with Xcode, so `.github/workflows/ios.yml` does it for every
