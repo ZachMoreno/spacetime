@@ -186,8 +186,14 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
 .limits ul { padding: 0 0 0 1.1em; margin: 40px 0; display: grid; gap: 14px; max-width: 44em; }
 .limits li::marker { color: var(--ember); }
 
+/* The pricing page. */
+.price { padding: clamp(150px, 27vh, 300px) var(--edge) clamp(20px, 5vh, 60px); }
+.price h1 { font-size: 20vw; line-height: 0.86; white-space: nowrap; }
+
 @media (max-width: 800px) {
-  .bar img { width: 116px; height: auto; }
+  .bar img { width: clamp(68px, 25vw, 100px); height: auto; }
+  .bar nav { gap: clamp(9px, 3.4vw, 14px); font-size: clamp(12px, 3.75vw, 15px); }
+  .price h1 { font-size: 30vw; white-space: normal; }
   h1 { font-size: clamp(3.2rem, 17vw, 6rem); }
   .far { top: 84px; }
   .near { right: auto; left: var(--edge); bottom: auto; top: calc(84px + 0.98em); text-align: left; }
