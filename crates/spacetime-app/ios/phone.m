@@ -14,7 +14,7 @@
 #include <unistd.h>
 
 static const int kFPS = 30;
-static const int kSmallWidth = 640;
+static const int kSmallSize = 640;  // Of the longer side.
 
 /// Front cameras first, since this is for talking to people.
 __unused static NSArray<AVCaptureDevice *> *cameras(void) {
@@ -54,6 +54,7 @@ static NSArray<NSString *> *cameraNames(void) {
   dispatch_queue_t _queue, _previewQueue;
   AVCaptureSession *_session;
   AVCaptureDevice *_device;
+  AVCaptureConnection *_connection;
   NSObject *_rotation;  // AVCaptureDeviceRotationCoordinator, from iOS 17.
   _Atomic int _turn;
   _Atomic BOOL _previewing;
@@ -183,6 +184,7 @@ static NSArray<NSString *> *cameraNames(void) {
       break;
     }
     AVCaptureConnection *connection = [frames connectionWithMediaType:AVMediaTypeVideo];
+    _connection = connection;
     if (connection.supportsVideoMirroring) {
       connection.automaticallyAdjustsVideoMirroring = NO;
       connection.videoMirrored = NO;
@@ -226,20 +228,23 @@ static NSArray<NSString *> *cameraNames(void) {
 
 #if TARGET_OS_SIMULATOR
 /// Simulators have no camera. This is a moving gradient, handled like the real thing.
+/// The second, unlisted one is for tests: like an iPhone 17's front camera, its pictures
+/// are already upright, whatever its format says.
 - (void)simulate:(int)index {
-  if (index > 0) return [self fail:@"There is no such camera."];
+  if (index > 1) return [self fail:@"There is no such camera."];
   _width = 1920;
   _height = 1080;
-  _turn = 90;
+  _turn = index == 1 ? 0 : 90;
   [self describe];
-  [self simulateFrame:0];
+  [self simulateFrame:0 upright:index == 1];
 }
 
-- (void)simulateFrame:(int)n {
+- (void)simulateFrame:(int)n upright:(BOOL)upright {
   if (_closed) return;
+  int width = upright ? 1080 : 1920, height = upright ? 1920 : 1080;
   CVPixelBufferRef picture;
   NSDictionary *shared = @{(id)kCVPixelBufferIOSurfacePropertiesKey : @{}};
-  if (CVPixelBufferCreate(NULL, _width, _height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+  if (CVPixelBufferCreate(NULL, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
                           (__bridge CFDictionaryRef)shared, &picture)) {
     return [self fail:@"No memory for a picture."];
   }
@@ -247,15 +252,15 @@ static NSArray<NSString *> *cameraNames(void) {
   for (int plane = 0; plane < 2; plane++) {
     uint8_t *base = CVPixelBufferGetBaseAddressOfPlane(picture, plane);
     size_t stride = CVPixelBufferGetBytesPerRowOfPlane(picture, plane);
-    for (int y = 0; y < _height >> plane; y++) {
-      memset(base + y * stride, plane ? 128 : 16 + (y / 5 + n) % 220, _width);
+    for (int y = 0; y < height >> plane; y++) {
+      memset(base + y * stride, plane ? 128 : 16 + (y / 5 + n) % 220, width);
     }
   }
   CVPixelBufferUnlockBaseAddress(picture, 0);
   [self frame:picture at:CMClockGetTime(CMClockGetHostTimeClock())];
   CVPixelBufferRelease(picture);
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / kFPS), _queue, ^{
-    [self simulateFrame:n + 1];
+    [self simulateFrame:n + 1 upright:upright];
   });
 }
 #endif
@@ -299,7 +304,9 @@ static NSArray<NSString *> *cameraNames(void) {
   }
   if (@available(iOS 17.0, *)) {
     AVCaptureDeviceRotationCoordinator *it = (AVCaptureDeviceRotationCoordinator *)_rotation;
-    _turn = ((int)lround(it.videoRotationAngleForHorizonLevelCapture) % 360 + 360) % 360;
+    // Less whatever turn the pictures come with, should the camera insist on one.
+    double turn = it.videoRotationAngleForHorizonLevelCapture - _connection.videoRotationAngle;
+    _turn = ((int)lround(turn) % 360 + 360) % 360;
   } else {
     BOOL front = _device.position == AVCaptureDevicePositionFront;
     switch (UIDevice.currentDevice.orientation) {
@@ -325,6 +332,15 @@ static NSArray<NSString *> *cameraNames(void) {
 
 - (void)frame:(CVPixelBufferRef)picture at:(CMTime)when {
   if (_closed) return;
+  // Not always as the format says: an iPhone 17's front sensor stands upright.
+  int width = (int)CVPixelBufferGetWidth(picture), height = (int)CVPixelBufferGetHeight(picture);
+  if (width != _width || height != _height) {
+    // A recording can't change size.
+    if (_encoder) return [self fail:@"The camera changed its picture size."];
+    _width = width;
+    _height = height;
+    [self describe];
+  }
   if (_recording) [self encode:picture at:when];
   // Showing it must never hold up recording it.
   if (atomic_exchange(&_previewing, YES)) return;
@@ -355,8 +371,10 @@ static uint8_t clamped(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
                           CVPixelBufferGetHeightOfPlane(picture, 1),
                           CVPixelBufferGetWidthOfPlane(picture, 1),
                           CVPixelBufferGetBytesPerRowOfPlane(picture, 1)};
-  // Both even in halves too, for the chroma.
-  int w = kSmallWidth, h = (int)(luma.height * w / luma.width) & ~1;
+  // Both even, for the chroma.
+  size_t longest = MAX(luma.width, luma.height);
+  int w = (int)(luma.width * kSmallSize / longest) & ~1;
+  int h = (int)(luma.height * kSmallSize / longest) & ~1;
   int count = w * h, quarter = count / 4;
   NSMutableData *message = [NSMutableData dataWithLength:6 + count * 3 / 2];
   NSMutableData *pairs = [NSMutableData dataWithLength:count / 2];
