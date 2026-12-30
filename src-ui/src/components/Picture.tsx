@@ -1,18 +1,23 @@
 import { useEffect, useRef } from 'react'
 import { pictureUrl } from '../lib/studio'
 
-type Show = (image: HTMLImageElement) => void
-const feeds = new Map<string, { viewers: Set<Show>; stop: () => void }>()
+const feeds = new Map<string, { viewers: Set<HTMLCanvasElement>; stop: () => void }>()
+
+function draw(on: HTMLCanvasElement, what: CanvasImageSource, width: number, height: number) {
+  if (on.width !== width) on.width = width
+  if (on.height !== height) on.height = height
+  on.getContext('2d')?.drawImage(what, 0, 0)
+}
 
 /**
- * Hand each of someone's pictures to `show`. Each can only be fetched once, so
+ * Keep drawing someone's pictures on `canvas`. Each can only be fetched once, so
  * everywhere that shows them shares them. The next is requested once the last
  * has been drawn, so a busy window shows fewer frames instead of older ones.
  */
-function watch(id: string, show: Show): () => void {
+function watch(id: string, canvas: HTMLCanvasElement): () => void {
   let feed = feeds.get(id)
   if (!feed) {
-    const viewers = new Set<Show>()
+    const viewers = new Set<HTMLCanvasElement>()
     let stopped = false
     let retry: ReturnType<typeof setTimeout>
     const image = new Image()
@@ -20,7 +25,8 @@ function watch(id: string, show: Show): () => void {
       if (!stopped) image.src = pictureUrl(id)
     }
     image.onload = () => {
-      if (image.naturalWidth > 0) viewers.forEach((v) => v(image))
+      const { naturalWidth: width, naturalHeight: height } = image
+      if (width > 0) viewers.forEach((v) => draw(v, image, width, height))
       next()
     }
     // No picture yet.
@@ -38,9 +44,12 @@ function watch(id: string, show: Show): () => void {
     next()
   }
   const { viewers, stop } = feed
-  viewers.add(show)
+  // While paused, the next picture could be a long time coming.
+  const [other] = viewers
+  if (other) draw(canvas, other, other.width, other.height)
+  viewers.add(canvas)
   return () => {
-    viewers.delete(show)
+    viewers.delete(canvas)
     if (viewers.size) return
     stop()
     feeds.delete(id)
@@ -60,17 +69,7 @@ export function Picture({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
 
-  useEffect(
-    () =>
-      watch(id, (image) => {
-        const c = canvas.current
-        if (!c) return
-        if (c.width !== image.naturalWidth) c.width = image.naturalWidth
-        if (c.height !== image.naturalHeight) c.height = image.naturalHeight
-        c.getContext('2d')?.drawImage(image, 0, 0)
-      }),
-    [id],
-  )
+  useEffect(() => (canvas.current ? watch(id, canvas.current) : undefined), [id])
 
   return (
     <canvas

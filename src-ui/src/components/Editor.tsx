@@ -41,6 +41,8 @@ const DETAIL = 20
 const CLOSEST = 400
 /** How near a dragged edge gets before it jumps to line up, in pixels. */
 const REACH = 8
+/** How long the first and last pictures stay, as in `edit.rs`. */
+const HOLD = 1
 
 /** One for each person, in order. */
 const COLOURS = ['#3f6f8f', '#a85a34', '#5b6bb0', '#3d7d5f', '#8a5a9c', '#a8506a', '#7a7337', '#3a7f86']
@@ -87,6 +89,10 @@ function heard(lane: Lane, look: Look, time: number) {
   if (!lane.sound || !look.loud) return 0
   return levelOf(look.loud[Math.floor((time - lane.sound.starts) * DETAIL)] ?? 0)
 }
+
+/** Whether there's a picture of someone at `time` in the recording. */
+const filmed = ({ video }: Lane, time: number) =>
+  video !== null && time >= video.starts - HOLD && time <= video.starts + video.seconds + HOLD
 
 /** The part of the timeline in view, in pixels. */
 interface View {
@@ -215,7 +221,7 @@ function Stage({ lanes, looks, edit, time }: { lanes: Lane[]; looks: Look[]; edi
       {lanes.map((lane, i) => {
         const clip = clipAt(edit, lane.id, time)
         const then = clip ? clip.from + time - clip.at : 0
-        const seen = clip && lane.video && then >= lane.video.starts
+        const seen = clip && filmed(lane, then)
         return (
           <div key={lane.id} className="tile tile-cell min-h-0! aspect-auto!" data-lane={lane.person}>
             {/* Kept while hidden, so that it's there at once when wanted. */}
@@ -561,7 +567,8 @@ function Desk({ opened, playback, onClose }: { opened: EditorState; playback: Pl
             const muted = edit.muted.includes(lane.id)
             const look = looks[lane.id] ?? NOTHING
             const playingNow = clipAt(edit, lane.id, head)
-            const level = playingNow && playing ? heard(lane, look, playingNow.from + head - playingNow.at) : 0
+            const then = playingNow ? playingNow.from + head - playingNow.at : 0
+            const level = playingNow && playing ? heard(lane, look, then) : 0
             return (
               <div key={lane.id} className="flex border-b last:border-b-0 border-(--border)" style={{ height: LANE }}>
                 <div
@@ -569,7 +576,7 @@ function Desk({ opened, playback, onClose }: { opened: EditorState; playback: Pl
                   style={{ width: NAMES }}
                 >
                   <div className="flex items-center gap-1">
-                    <Avatar name={lane.person} picture={playingNow && lane.video ? lane.picture : null} level={level} muted={muted} />
+                    <Avatar name={lane.person} picture={playingNow && filmed(lane, then) ? lane.picture : null} level={level} muted={muted} />
                     <span className="flex-1" />
                     <button
                       className="tool px-0! min-w-8! h-8!"

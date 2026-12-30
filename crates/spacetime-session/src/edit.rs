@@ -15,6 +15,10 @@ use serde::{Deserialize, Serialize};
 use spacetime_core::manifest::AudioParams;
 use std::path::{Path, PathBuf};
 
+/// How long the first and last pictures are shown when the camera started or
+/// stopped a little apart from the microphone, in seconds.
+const HOLD: f64 = 1.0;
+
 /// Far more than anyone would make; bounds what a damaged file can ask for.
 const MAX_CLIPS: usize = 10_000;
 /// Starts further outside the host's recording than this are a clock gone
@@ -227,7 +231,17 @@ impl Edit {
         let mut films = Vec::new();
         for lane in lanes {
             let Some(track) = &lane.video else { continue };
-            let spans = self.spans(&lane.id, track);
+            // The first picture is there already just before the film starts.
+            let held = TrackView {
+                starts: track.starts - HOLD,
+                seconds: track.seconds + 2.0 * HOLD,
+                ..track.clone()
+            };
+            let mut spans = self.spans(&lane.id, &held);
+            for span in &mut spans {
+                span.from -= HOLD;
+                span.to -= HOLD;
+            }
             if !spans.is_empty() {
                 let film = Film::open(&dir.join(&track.file))?;
                 films.push((lane.picture.clone(), film, spans));
