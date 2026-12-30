@@ -11,7 +11,7 @@ use crate::call::{CALL_ALPN, Call, CallSink};
 use anyhow::{Context, Result, anyhow, ensure};
 use iroh::endpoint::presets;
 use iroh::protocol::Router;
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, SecretKey};
 use spacetime_core::Chunk;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -23,15 +23,44 @@ const ONLINE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Bind an endpoint that is reachable from anywhere (n0 relay + discovery), or
 /// with `local` only from this machine, for tests.
 pub async fn bind_endpoint(local: bool) -> Result<Endpoint> {
+    bind_endpoint_as(SecretKey::generate(), Vec::new(), local).await
+}
+
+/// [`bind_endpoint`], reachable under a key of your choosing. `alpns` are the
+/// protocols to answer, for an endpoint without a [`Router`].
+pub async fn bind_endpoint_as(
+    key: SecretKey,
+    alpns: Vec<Vec<u8>>,
+    local: bool,
+) -> Result<Endpoint> {
     let builder = if local {
         Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled)
     } else {
         Endpoint::builder(presets::N0)
     };
     builder
+        .secret_key(key)
+        .alpns(alpns)
         .bind()
         .await
         .map_err(|e| anyhow!("bind endpoint: {e}"))
+}
+
+/// An address others can dial. Waits for a relay if there is one to be had.
+pub async fn dialable(endpoint: &Endpoint, local: bool) -> Result<EndpointAddr> {
+    if local {
+        let port = endpoint
+            .bound_sockets()
+            .first()
+            .map(|s| s.port())
+            .context("endpoint has no bound socket")?;
+        let sock = SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port);
+        return Ok(EndpointAddr::new(endpoint.id()).with_ip_addr(sock));
+    }
+    tokio::time::timeout(ONLINE_TIMEOUT, endpoint.online())
+        .await
+        .context("can't reach the network")?;
+    Ok(endpoint.addr())
 }
 
 /// What a participant does with what others send it.
@@ -112,20 +141,7 @@ impl Node {
 
     /// An address others can dial. Waits for a relay if there is one to be had.
     pub async fn addr(&self) -> Result<EndpointAddr> {
-        if self.local {
-            let port = self
-                .endpoint
-                .bound_sockets()
-                .first()
-                .map(|s| s.port())
-                .context("endpoint has no bound socket")?;
-            let sock = SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port);
-            return Ok(EndpointAddr::new(self.id()).with_ip_addr(sock));
-        }
-        tokio::time::timeout(ONLINE_TIMEOUT, self.endpoint.online())
-            .await
-            .context("can't reach the network")?;
-        Ok(self.endpoint.addr())
+        dialable(&self.endpoint, self.local).await
     }
 
     pub fn call(&self) -> &Call {

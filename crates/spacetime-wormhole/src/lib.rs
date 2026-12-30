@@ -22,7 +22,7 @@ pub use blobs::{
 pub use call::{Call, CallEvent, CallSink, ChatItem, Knock, PeerLink, VideoFrame, clean_name};
 pub use gossip::{GossipNode, topic_for};
 pub use iroh::{Endpoint, EndpointAddr, EndpointId};
-pub use node::{Node, NodeConfig, bind_endpoint};
+pub use node::{Node, NodeConfig, bind_endpoint, bind_endpoint_as, dialable};
 pub use presence::{
     DeviceInfo, LinkQuality, Presence, PresenceConfig, PresenceEvent, PresenceState,
     PresenceTracker, TransferProgress,

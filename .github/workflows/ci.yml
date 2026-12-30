@@ -37,7 +37,7 @@ jobs:
           cargo clippy --all-targets \
             -p spacetime-core -p spacetime-capture -p spacetime-storage \
             -p spacetime-record -p spacetime-encode -p spacetime-wormhole \
-            -p spacetime-mix -p xtask -- -D warnings
+            -p spacetime-mix -p spacetime-identity -p xtask -- -D warnings
           cargo clippy --all-targets -p spacetime-session \
             --no-default-features -- -D warnings
 
@@ -46,7 +46,7 @@ jobs:
           cargo test \
             -p spacetime-core -p spacetime-capture -p spacetime-storage \
             -p spacetime-record -p spacetime-encode -p spacetime-wormhole \
-            -p spacetime-mix
+            -p spacetime-mix -p spacetime-identity
           cargo test -p spacetime-session --no-default-features
 
   video:
