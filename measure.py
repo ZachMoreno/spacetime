@@ -14,7 +14,7 @@ def one(n):
     stop = time.monotonic() - t0; p.stdin.write(b"s"); p.stdin.flush(); time.sleep(4); p.stdin.close(); r.join()
     m = [s for s in seen if s[1] == "M"]; live = [s[0] for s in seen if s[1] == "P" and asked < s[0] < stop]
     gap = max((b - a for a, b in zip([asked] + live, live + [stop])), default=8)
-    media = [s for s in m if s[2] > 5000]
-    print(f"{n}: header +{m[0][0]-asked:.2f}s, first media +{media[0][0]-asked:.2f}s" if media else f"{n}: no media", f"frames in 8 s: {len(live)}, longest stall {gap:.2f}s", "end", [(round(s[0]-stop, 2), s[3]) for s in seen if s[1] == "E"], flush=True)
+    media = [s for s in m if s[0] > m[0][0] + 0.05]
+    print(f"{n}: header +{m[0][0]-asked:.2f}s, first media +{media[0][0]-asked:.2f}s" if media else f"{n}: no media", f"bytes {sum(s[2] for s in m)}, frames in 8 s: {len(live)}, longest stall {gap:.2f}s", "end", [(round(s[0]-stop, 2), s[3]) for s in seen if s[1] == "E"], flush=True)
 ts = [threading.Thread(target=one, args=(n,)) for n in range(int(sys.argv[2]))]
 [t.start() for t in ts]; [t.join() for t in ts]
