@@ -182,6 +182,9 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
 .stack li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 32px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .stack b { color: var(--white); font-size: clamp(2rem, 5.4vw, 5.4rem); font-weight: 600; font-stretch: 80%; letter-spacing: -0.045em; line-height: 1; }
 
+.stack a { text-decoration-thickness: 0.035em; text-underline-offset: 0.12em; text-decoration-color: #5d7283; transition: text-decoration-color 160ms; }
+.stack a:hover { text-decoration-color: currentColor; }
+
 .limits { padding: clamp(100px, 13vw, 210px) var(--edge) clamp(60px, 7vw, 110px); }
 .limits ul { padding: 0 0 0 1.1em; margin: 40px 0; display: grid; gap: 14px; max-width: 44em; }
 .limits li::marker { color: var(--ember); }
