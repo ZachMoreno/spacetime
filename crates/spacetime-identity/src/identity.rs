@@ -53,7 +53,7 @@ impl Identity {
 
     /// Become someone new. Show the words once; they aren't kept anywhere.
     pub fn create(dir: &Path, device_name: &str) -> Result<(Self, RecoveryWords)> {
-        ensure_none(dir)?;
+        ensure_free(dir)?;
         let words = RecoveryWords::generate()?;
         Ok((Self::start(dir, &words, device_name, None)?, words))
     }
@@ -86,7 +86,7 @@ impl Identity {
 
     /// Become one of the devices on `list`, which another device just added.
     pub(crate) fn join(dir: &Path, key: SecretKey, list: DeviceList) -> Result<Self> {
-        ensure_none(dir)?;
+        ensure_free(dir)?;
         ensure!(list.contains(key.public()), "this device wasn't added");
         Self::save_new(dir, key, list)
     }
@@ -145,9 +145,10 @@ impl Identity {
     }
 }
 
-pub(crate) fn ensure_none(dir: &Path) -> Result<()> {
+/// A device can start afresh once another has removed it.
+pub(crate) fn ensure_free(dir: &Path) -> Result<()> {
     ensure!(
-        Identity::load(dir)?.is_none(),
+        Identity::load(dir)?.is_none_or(|i| !i.is_current()),
         "this device already has an identity"
     );
     Ok(())

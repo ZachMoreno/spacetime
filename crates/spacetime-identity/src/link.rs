@@ -20,7 +20,7 @@
 //! before knowing its number, gets one guess in a million rather than as many as
 //! they can compute.
 
-use crate::identity::{Identity, ensure_none};
+use crate::identity::{Identity, ensure_free};
 use crate::list::{DeviceId, DeviceList, PersonId, device_name};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream};
@@ -29,6 +29,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use spacetime_wormhole::{bind_endpoint, bind_endpoint_as, dialable};
 use std::fmt;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
@@ -188,12 +189,33 @@ fn digits(reply_hash: &Hash, nonce: &Hash) -> String {
     format!("{:06}", number % 1_000_000)
 }
 
+/// An endpoint that says goodbye however it goes, so that the other device isn't
+/// left waiting when this one gives up.
+struct Live(Endpoint);
+
+impl Deref for Live {
+    type Target = Endpoint;
+
+    fn deref(&self) -> &Endpoint {
+        &self.0
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let endpoint = self.0.clone();
+            runtime.spawn(async move { endpoint.close().await });
+        }
+    }
+}
+
 /// The new device, waiting to be found.
 pub struct Joining {
     dir: PathBuf,
     name: String,
     code: LinkCode,
-    endpoint: Endpoint,
+    endpoint: Live,
     local: bool,
 }
 
@@ -201,14 +223,14 @@ impl Joining {
     /// Start waiting. `dir` is where the identity will be kept. `local` only
     /// reaches devices on this machine, for tests.
     pub async fn open(dir: &Path, name: &str, local: bool) -> Result<Self> {
-        ensure_none(dir)?;
+        ensure_free(dir)?;
         let code = LinkCode::generate()?;
         let endpoint = bind_endpoint_as(code.key(), vec![LINK_ALPN.to_vec()], local).await?;
         Ok(Self {
             dir: dir.to_path_buf(),
             name: device_name(name),
             code,
-            endpoint,
+            endpoint: Live(endpoint),
             local,
         })
     }
@@ -287,7 +309,7 @@ pub struct Asked {
     person: PersonId,
     digits: String,
     pipe: Pipe,
-    endpoint: Endpoint,
+    endpoint: Live,
 }
 
 impl Asked {
@@ -333,7 +355,7 @@ pub struct Linking {
     name: String,
     digits: String,
     pipe: Pipe,
-    endpoint: Endpoint,
+    endpoint: Live,
 }
 
 impl Linking {
@@ -361,15 +383,9 @@ impl Linking {
             identity.is_current(),
             "this device is no longer on your list"
         );
-        let endpoint = bind_endpoint(local).await?;
+        let endpoint = Live(bind_endpoint(local).await?);
         let found = Self::meet(identity.person(), code, addr, &endpoint).await;
-        let (pipe, reply, digits) = match found {
-            Ok(found) => found,
-            Err(e) => {
-                endpoint.close().await;
-                return Err(e);
-            }
-        };
+        let (pipe, reply, digits) = found?;
         Ok(Self {
             person: identity.person(),
             device: reply.device,
@@ -564,9 +580,8 @@ mod tests {
         let mut between = Joining::open(&m.path().join("x"), "phone", true)
             .await
             .unwrap();
-        between.endpoint = bind_endpoint_as(code.key(), vec![LINK_ALPN.to_vec()], true)
-            .await
-            .unwrap();
+        let answering = bind_endpoint_as(code.key(), vec![LINK_ALPN.to_vec()], true);
+        between.endpoint = Live(answering.await.unwrap());
         between.code = code.clone();
         let between_addr = between.addr().await.unwrap();
 

@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { useAccount } from '../hooks/useAccount'
 import type { Devices } from '../hooks/useDevices'
 import { ME, studio, type Session, type Snapshot } from '../lib/studio'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
+import { Devices as YourDevices } from './Devices'
 import { PastSessions } from './PastSessions'
 import { Picture } from './Picture'
 import { SaveStatus } from './SaveStatus'
@@ -31,6 +33,9 @@ export function Lobby({ snapshot, waiting, devices, onReopened }: {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState<'host' | 'join' | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const account = useAccount()
+  const [showingDevices, setShowingDevices] = useState(false)
 
   const level = snapshot.muted ? 0 : snapshot.level
 
@@ -70,7 +75,9 @@ export function Lobby({ snapshot, waiting, devices, onReopened }: {
           <DeviceProblems devices={devices} snapshot={snapshot} />
         </section>
 
-        {waiting ? <Waiting session={waiting} /> : <form
+        {waiting ? <Waiting session={waiting} /> : showingDevices && account ? (
+          <YourDevices view={account} cameraOn={snapshot.camera_on} onClose={() => setShowingDevices(false)} />
+        ) : <form
           className="flex flex-col gap-4 w-full max-w-md mx-auto pb-3 lg:w-80 lg:shrink-0 lg:my-auto lg:px-3 text-left"
           onSubmit={(e) => {
             e.preventDefault()
@@ -116,6 +123,10 @@ export function Lobby({ snapshot, waiting, devices, onReopened }: {
           <SaveStatus snapshot={snapshot} />
           <Or>or edit a past one</Or>
           <PastSessions onReopened={onReopened} />
+          <button type="button" className="btn" disabled={!account} onClick={() => setShowingDevices(true)}>
+            Your devices
+            {account?.current && <span className="font-normal tabular-nums text-(--text)">{account.devices.length}</span>}
+          </button>
         </form>}
       </div>
     </main>

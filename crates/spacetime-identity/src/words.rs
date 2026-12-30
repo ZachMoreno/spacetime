@@ -13,7 +13,11 @@ const COUNT: usize = 12;
 pub struct RecoveryWords(Mnemonic);
 
 impl RecoveryWords {
-    pub(crate) fn generate() -> Result<Self> {
+    /// New words, for someone new. They are nobody until [`Identity::recover`] is
+    /// given them, so there is time to write them down first.
+    ///
+    /// [`Identity::recover`]: crate::Identity::recover
+    pub fn generate() -> Result<Self> {
         let mut entropy = [0; 16];
         getrandom::fill(&mut entropy).map_err(|e| anyhow!("no randomness: {e}"))?;
         Ok(Self(Mnemonic::from_entropy_in(

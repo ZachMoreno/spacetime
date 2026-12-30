@@ -1,13 +1,14 @@
 # Identity: one person, many devices
 
-A design, being built in the [order below](#order-of-work). Step 1 exists in
-`crates/spacetime-identity`, and the app doesn't use it yet.
+A design, being built in the [order below](#order-of-work). Step 1 is in
+`crates/spacetime-identity`, and in the app under Your devices. Devices don't tell
+each other about changes to the list yet.
 
 ## What it has to do
 
 - You are one person on every device you own, under one handle.
-- No account is needed to record. An identity is made the first time you add a
-  friend or claim a handle, and never before.
+- No account is needed to record. An identity is made the first time you link a
+  device, add a friend or claim a handle, and never before.
 - Losing a device doesn't lose you your identity, and a stolen one can be cut off.
 
 ## The pieces
