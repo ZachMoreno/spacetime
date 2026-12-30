@@ -108,7 +108,11 @@ suits 2–4 people; each participant's upload grows with the room.
   guests' studios match it. Late joiners and reconnections need no special case.
   Losing the host does *not* stop a guest's recording; the host leaving does.
 - **Clocks.** Pings on the control stream measure how far each guest's clock is
-  from the host's, and recordings are stamped in host time.
+  from the host's, and recordings are stamped in host time. Every track has its
+  own start: when its first sound or picture arrived. It's kept by the local
+  clock and corrected as the comparison improves, so someone who joins halfway
+  through a recording still lands in the right place. The host's clock is the
+  reference, so there's no average to agree on.
 - **The upload yields.** When round trips to anyone inflate, uploads slow down
   sharply and then creep back up, so moving files doesn't spoil the conversation.
 - **Pictures reach the UI as JPEGs**, fetched one at a time from a `live:` scheme.
@@ -197,6 +201,26 @@ would pick it up.
 Each file is listed as its own timeline, bars for sound and a strip of pictures
 for video (`previews.rs`), which grows as the file does. Only what is new is read
 each time, and pictures come from keyframes, so this stays cheap during a call.
+
+## Editing
+
+An edit (`edit.rs`) is a list of clips, each a stretch of someone's part and when
+it plays, saved as `edit-N.json` beside the recordings. The recordings are never
+changed. Someone's camera and microphone are cut together. Clips count time from
+when the first track began, so one that hasn't been moved sits where it was
+recorded. A guest's stated start is only believed if it falls within the host's
+own recording.
+
+Playing an edit and playing one file are the same thing to `player.rs`: any number
+of recordings, each with the spans it plays in. `mix.rs` mixes their sound, and
+also writes it to a 48 kHz, 32-bit float WAV for export. Edited video can't be
+exported yet, and clocks that drift apart during a long recording aren't corrected.
+
+A past session is reopened (`past.rs`) by reading the manifests in its folder back
+into what the app holds just after a session ends, so everything else works as it
+did then. A guest's manifest says whether all of it arrived, which also tells it
+from the host's. In folders from before that was written, whoever began recording
+first was the host.
 
 ## Testing strategy
 

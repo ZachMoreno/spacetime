@@ -6,7 +6,9 @@
 
 #[cfg(desktop)]
 use spacetime_session::locate_helper;
-use spacetime_session::{Available, Choice, MessageView, Options, Snapshot, Studio};
+use spacetime_session::{
+    Available, Choice, Edit, EditorView, MessageView, Options, PastSession, Snapshot, Studio,
+};
 use std::path::PathBuf;
 use std::time::Duration;
 use tauri::http::{Response, StatusCode, header};
@@ -144,6 +146,48 @@ async fn filmstrip(file: String, studio: State<'_, Studio>) -> Reply<tauri::ipc:
     reply(studio.filmstrip(&file).await).map(tauri::ipc::Response::new)
 }
 
+/// Raw bytes, as an hour of it is a lot of numbers.
+#[tauri::command]
+async fn loudness(file: String, studio: State<'_, Studio>) -> Reply<tauri::ipc::Response> {
+    reply(studio.loudness(&file).await).map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
+async fn past(studio: State<'_, Studio>) -> Reply<Vec<PastSession>> {
+    reply(studio.past().await)
+}
+
+#[tauri::command]
+async fn reopen(id: String, studio: State<'_, Studio>) -> Reply {
+    reply(studio.reopen(&id).await)
+}
+
+#[tauri::command]
+async fn open_edit(take: usize, studio: State<'_, Studio>) -> Reply<EditorView> {
+    reply(studio.open_edit(take).await)
+}
+
+#[tauri::command]
+async fn save_edit(take: usize, edit: Edit, studio: State<'_, Studio>) -> Reply {
+    reply(studio.save_edit(take, edit).await)
+}
+
+#[tauri::command]
+async fn play_edit(
+    take: usize,
+    edit: Edit,
+    at: f64,
+    playing: bool,
+    studio: State<'_, Studio>,
+) -> Reply {
+    reply(studio.play_edit(take, edit, at, playing).await)
+}
+
+#[tauri::command]
+async fn export_edit(take: usize, edit: Edit, studio: State<'_, Studio>) -> Reply<PathBuf> {
+    reply(studio.export_edit(take, edit).await)
+}
+
 #[tauri::command]
 async fn set_playing(playing: bool, studio: State<'_, Studio>) -> Reply {
     studio.set_playing(playing).await;
@@ -192,11 +236,15 @@ fn options(app: &tauri::App) -> tauri::Result<Options> {
     })
 }
 
-/// `live://localhost/<person>`: that person's next picture as a JPEG, or 204
-/// when there isn't one soon.
-async fn picture(studio: Studio, path: String) -> Response<Vec<u8>> {
+/// `live://localhost/<person>?<viewer>-<anything>`: that person's next picture
+/// as a JPEG, or 204 when there isn't one soon.
+async fn picture(studio: Studio, path: String, query: String) -> Response<Vec<u8>> {
     let who = path.trim_start_matches('/');
-    let next = studio.pictures().next(who, PICTURE_WAIT).await;
+    let viewer = query.split('-').next().and_then(|v| v.parse().ok());
+    let pictures = studio.pictures();
+    let next = pictures
+        .next_for(viewer.unwrap_or(0), who, PICTURE_WAIT)
+        .await;
     let mut response = Response::builder().header(header::CACHE_CONTROL, "no-store");
     let body = match next {
         Some(jpeg) => {
@@ -237,6 +285,13 @@ pub fn run() {
             play,
             waveform,
             filmstrip,
+            loudness,
+            past,
+            reopen,
+            open_edit,
+            save_edit,
+            play_edit,
+            export_edit,
             set_playing,
             seek,
             close_player,
@@ -244,8 +299,9 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("live", |ctx, request, responder| {
             let studio = ctx.app_handle().state::<Studio>().inner().clone();
             let path = request.uri().path().to_string();
+            let query = request.uri().query().unwrap_or_default().to_string();
             tauri::async_runtime::spawn(async move {
-                responder.respond(picture(studio, path).await);
+                responder.respond(picture(studio, path, query).await);
             });
         })
         .setup(|app| {

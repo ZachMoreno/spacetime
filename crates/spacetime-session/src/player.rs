@@ -6,11 +6,12 @@
 //! to [`Pictures`] under [`PLAYER`], and the sound card keeps the time.
 
 use crate::film::Film;
+use crate::mix::{Mixer, Span, join};
 use crate::pictures::Pictures;
 use anyhow::{Context, Result};
 use serde::Serialize;
 use spacetime_core::manifest::{AudioParams, SampleFormat};
-use spacetime_mix::{FilmDecoder, Resampler};
+use spacetime_mix::FilmDecoder;
 use spacetime_storage::track::{data_offset, read_data};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -24,17 +25,64 @@ const AHEAD: f64 = 0.25;
 /// A picture this late isn't worth drawing.
 const LATE: f64 = 0.1;
 
-/// What to play.
+/// One file to play, or two: a camera and its sound.
 pub(crate) struct Reel {
     pub file: String,
     pub video: Option<PathBuf>,
     pub audio: Option<(PathBuf, AudioParams)>,
 }
 
+impl Reel {
+    fn open(self) -> Result<Program> {
+        let whole = |seconds: f64| {
+            vec![Span {
+                at: 0.0,
+                from: 0.0,
+                to: seconds,
+            }]
+        };
+        let film = match &self.video {
+            Some(path) => Some(Film::open(path).context("Can't play this video")?),
+            None => None,
+        };
+        let sound = match self.audio {
+            Some((path, params)) => Some(Wave::open(path, params).context("Can't play this")?),
+            None => None,
+        };
+        Ok(Program {
+            file: self.file,
+            edit: None,
+            seconds: (film.as_ref().map_or(0.0, |f| f.seconds))
+                .max(sound.as_ref().map_or(0.0, Wave::seconds)),
+            films: (film.into_iter())
+                .map(|f| (PLAYER.to_string(), whole(f.seconds), f))
+                .map(|(key, spans, f)| (key, f, spans))
+                .collect(),
+            sounds: (sound.into_iter())
+                .map(|s| (whole(s.seconds()), s))
+                .map(|(spans, s)| (s, spans))
+                .collect(),
+        })
+    }
+}
+
+/// Any number of recordings, and when each is seen and heard.
+pub(crate) struct Program {
+    pub file: String,
+    /// The recording this is an edit of.
+    pub edit: Option<usize>,
+    /// With what to show each as.
+    pub films: Vec<(String, Film, Vec<Span>)>,
+    pub sounds: Vec<(Wave, Vec<Span>)>,
+    pub seconds: f64,
+}
+
 /// What a UI shows of it.
 #[derive(Clone, Debug, Serialize)]
 pub struct Playback {
     pub file: String,
+    /// Which recording it's an edit of, if it's not just a file.
+    pub edit: Option<usize>,
     pub has_video: bool,
     pub has_sound: bool,
     pub playing: bool,
@@ -131,8 +179,11 @@ impl State {
 /// One thing being played. Stops when dropped.
 pub(crate) struct Player {
     file: String,
+    edit: Option<usize>,
     has_video: bool,
     has_sound: bool,
+    /// Pictures shown as these.
+    keys: Vec<String>,
     shared: Arc<Shared>,
     pictures: Pictures,
     #[cfg(feature = "devices")]
@@ -149,26 +200,37 @@ impl Player {
         aloud: bool,
         pictures: Pictures,
     ) -> Result<Self> {
-        let film = match &reel.video {
-            Some(path) => Some(Film::open(path).context("Can't play this video")?),
-            None => None,
-        };
-        let sound = match reel.audio {
-            Some((path, params)) => Some(Wave::open(path, params).context("Can't play this")?),
-            None => None,
-        };
-        let seconds = (film.as_ref().map_or(0.0, |f| f.seconds))
-            .max(sound.as_ref().map_or(0.0, |s| s.seconds()));
-        let (has_video, has_sound) = (film.is_some(), sound.is_some());
+        let program = reel.open()?;
+        let from = if from.is_finite() { from } else { 0.0 };
+        let at = program.seconds * from.clamp(0.0, 1.0);
+        Self::run(program, at, true, speaker, aloud, pictures)
+    }
+
+    /// As for [`start`](Self::start), from `at` seconds.
+    pub fn run(
+        program: Program,
+        at: f64,
+        playing: bool,
+        speaker: Option<String>,
+        aloud: bool,
+        pictures: Pictures,
+    ) -> Result<Self> {
+        let Program {
+            file,
+            edit,
+            films,
+            sounds,
+            seconds,
+        } = program;
+        let (has_video, has_sound) = (!films.is_empty(), !sounds.is_empty());
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
-                playing: true,
-                at: seconds
-                    * if from.is_finite() {
-                        from.clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    },
+                playing,
+                at: if at.is_finite() {
+                    at.clamp(0.0, seconds)
+                } else {
+                    0.0
+                },
                 seconds,
                 jump: 0,
                 sound: VecDeque::new(),
@@ -201,28 +263,32 @@ impl Player {
         #[cfg(not(feature = "devices"))]
         let _ = (speaker, aloud, &mut rate);
 
-        match (sound, rate) {
-            (Some(sound), Some(rate)) => {
+        match rate {
+            Some(rate) => {
                 let shared = shared.clone();
-                std::thread::spawn(move || read_sound(sound, rate, &shared));
+                std::thread::spawn(move || read_sound(Mixer::new(sounds, rate), rate, &shared));
             }
             // Nothing to keep time but the clock.
             _ => shared.state.lock().unwrap().ticked = Some(Instant::now()),
         }
-        pictures.clear(PLAYER);
-        if let Some(film) = film {
+        let keys: Vec<_> = films.iter().map(|(key, ..)| key.clone()).collect();
+        for (key, film, spans) in films {
+            pictures.clear(&key);
             let (shared, pictures) = (shared.clone(), pictures.clone());
+            let spans = join(spans);
             std::thread::spawn(move || {
-                if let Err(e) = show_film(film, &shared, &pictures) {
+                if let Err(e) = show_film(film, &spans, &key, &shared, &pictures) {
                     log::error!("playing video: {e:#}");
                     shared.lock().problem = Some(format!("The video can't be played: {e:#}"));
                 }
             });
         }
         Ok(Self {
-            file: reel.file,
+            file,
+            edit,
             has_video,
             has_sound,
+            keys,
             shared,
             pictures,
             #[cfg(feature = "devices")]
@@ -251,6 +317,7 @@ impl Player {
         let state = self.shared.lock();
         Playback {
             file: self.file.clone(),
+            edit: self.edit,
             has_video: self.has_video,
             has_sound: self.has_sound,
             playing: state.playing,
@@ -265,11 +332,14 @@ impl Drop for Player {
     fn drop(&mut self) {
         self.shared.lock().stop = true;
         self.shared.changed.notify_all();
-        self.pictures.clear(PLAYER);
+        for key in &self.keys {
+            self.pictures.clear(key);
+        }
     }
 }
 
 /// A recorded microphone.
+#[derive(Clone)]
 pub(crate) struct Wave {
     path: PathBuf,
     pub params: AudioParams,
@@ -294,7 +364,7 @@ impl Wave {
         })
     }
 
-    fn seconds(&self) -> f64 {
+    pub fn seconds(&self) -> f64 {
         self.len as f64 / f64::from(self.params.sample_rate)
     }
 
@@ -323,11 +393,8 @@ impl Wave {
 }
 
 /// Keep a little sound ready, from wherever playback is.
-fn read_sound(wave: Wave, rate: u32, shared: &Shared) {
-    let from = wave.params.sample_rate;
-    let resamplers = || [(); 2].map(|()| Resampler::new(from, rate));
-    let mut convert = resamplers();
-    let (mut jump, mut next) = (None, 0);
+fn read_sound(mut mixer: Mixer, rate: u32, shared: &Shared) {
+    let mut jump = None;
     loop {
         let state = shared.lock();
         if state.stop {
@@ -335,8 +402,7 @@ fn read_sound(wave: Wave, rate: u32, shared: &Shared) {
         }
         if jump != Some(state.jump) {
             jump = Some(state.jump);
-            next = (state.at * f64::from(from)) as u64;
-            convert = resamplers();
+            mixer.seek(state.at);
         }
         if state.silent || state.sound.len() as f64 > AHEAD * f64::from(rate) {
             shared.wait(state, AHEAD / 4.0);
@@ -344,33 +410,24 @@ fn read_sound(wave: Wave, rate: u32, shared: &Shared) {
         }
         drop(state);
 
-        let block = u64::from(from / 20).max(1);
-        let read = wave.read(next, block);
-        next += block;
-        let [mut left, mut right] = [Vec::new(), Vec::new()];
-        let done = match read {
-            Ok([l, r]) => {
-                convert[0].process(&l, 1.0, &mut left);
-                convert[1].process(&r, 1.0, &mut right);
-                next >= wave.len
-            }
-            Err(e) => {
-                log::error!("reading sound: {e:#}");
-                true
-            }
-        };
+        let read = mixer.read((rate / 20).max(1) as usize);
         let mut state = shared.lock();
         if jump == Some(state.jump) {
-            state
-                .sound
-                .extend(left.into_iter().zip(right).map(|(l, r)| [l, r]));
-            state.silent = done;
+            state.sound.extend(read);
+            state.silent = mixer.is_over();
         }
     }
 }
 
-/// Show each picture when its time comes, skipping any it is too late for.
-fn show_film(mut film: Film, shared: &Shared, pictures: &Pictures) -> Result<()> {
+/// Show each picture when its time comes, skipping any it is too late for, and
+/// none where `spans` has a gap.
+fn show_film(
+    mut film: Film,
+    spans: &[Span],
+    key: &str,
+    shared: &Shared,
+    pictures: &Pictures,
+) -> Result<()> {
     let mut decoder = FilmDecoder::new()?;
     // The next frame to decode, and the last one drawn.
     let (mut next, mut drawn) = (0, None);
@@ -380,12 +437,27 @@ fn show_film(mut film: Film, shared: &Shared, pictures: &Pictures) -> Result<()>
         if state.stop {
             return Ok(());
         }
-        if jump != Some(state.jump) {
-            jump = Some(state.jump);
+        let playing = state.playing;
+        // At the very end, stay on the last picture.
+        let end = state.at >= state.seconds;
+        let now = spans.iter().position(|s| {
+            s.at <= state.at && (state.at < s.end() || end && state.at < s.end() + 0.001)
+        });
+        let Some(now) = now else {
+            if jump.take().is_some() {
+                pictures.clear(key);
+            }
+            let ahead = (spans.iter().map(|s| s.at - state.at)).filter(|s| *s > 0.0);
+            let until = ahead.fold(1.0, f64::min);
+            shared.wait(state, if playing { until } else { 1.0 });
+            continue;
+        };
+        let at = spans[now].from + state.at - spans[now].at;
+        if jump != Some((state.jump, now)) {
+            jump = Some((state.jump, now));
             drawn = None;
-            next = film.key_before(film.frame_at(state.at));
+            next = film.key_before(film.frame_at(at));
         }
-        let (at, playing) = (state.at, state.playing);
         let due = film.frame_at(at);
         if next > due || drawn == Some(due) {
             let until = film.frames.get(next).map_or(1.0, |f| f.at - at);
@@ -395,16 +467,15 @@ fn show_film(mut film: Film, shared: &Shared, pictures: &Pictures) -> Result<()>
         drop(state);
 
         // Far behind, starting over from a later keyframe is quicker.
-        let key = film.key_before(due);
-        next = next.max(key);
+        next = next.max(film.key_before(due));
         // Everything leading up to a picture must be decoded, but not drawn.
         let wanted = next == due || at - film.frames[next].at < LATE && playing && drawn.is_some();
         let look = wanted.then_some(film.look);
         if let Some(jpeg) = decoder.decode(&film.read(next)?, look)? {
             // Unless we've since jumped elsewhere.
             let state = shared.lock();
-            if jump == Some(state.jump) && !state.stop {
-                pictures.show(PLAYER, jpeg);
+            if jump.is_some_and(|(jump, _)| jump == state.jump) && !state.stop {
+                pictures.show(key, jpeg);
             }
             drawn = Some(next);
         }
@@ -453,7 +524,13 @@ mod tests {
         });
         let reader = {
             let shared = shared.clone();
-            std::thread::spawn(move || read_sound(wave, 48_000, &shared))
+            let whole = Span {
+                at: 0.0,
+                from: 0.0,
+                to: wave.seconds(),
+            };
+            let mixer = Mixer::new(vec![(wave, vec![whole])], 48_000);
+            std::thread::spawn(move || read_sound(mixer, 48_000, &shared))
         };
         let mut out = [0.0; 960];
         let mut hear = |n: usize| {

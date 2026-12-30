@@ -1,5 +1,6 @@
 //! What has been recorded, as a list of files.
 
+use crate::edit::{LaneFile, LaneFiles};
 use crate::player::Reel;
 use serde::Serialize;
 use spacetime_core::SessionManifest;
@@ -89,13 +90,37 @@ pub(crate) struct Shelf<'a> {
 /// disagree.
 const CLOCK_SLACK_MS: u64 = 1_500;
 
-pub(crate) fn list(shelf: &Shelf) -> Vec<FileView> {
-    let mut starts: Vec<u64> = shelf.takes.iter().map(|t| t.started_at_ms).collect();
-    starts.extend(shelf.recording.map(Recorder::started_at_ms));
-    let take_of = |at: u64| {
+/// Which press of record something belongs to, by when it began. `takes` are of
+/// one session, or a reopened one would be numbered differently.
+fn numbering<'a>(
+    takes: impl Iterator<Item = &'a Take>,
+    recording: Option<&Recorder>,
+) -> impl Fn(u64) -> usize {
+    let mut starts: Vec<u64> = takes.map(|t| t.started_at_ms).collect();
+    starts.extend(recording.map(Recorder::started_at_ms));
+    move |at: u64| {
         let begun = starts.iter().filter(|s| **s <= at + CLOCK_SLACK_MS);
         begun.count().max(1)
-    };
+    }
+}
+
+/// When a guest began. What they first said may be from before our clocks were
+/// compared.
+fn began(r: &Received) -> u64 {
+    let exact = r.tracks.iter().filter_map(|t| t.starts_at_ms).min();
+    exact.unwrap_or(r.started_at_ms)
+}
+
+/// Those that belong to a session of our own. Others may still be on their way
+/// to some other host.
+fn ours(takes: &[Take]) -> impl Iterator<Item = &Take> {
+    takes.iter().filter(|t| t.upload.is_none())
+}
+
+pub(crate) fn list(shelf: &Shelf) -> Vec<FileView> {
+    let shown = |t: &&Take| !shelf.hosting || t.upload.is_none();
+    let takes = || shelf.takes.iter().filter(shown);
+    let take_of = numbering(takes(), shelf.recording);
     // Playing aloud would end up in the recording.
     let playable = shelf.hosting && shelf.recording.is_none();
 
@@ -122,7 +147,7 @@ pub(crate) fn list(shelf: &Shelf) -> Vec<FileView> {
             });
         }
     };
-    for t in shelf.takes {
+    for t in takes() {
         own(
             &t.name,
             t.started_at_ms,
@@ -149,7 +174,7 @@ pub(crate) fn list(shelf: &Shelf) -> Vec<FileView> {
                 person: r.participant.clone(),
                 mine: false,
                 kind: t.kind,
-                take: take_of(r.started_at_ms),
+                take: take_of(began(r)),
                 state: match () {
                     _ if r.complete => FileState::Done,
                     _ if !shelf.open => FileState::Incomplete,
@@ -203,9 +228,7 @@ pub(crate) fn locate(
 
 /// Find `file` among those in `dir`, the folder of a session we host.
 pub(crate) fn reel(file: &str, dir: &Path, takes: &[Take], received: &[Received]) -> Option<Reel> {
-    // Ones with an upload are in some other host's session.
-    let ours = takes.iter().filter(|t| t.upload.is_none());
-    let recordings = ours
+    let recordings = ours(takes)
         .map(|t| &t.tracks)
         .chain(received.iter().map(|r| &r.tracks));
     for tracks in recordings {
@@ -223,4 +246,35 @@ pub(crate) fn reel(file: &str, dir: &Path, takes: &[Take], received: &[Received]
         });
     }
     None
+}
+
+/// Everyone's part of one recording: ourselves first, then by name. `takes` and
+/// `received` are of a session we host.
+pub(crate) fn lanes(take: usize, takes: &[Take], received: &[Received]) -> Vec<LaneFiles> {
+    let take_of = numbering(ours(takes), None);
+    let lane = |person: &str, mine, started_at_ms, tracks: &[RecordedTrack]| {
+        let of = |kind: TrackKind| {
+            let track = tracks.iter().find(|t| t.kind == kind && t.bytes > 0)?;
+            Some(LaneFile {
+                file: track.file.clone(),
+                audio: track.audio.clone(),
+                starts_at_ms: track.starts_at_ms,
+            })
+        };
+        LaneFiles {
+            person: person.to_string(),
+            mine,
+            started_at_ms,
+            sound: of(TrackKind::Audio),
+            video: of(TrackKind::Video),
+        }
+    };
+    let mine = ours(takes)
+        .filter(|t| take_of(t.started_at_ms) == take)
+        .map(|t| lane(&t.name, true, t.started_at_ms, &t.tracks));
+    let theirs = (received.iter().filter(|r| take_of(began(r)) == take))
+        .map(|r| lane(&r.participant, false, r.started_at_ms, &r.tracks));
+    let mut lanes: Vec<_> = mine.chain(theirs).collect();
+    lanes.sort_by_key(|l| (!l.mine, l.person.clone(), l.started_at_ms));
+    lanes
 }

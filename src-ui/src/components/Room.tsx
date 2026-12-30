@@ -1,22 +1,14 @@
 import { Crown, MicOff } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { Devices } from '../hooks/useDevices'
-import { clock, loudness, ME, studio, unfinished, type Person, type Session, type Snapshot } from '../lib/studio'
+import { clock, initials, loudness, ME, studio, unfinished, type Person, type Session, type Snapshot } from '../lib/studio'
+import { Avatar } from './Avatar'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
 import { Picture } from './Picture'
 import { Player } from './Player'
 import { SaveStatus } from './SaveStatus'
 import { VoiceBars } from './VoiceBars'
 import { VuMeter } from './VuMeter'
-
-function initials(name: string) {
-  const words = name.trim().split(/\s+/)
-  return words
-    .slice(0, 2)
-    .map((w) => [...w][0] ?? '')
-    .join('')
-    .toUpperCase()
-}
 
 /** Bars out of three, and the numbers behind them. */
 function LinkBars({ person }: { person: Person }) {
@@ -98,7 +90,10 @@ function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, pe
   const talking = !muted && loudness(level) > 0.4
   const mic = person?.devices.find((d) => d.kind === 'audio')?.name
   return (
-    <div className={`tile tile-cell @container ${talking ? 'tile-talking' : ''} ${className}`}>
+    <div
+      className={`tile tile-cell ${talking ? 'tile-talking' : ''} ${className}`}
+      style={{ viewTransitionName: `person-${id}` }}
+    >
       {away ? (
         <div className="w-20 h-20 rounded-full flex items-center justify-center text-2xl font-semibold bg-(--accent-bg) text-(--accent)">
           {initials(name)}
@@ -146,19 +141,52 @@ function Elapsed() {
   return <span className="tabular-nums">{clock((now - start) / 1000)}</span>
 }
 
+/** Everyone on the call, small and out of the way. */
+function Crew({ snapshot, session, mirrored }: { snapshot: Snapshot; session: Session; mirrored: boolean }) {
+  const { people, name } = session
+  return (
+    <ul className="flex -space-x-2" aria-label="On the call">
+      {people.map((p) => (
+        <li key={p.id} style={{ viewTransitionName: `person-${p.id}` }}>
+          <Avatar
+            name={p.name}
+            picture={p.camera_on && p.connected ? p.id : null}
+            level={p.level}
+            muted={p.muted}
+            away={!p.connected}
+          />
+        </li>
+      ))}
+      <li style={{ viewTransitionName: `person-${ME}` }}>
+        <Avatar
+          name={name}
+          picture={snapshot.camera_on ? ME : null}
+          mirrored={mirrored}
+          level={snapshot.level}
+          muted={snapshot.muted}
+        />
+      </li>
+    </ul>
+  )
+}
+
 export function Room({
   snapshot,
   session,
   devices,
+  editor,
 }: {
   snapshot: Snapshot
   session: Session
   devices: Devices
+  /** Takes the place of the call, which goes on in a row of avatars. */
+  editor: ReactNode
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { hosting, people } = session
   const { muted, recording, playback } = snapshot
+  const playing = playback?.has_video && playback.edit === null
   const waitingFor = hosting ? unfinished(snapshot.files) : []
 
   const act = async (action: Promise<void>) => {
@@ -191,14 +219,22 @@ export function Room({
   return (
     <>
       <div className="flex-1 min-h-0 flex">
-        {playback?.has_video && (
+        {editor && (
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+            <div className="shrink-0 flex justify-center pt-3" data-tauri-drag-region>
+              <Crew snapshot={snapshot} session={session} mirrored={devices.facingMe} />
+            </div>
+            {editor}
+          </div>
+        )}
+        {playing && (
           <Player
             playback={playback}
             file={snapshot.files.find((f) => f.file === playback.file)}
             className="flex-1 min-w-0 min-h-0"
           />
         )}
-        <main className={`${playback?.has_video ? 'hidden' : 'flex'} flex-1 min-w-0 min-h-0 flex-col items-center gap-3 p-3 overflow-auto`} data-tauri-drag-region>
+        <main className={`${playing || editor ? 'hidden' : 'flex'} flex-1 min-w-0 min-h-0 flex-col items-center gap-3 p-3 overflow-auto`} data-tauri-drag-region>
           {session.over && (
             <p className="text-(--text-h)">The host ended the session.</p>
           )}

@@ -23,7 +23,7 @@ use spacetime_storage::track::read_data;
 use spacetime_storage::{TrackFile, manifest as manifest_io};
 use spacetime_wormhole::{Hello, MAX_CHUNK_LEN, TransferProgress};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::task::JoinHandle;
@@ -64,6 +64,58 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// When each track began.
+///
+/// Kept by our own clock until asked for, so that a better idea of how far it
+/// is from the host's also corrects what has already begun. Someone who joins
+/// during a recording starts before the clocks have been compared at all.
+pub(crate) struct Starts {
+    /// The host's clock minus ours.
+    ahead_us: AtomicI64,
+    /// By source, in Unix microseconds. 0 until something arrives.
+    first_us: Vec<AtomicI64>,
+}
+
+impl Starts {
+    fn new(sources: usize, ahead_ms: i64) -> Self {
+        Self {
+            ahead_us: AtomicI64::new(ahead_ms.saturating_mul(1000)),
+            first_us: (0..sources).map(|_| AtomicI64::new(0)).collect(),
+        }
+    }
+
+    /// Something has arrived that took `lasting_us` to record.
+    fn arrived(&self, source: usize, lasting_us: i64) {
+        let first = &self.first_us[source];
+        if first.load(Ordering::Relaxed) == 0 {
+            first.store(now_us() - lasting_us, Ordering::Relaxed);
+        }
+    }
+
+    /// By the host's clock.
+    pub(crate) fn at_ms(&self, source: u32) -> Option<u64> {
+        let first = self.first_us.get(source as usize)?.load(Ordering::Relaxed);
+        let at = first + self.ahead_us.load(Ordering::Relaxed);
+        (first != 0).then(|| (at / 1000).max(0) as u64)
+    }
+}
+
+fn now_us() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_micros() as i64)
+}
+
+/// How long a buffer of sound lasts. Video comes as it is encoded, starting
+/// with a header as the first picture is taken.
+fn lasting_us(bytes: usize, audio: Option<&AudioParams>) -> i64 {
+    audio.map_or(0, |a| {
+        let second =
+            u64::from(a.sample_rate) * u64::from(a.channels) * a.format.bytes_per_sample() as u64;
+        (bytes as u64 * 1_000_000 / second.max(1)) as i64
+    })
 }
 
 /// Reduce an untrusted name to something that is one plain path component.
@@ -181,6 +233,9 @@ pub struct RecordedTrack {
     /// Within the recording's folder.
     pub file: String,
     pub bytes: u64,
+    /// Unix milliseconds of its first moment, by the host's clock. `None` until
+    /// there is one, or if a guest's version is too old to say.
+    pub starts_at_ms: Option<u64>,
 }
 
 struct WriterTrack {
@@ -196,6 +251,7 @@ struct WriterTrack {
 struct Writer {
     tracks: Vec<WriterTrack>,
     session: RecordingSession,
+    starts: Arc<Starts>,
     manifest_path: PathBuf,
     outbox: Option<Arc<Outbox>>,
     level: Arc<AtomicU32>,
@@ -227,7 +283,10 @@ impl Writer {
         if let Some(outbox) = &self.outbox {
             outbox.end();
         }
-        let manifest = self.session.stop()?.clone();
+        let mut manifest = self.session.stop()?.clone();
+        for track in manifest.tracks.values_mut() {
+            track.starts_at_ms = self.starts.at_ms(track.track_id.source);
+        }
         manifest_io::save(&self.manifest_path, &manifest)?;
         Ok(manifest)
     }
@@ -296,6 +355,7 @@ pub struct Recorder {
     upload: Option<Upload>,
     folder: PathBuf,
     started_at_ms: u64,
+    starts: Arc<Starts>,
     tracks: Vec<(RecordedTrack, Arc<AtomicU64>)>,
 }
 
@@ -309,6 +369,7 @@ impl Recorder {
             "chunk size must be between 1 and {MAX_CHUNK_LEN} bytes"
         );
         let started_at_ms = now_ms().saturating_add_signed(cfg.clock_offset_ms);
+        let starts = Arc::new(Starts::new(sources.len(), cfg.clock_offset_ms));
         let mut session = RecordingSession::new(cfg.session_id.clone(), started_at_ms);
         let mut tracks = Vec::new();
         let mut watched = Vec::new();
@@ -335,6 +396,7 @@ impl Recorder {
                 audio: info.audio.clone(),
                 file: name.clone(),
                 bytes: 0,
+                starts_at_ms: None,
             };
             watched.push((seen, written.clone()));
             track.file = Some(name);
@@ -360,6 +422,7 @@ impl Recorder {
         let outbox = cfg.host.is_some().then(|| {
             Arc::new(Outbox::new(
                 cfg.chunk_size,
+                starts.clone(),
                 offered.iter().map(|t| {
                     let path = cfg.out_dir.join(t.file.as_deref().unwrap_or_default());
                     (t.track_id.clone(), path, t.audio.clone())
@@ -372,9 +435,11 @@ impl Recorder {
         let mut handles = Vec::with_capacity(sources.len());
         let problems = Arc::new(Mutex::new(Vec::new()));
         for (idx, src) in sources.into_iter().enumerate() {
-            let kind = src.info().kind;
-            let tx = tx.clone();
-            let sink = Box::new(move |buf| {
+            let info = src.info();
+            let kind = info.kind;
+            let (tx, starts) = (tx.clone(), starts.clone());
+            let sink = Box::new(move |buf: Vec<u8>| {
+                starts.arrived(idx, lasting_us(buf.len(), info.audio.as_ref()));
                 let _ = tx.send((idx, buf));
             });
             match src.start(sink) {
@@ -396,6 +461,7 @@ impl Recorder {
         let writer = Writer {
             tracks,
             session,
+            starts: starts.clone(),
             manifest_path,
             outbox: outbox.clone(),
             level: level.clone(),
@@ -421,6 +487,7 @@ impl Recorder {
             upload,
             folder: cfg.out_dir,
             started_at_ms,
+            starts,
             tracks: watched,
         })
     }
@@ -446,10 +513,17 @@ impl Recorder {
         self.started_at_ms
     }
 
+    /// The host's clock minus ours, now that it's better known. Tracks already
+    /// under way are corrected too.
+    pub fn set_clock_offset_us(&self, ahead: i64) {
+        self.starts.ahead_us.store(ahead, Ordering::Relaxed);
+    }
+
     /// Every track, with what has been written of it so far.
     pub fn tracks(&self) -> Vec<RecordedTrack> {
         let now = |(track, written): &(RecordedTrack, Arc<AtomicU64>)| RecordedTrack {
             bytes: written.load(Ordering::Relaxed),
+            starts_at_ms: self.starts.at_ms(track.source),
             ..track.clone()
         };
         self.tracks.iter().map(now).collect()

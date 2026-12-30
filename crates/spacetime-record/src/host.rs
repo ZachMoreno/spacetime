@@ -89,6 +89,7 @@ impl Shelf {
             "unsupported number of tracks"
         );
         let mut manifest = SessionManifest::new(&hello.recording_id, hello.started_at_ms);
+        manifest.arrived = Some(false);
         let mut files = BTreeMap::new();
         for offered in &hello.tracks {
             let source = offered.track_id.source;
@@ -188,6 +189,7 @@ impl ChunkReceiver for Shelf {
             held == *totals,
             "incomplete: have {held:?}, expected {totals:?}"
         );
+        rec.manifest.arrived = Some(true);
         rec.save()?;
         rec.complete = true;
         Ok(())
@@ -195,7 +197,13 @@ impl ChunkReceiver for Shelf {
 
     fn recorded(&self, peer: EndpointId, recording_id: &str, so_far: Recorded) {
         if let Ok(recording) = self.find(peer, recording_id) {
-            recording.lock().unwrap().recorded = Some(so_far);
+            let mut rec = recording.lock().unwrap();
+            for track in rec.manifest.tracks.values_mut() {
+                if let Some(at) = so_far.starts_at_ms.get(&track.track_id.source) {
+                    track.starts_at_ms = Some(*at);
+                }
+            }
+            rec.recorded = Some(so_far);
         }
     }
 }
@@ -287,6 +295,7 @@ impl CollectorHandle {
                             audio: t.audio.clone(),
                             file: t.file.clone().unwrap_or_default(),
                             bytes: t.total_bytes,
+                            starts_at_ms: t.starts_at_ms,
                         })
                         .collect(),
                     recorded: r.recorded.clone(),
