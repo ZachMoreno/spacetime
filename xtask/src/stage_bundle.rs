@@ -19,6 +19,7 @@ use std::process::Command;
 /// Libraries FFmpeg links that a user's machine cannot be assumed to have.
 /// OpenH264 is Linux's only portable H.264 encoder here, so libavcodec has a
 /// hard dependency on it and it has to travel with the app.
+#[cfg(target_os = "linux")]
 const EXTERNAL_DEPS: &[&str] = &["libopenh264"];
 
 /// Library name stems FFmpeg installs. Anything else in the prefix is headers,

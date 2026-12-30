@@ -91,6 +91,10 @@ jobs:
             librsvg2-dev patchelf file libxdo-dev libasound2-dev \
             libopenh264-dev nasm clang libclang-dev xvfb imagemagick
 
+      - name: Install the assembler FFmpeg needs on Intel
+        if: matrix.os == 'macos-15-intel'
+        run: brew install nasm
+
       # FFmpeg is built from source and cached: it changes only when the pinned
       # version in xtask does.
       - name: Cache bundled FFmpeg
@@ -112,7 +116,7 @@ jobs:
         with:
           msystem: MSYS
           update: true
-          install: make diffutils nasm yasm
+          install: make diffutils nasm
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       # rusty_ffmpeg locates FFmpeg through FFMPEG_PKG_CONFIG_PATH, which the
@@ -184,8 +188,9 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: Spacetime ${{ github.ref_name }}
           releaseBody: |
-            Unsigned builds: macOS needs right-click → Open the first time, and
-            Windows shows a SmartScreen warning.
+            Unsigned builds: the first time, macOS needs you to choose Open Anyway
+            in System Settings, under Privacy & Security, and Windows shows a
+            SmartScreen warning.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.tauri-args }}
