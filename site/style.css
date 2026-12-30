@@ -6,6 +6,15 @@
   font-display: swap;
 }
 
+/* Headings only: weights 600 to 700. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url(bricolage-grotesque.woff2) format('woff2');
+  font-weight: 600 700;
+  font-stretch: 75% 100%;
+  font-display: swap;
+}
+
 :root {
   --void: #0c1318;
   --slate: #1a252d;
@@ -30,7 +39,8 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
 }
-h1, h2 { color: var(--white); font-weight: 600; font-stretch: 88%; letter-spacing: -0.045em; line-height: 0.94; text-wrap: balance; }
+h1, h2, h3, .none ul, tbody th, .crash dt, .stack b { font-family: 'Bricolage Grotesque', 'Instrument Sans', system-ui, sans-serif; }
+h1, h2 { color: var(--white); font-weight: 700; font-stretch: 90%; letter-spacing: -0.012em; line-height: 0.94; text-wrap: balance; }
 h2 { font-size: clamp(2.6rem, 7vw, 7rem); }
 h3 { color: var(--white); font-size: 1.2em; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
 p { max-width: 34em; text-wrap: pretty; }
@@ -106,7 +116,7 @@ h1 span { position: absolute; will-change: transform; }
 
 .none { overflow: clip; background: var(--ember); color: var(--ink); padding: clamp(90px, 11vw, 180px) var(--edge); }
 .none-title { color: var(--ink); font-size: 1.2em; font-stretch: 100%; letter-spacing: -0.02em; }
-.none ul { list-style: none; padding: 0; margin: 24px 0 clamp(40px, 5vw, 80px); color: var(--ink); font-size: clamp(3.2rem, 13vw, 14.5rem); font-weight: 700; font-stretch: 75%; letter-spacing: -0.055em; line-height: 0.86; }
+.none ul { list-style: none; padding: 0; margin: 24px 0 clamp(40px, 5vw, 80px); color: var(--ink); font-size: clamp(3.2rem, 13vw, 14.5rem); font-weight: 700; font-stretch: 78%; letter-spacing: -0.012em; line-height: 0.86; }
 .none li { transform-origin: left; }
 .none p { font-weight: 500; }
 
@@ -115,7 +125,7 @@ h1 span { position: absolute; will-change: transform; }
 .ways { margin-top: clamp(48px, 6vw, 90px); }
 .way { display: grid; grid-template-columns: 1.3fr 1.2fr auto; gap: 8px 40px; align-items: center; padding: clamp(24px, 3vw, 44px) 0; border-top: 1px solid var(--line); text-decoration: none; transition: padding 260ms cubic-bezier(0.2, 0.8, 0.2, 1), background 260ms, color 260ms; }
 .way:last-child { border-bottom: 1px solid var(--line); }
-.way h3 { font-size: clamp(1.7rem, 3.6vw, 3.6rem); font-stretch: 88%; letter-spacing: -0.04em; line-height: 1; transition: color 260ms; }
+.way h3 { font-size: clamp(1.7rem, 3.6vw, 3.6rem); font-stretch: 90%; letter-spacing: -0.012em; line-height: 1; transition: color 260ms; }
 .way span { color: var(--white); font-weight: 600; text-decoration: underline; text-underline-offset: 0.25em; min-width: 6em; text-align: right; }
 .way:hover, .way:focus-visible { background: var(--ice); color: var(--ink); padding-inline: clamp(16px, 2.4vw, 40px); }
 .way:is(:hover, :focus-visible) :is(h3, span) { color: var(--ink); }
@@ -134,7 +144,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; }
 .fork-view { --tall: clamp(640px, 82vh, 860px); position: relative; margin-top: 24px; padding-bottom: 90px; }
 .fork-view canvas { width: 100%; height: var(--tall); }
 .path { position: absolute; right: var(--edge); width: min(25em, 34vw); }
-.path h2 { font-size: clamp(1.7rem, 2.6vw, 2.6rem); letter-spacing: -0.035em; margin-bottom: 10px; }
+.path h2 { font-size: clamp(1.7rem, 2.6vw, 2.6rem); margin-bottom: 10px; }
 .path-call { top: calc(var(--tall) * 0.355); }
 .path-take { top: calc(var(--tall) * 0.85); }
 .path-call h2 { color: var(--ember); }
@@ -155,7 +165,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; }
 table { width: 100%; margin-top: clamp(48px, 6vw, 90px); border-collapse: collapse; text-align: left; }
 th, td { padding: clamp(18px, 2vw, 30px) clamp(16px, 3vw, 48px) clamp(18px, 2vw, 30px) 0; border-bottom: 1px solid var(--line); vertical-align: top; width: 37%; }
 thead th { padding-top: 0; font-weight: 500; }
-tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8rem); font-weight: 600; font-stretch: 88%; letter-spacing: -0.035em; line-height: 1; }
+tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8rem); font-weight: 600; font-stretch: 90%; letter-spacing: -0.012em; line-height: 1; }
 
 .pieces { padding: clamp(90px, 11vw, 180px) var(--edge); background: var(--ice); color: var(--ink); }
 .pieces h2 { color: var(--ink); }
@@ -180,7 +190,7 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
 .stack h2 { font-size: 1.2em; font-stretch: 100%; letter-spacing: -0.02em; }
 .stack ul { list-style: none; padding: 0; margin-top: 24px; border-top: 1px solid var(--line); }
 .stack li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 32px; padding: 14px 0; border-bottom: 1px solid var(--line); }
-.stack b { color: var(--white); font-size: clamp(2rem, 5.4vw, 5.4rem); font-weight: 600; font-stretch: 80%; letter-spacing: -0.045em; line-height: 1; }
+.stack b { color: var(--white); font-size: clamp(2rem, 5.4vw, 5.4rem); font-weight: 600; font-stretch: 85%; letter-spacing: -0.012em; line-height: 1; }
 
 .stack a { text-decoration-thickness: 0.035em; text-underline-offset: 0.12em; text-decoration-color: #5d7283; transition: text-decoration-color 160ms; }
 .stack a:hover { text-decoration-color: currentColor; }
@@ -191,7 +201,7 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
 
 /* The pricing page. */
 .price { padding: clamp(150px, 27vh, 300px) var(--edge) clamp(20px, 5vh, 60px); }
-.price h1 { font-size: 20vw; line-height: 0.86; white-space: nowrap; }
+.price h1 { font-size: 18.6vw; line-height: 0.86; white-space: nowrap; }
 
 @media (max-width: 800px) {
   .bar img { width: clamp(68px, 25vw, 100px); height: auto; }
