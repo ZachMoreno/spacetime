@@ -20,6 +20,9 @@ env:
   # link would silently become static, and the LGPL terms the bundled build
   # relies on assume users can replace these libraries.
   FFMPEG_LINK_MODE: dynamic
+  # The oldest macOS the app says it runs on, for FFmpeg and the helper too.
+  # Goes with `minimumSystemVersion` in tauri.conf.json.
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
 
 jobs:
   build:
@@ -95,7 +98,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: third_party/ffmpeg
-          key: ffmpeg-${{ matrix.slug }}-${{ hashFiles('xtask/src/vendor_ffmpeg.rs') }}
+          key: ffmpeg-${{ matrix.slug }}-${{ runner.os == 'macOS' && env.MACOSX_DEPLOYMENT_TARGET || '' }}-${{ hashFiles('xtask/src/vendor_ffmpeg.rs') }}
 
       - name: Build bundled FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'

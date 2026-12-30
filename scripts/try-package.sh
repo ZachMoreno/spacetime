@@ -42,6 +42,16 @@ if [ "$(uname)" = Darwin ]; then
   app=$work/Spacetime.app
   codesign --verify --deep --strict --verbose=2 "$app"
   plutil -p "$app/Contents/Info.plist" | grep UsageDescription
+  # Everything has to run on the oldest macOS the app claims to.
+  oldest=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+  for file in "$app"/Contents/MacOS/* "$app"/Contents/Resources/{*.dylib,spacetime-encoder}; do
+    needs=$(vtool -show-build "$file" | awk '/minos|^ *version/ { print $2; exit }')
+    echo "$(basename "$file") needs macOS $needs"
+    if [ "$(printf '%s\n' "$needs" "$oldest" | sort -V | tail -1)" != "$oldest" ]; then
+      echo "but the app says $oldest is enough" >&2
+      exit 1
+    fi
+  done
   sessions "$app/Contents/Resources/spacetime-encoder"
   opens app "screencapture -x" "$app/Contents/MacOS/spacetime-app"
 else
