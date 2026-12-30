@@ -1,0 +1,33 @@
+name: Try Android packages
+on:
+  push:
+    branches: [try/android-launch]
+permissions:
+  contents: write # To read draft releases.
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [android-preview-5, android-preview-6]
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh release download ${{ matrix.tag }} -p '*.apk' -O app.apk
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          # Google's images for PCs run ARM apps too.
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: bash scripts/open-on-android.sh app.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: opened-${{ matrix.tag }}
+          path: opened/
