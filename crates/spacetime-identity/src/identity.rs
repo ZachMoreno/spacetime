@@ -86,7 +86,7 @@ impl Identity {
 
     /// Become one of the devices on `list`, which another device just added.
     pub(crate) fn join(dir: &Path, key: SecretKey, list: DeviceList) -> Result<Self> {
-        ensure_free(dir)?;
+        ensure_joinable(dir, list.person())?;
         ensure!(list.contains(key.public()), "this device wasn't added");
         Self::save_new(dir, key, list)
     }
@@ -100,6 +100,10 @@ impl Identity {
 
     pub fn person(&self) -> PersonId {
         self.list.person()
+    }
+
+    pub(crate) fn key(&self) -> &SecretKey {
+        &self.key
     }
 
     /// This device.
@@ -136,12 +140,28 @@ impl Identity {
     /// Change the list and save it, or do neither.
     fn edit<T>(&mut self, f: impl FnOnce(&SecretKey, &mut DeviceList) -> Result<T>) -> Result<T> {
         let mut list = self.list.clone();
+        // Another window may have saved something since, such as a removal.
+        let dir = self.path.parent().context("it isn't in a folder")?;
+        if let Ok(Some(saved)) = Self::load(dir)
+            && saved.device() == self.device()
+        {
+            list.merge(&saved.list)?;
+        }
         let out = f(&self.key, &mut list)?;
         if list != self.list {
             save(&self.path, &self.key, &list)?;
             self.list = list;
         }
         Ok(out)
+    }
+}
+
+/// Whether this device can be linked to `person`: if it's nobody's, or was theirs
+/// already. Then it may have missed that they recovered, and still think it is.
+pub(crate) fn ensure_joinable(dir: &Path, person: PersonId) -> Result<()> {
+    match Identity::load(dir)? {
+        Some(known) if known.person() == person => Ok(()),
+        _ => ensure_free(dir),
     }
 }
 
@@ -233,6 +253,20 @@ mod tests {
             assert!(Identity::create(dir.path(), "x").is_err());
             assert_eq!(fs::read_to_string(dir.path().join(FILE)).unwrap(), bad);
         }
+    }
+
+    #[test]
+    fn two_windows_do_not_undo_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut one, _) = Identity::create(dir.path(), "laptop").unwrap();
+        let (phone, tablet) = (SecretKey::generate(), SecretKey::generate());
+        one.add(phone.public(), "phone").unwrap();
+        let mut two = Identity::load(dir.path()).unwrap().unwrap();
+        one.remove(phone.public()).unwrap();
+        two.add(tablet.public(), "tablet").unwrap();
+        assert!(!two.list().contains(phone.public()));
+        let kept = Identity::load(dir.path()).unwrap().unwrap();
+        assert_eq!(kept.list(), two.list());
     }
 
     #[test]

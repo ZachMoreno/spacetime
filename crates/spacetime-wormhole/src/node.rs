@@ -46,6 +46,22 @@ pub async fn bind_endpoint_as(
         .map_err(|e| anyhow!("bind endpoint: {e}"))
 }
 
+/// An endpoint that only ever talks through a relay, for small things said to
+/// devices that mustn't learn each other's network address by it. With `local`,
+/// it has no relay and only reaches this machine.
+pub async fn bind_relayed(key: SecretKey, alpns: Vec<Vec<u8>>, local: bool) -> Result<Endpoint> {
+    if local {
+        return bind_endpoint_as(key, alpns, true).await;
+    }
+    Endpoint::builder(presets::N0)
+        .clear_ip_transports()
+        .secret_key(key)
+        .alpns(alpns)
+        .bind()
+        .await
+        .map_err(|e| anyhow!("bind endpoint: {e}"))
+}
+
 /// An address others can dial. Waits for a relay if there is one to be had.
 pub async fn dialable(endpoint: &Endpoint, local: bool) -> Result<EndpointAddr> {
     if local {

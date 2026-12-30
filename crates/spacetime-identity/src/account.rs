@@ -3,15 +3,17 @@
 
 use crate::identity::Identity;
 use crate::link::{Joining, LinkCode, Linking};
+use crate::list::{DeviceId, DeviceList};
 use crate::qr::{self, Drawing};
+use crate::sync;
 use crate::words::RecoveryWords;
 use anyhow::{Context, Result, ensure};
-use iroh::EndpointAddr;
+use iroh::{EndpointAddr, SecretKey};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
-use tokio::sync::{oneshot, watch};
+use std::time::{Duration, UNIX_EPOCH};
+use tokio::sync::{MutexGuard, oneshot, watch};
 use tokio::task::AbortHandle;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -76,6 +78,24 @@ struct Inner {
     /// Who is linking, numbered so that one that was stopped can't show anything.
     running: Mutex<(u64, Option<Running>)>,
     view: watch::Sender<AccountView>,
+    /// For telling the others, whenever it changes.
+    known: watch::Sender<Option<Known>>,
+}
+
+/// This device's key, and what it knows of the list.
+#[derive(Clone)]
+pub(crate) struct Known {
+    pub key: SecretKey,
+    pub list: DeviceList,
+}
+
+impl Known {
+    fn of(identity: &Identity) -> Self {
+        Self {
+            key: identity.key().clone(),
+            list: identity.list().clone(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -91,7 +111,9 @@ impl Account {
             None
         });
         describe(&mut view, identity.as_ref());
+        let known = watch::Sender::new(identity.as_ref().map(Known::of));
         Self(Arc::new(Inner {
+            known,
             dir,
             local,
             identity: tokio::sync::Mutex::new(identity),
@@ -112,7 +134,7 @@ impl Account {
     /// someone new they come from [`RecoveryWords::generate`].
     pub async fn become_person(&self, words: &str, device: &str) -> Result<()> {
         let words = RecoveryWords::parse(words)?;
-        let mut identity = self.0.identity.try_lock().context(BUSY)?;
+        let mut identity = self.edit().await?;
         *identity = Some(Identity::recover(&self.0.dir, &words, device)?);
         self.show(identity.as_ref());
         Ok(())
@@ -120,7 +142,7 @@ impl Account {
 
     pub async fn remove(&self, id: &str) -> Result<()> {
         let id = id.parse().context("that isn't a device")?;
-        let mut identity = self.0.identity.try_lock().context(BUSY)?;
+        let mut identity = self.edit().await?;
         let me = identity.as_mut().context(NOBODY)?;
         me.remove(id)?;
         self.show(Some(me));
@@ -253,11 +275,50 @@ impl Account {
         }
     }
 
+    /// Tell this person's other devices about changes to the list, and hear of
+    /// theirs, for as long as this is polled.
+    pub async fn keep_in_step(&self) {
+        sync::run(self, self.0.local).await;
+    }
+
+    pub(crate) fn known(&self) -> watch::Receiver<Option<Known>> {
+        self.0.known.subscribe()
+    }
+
+    /// Take in the list as `from` has it, which has shown it is that device.
+    /// Returns what we know after that, or `None` if it's no business of theirs.
+    pub(crate) async fn hear(&self, from: DeviceId, theirs: &DeviceList) -> Option<Known> {
+        let mut identity = self.0.identity.lock().await;
+        let me = identity.as_mut()?;
+        if me.person() != theirs.person() {
+            return None;
+        }
+        // Once removed, a device has no more say, or a thief could go on to
+        // remove the others. Only the recovery code beats that.
+        if theirs.supersedes(me.list()) || me.list().contains(from) {
+            match me.merge(theirs) {
+                Ok(true) => self.show(Some(me)),
+                Ok(false) => {}
+                Err(e) => log::warn!("the device list from another device: {e:#}"),
+            }
+        }
+        Some(Known::of(me))
+    }
+
+    /// Waits out a moment's work, but not another device being linked.
+    async fn edit(&self) -> Result<MutexGuard<'_, Option<Identity>>> {
+        tokio::time::timeout(PATIENCE, self.0.identity.lock())
+            .await
+            .context(BUSY)
+    }
+
     fn show(&self, identity: Option<&Identity>) {
+        self.0.known.send_replace(identity.map(Known::of));
         self.0.view.send_modify(|v| describe(v, identity));
     }
 }
 
+const PATIENCE: Duration = Duration::from_secs(2);
 const BUSY: &str = "another device is being linked: finish that first";
 const NOBODY: &str = "this device isn't anybody's yet";
 
@@ -283,7 +344,6 @@ fn describe(view: &mut AccountView, identity: Option<&Identity>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
     use tempfile::{TempDir, tempdir};
 
     thread_local! {

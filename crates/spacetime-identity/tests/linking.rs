@@ -36,7 +36,6 @@ async fn a_linked_device_is_the_same_person() {
     // Kept on both, and the new one can link others and remove the first.
     let kept = Identity::load(b.path()).unwrap().unwrap();
     assert_eq!(kept.list(), phone.list());
-    assert!(Joining::open(b.path(), "phone", true).await.is_err());
     let (asked, linking) = meet(&phone, c.path()).await;
     let (tablet, confirmed) = tokio::join!(asked.accept(), linking.confirm(&mut phone));
     confirmed.unwrap();
@@ -47,6 +46,31 @@ async fn a_linked_device_is_the_same_person() {
     tablet.merge(phone.list()).unwrap();
     assert_eq!(tablet.devices(), phone.devices());
     assert_eq!(tablet.devices().len(), 2);
+}
+
+#[tokio::test]
+async fn a_device_that_missed_a_recovery_can_be_linked_again() {
+    let (a, b) = (tempdir().unwrap(), tempdir().unwrap());
+    let (phone, words) = Identity::create(b.path(), "phone").unwrap();
+    let mut laptop = Identity::recover(a.path(), &words, "laptop").unwrap();
+    // The phone hasn't heard, and thinks it's still theirs.
+    assert!(phone.is_current());
+    let (asked, linking) = meet(&laptop, b.path()).await;
+    let (phone, confirmed) = tokio::join!(asked.accept(), linking.confirm(&mut laptop));
+    confirmed.unwrap();
+    assert_eq!(phone.unwrap().list(), laptop.list());
+
+    // But a phone that is someone else's stays theirs.
+    let c = tempdir().unwrap();
+    let (theirs, _) = Identity::create(c.path(), "other").unwrap();
+    let joining = Joining::open(c.path(), "phone", true).await.unwrap();
+    let (code, addr) = (joining.code().clone(), joining.addr().await.unwrap());
+    let waiting = tokio::spawn(joining.wait());
+    assert!(Linking::find_local(&laptop, &code, addr).await.is_err());
+    waiting.abort();
+    let kept = Identity::load(c.path()).unwrap().unwrap();
+    assert_eq!(kept.device(), theirs.device());
+    assert_eq!(laptop.devices().len(), 2);
 }
 
 #[tokio::test]

@@ -442,6 +442,10 @@ pub fn run() {
             }
             let account = Account::open(identity, is_set("SPACETIME_LOCAL"));
             follow_account(app.handle().clone(), &account);
+            tauri::async_runtime::spawn({
+                let account = account.clone();
+                async move { account.keep_in_step().await }
+            });
             app.manage(account);
             #[cfg(target_os = "linux")]
             follow_desktop(app.handle().clone());

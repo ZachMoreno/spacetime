@@ -20,7 +20,7 @@
 //! before knowing its number, gets one guess in a million rather than as many as
 //! they can compute.
 
-use crate::identity::{Identity, ensure_free};
+use crate::identity::{Identity, ensure_joinable};
 use crate::list::{DeviceId, DeviceList, PersonId, device_name};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream};
@@ -223,7 +223,8 @@ impl Joining {
     /// Start waiting. `dir` is where the identity will be kept. `local` only
     /// reaches devices on this machine, for tests.
     pub async fn open(dir: &Path, name: &str, local: bool) -> Result<Self> {
-        ensure_free(dir)?;
+        // Whether it may be joined depends on who asks, but it has to be readable.
+        Identity::load(dir)?;
         let code = LinkCode::generate()?;
         let endpoint = bind_endpoint_as(code.key(), vec![LINK_ALPN.to_vec()], local).await?;
         Ok(Self {
@@ -282,6 +283,7 @@ impl Joining {
             self.code.proof(new, old, &hello.commitment) == blake3::Hash::from(hello.proof),
             "it doesn't know the code"
         );
+        ensure_joinable(&self.dir, hello.person)?;
         let key = SecretKey::generate();
         let mut reply = Reply {
             device: key.public(),

@@ -336,14 +336,64 @@ impl DeviceList {
         Ok(())
     }
 
+    /// Only where it starts, which is enough to show that it beats an older list.
+    pub(crate) fn only_start(&self) -> Self {
+        Self {
+            start: self.start.clone(),
+            changes: BTreeMap::new(),
+        }
+    }
+
+    /// As much of this as `device` should be told, which has shown it is that
+    /// device: all of it if it's on it. If it was removed, only what proves so, as
+    /// it may be a thief's by now. Strangers are told nothing.
+    pub(crate) fn for_device(&self, device: DeviceId) -> Option<Self> {
+        if self.contains(device) {
+            return Some(self.clone());
+        }
+        if !self.reach(|_, _| true).contains(&device) {
+            return None;
+        }
+        let mut told = self.only_start();
+        // Whoever removed it, and everyone who leads to them and to it.
+        let mut wanted = BTreeSet::from([device]);
+        for (hash, change) in &self.changes {
+            if matches!(&change.body.what, What::Removed { device: gone, .. } if *gone == device) {
+                wanted.insert(change.body.by);
+                told.changes.insert(*hash, change.clone());
+            }
+        }
+        let mut next: Vec<_> = wanted.iter().copied().collect();
+        while let Some(id) = next.pop() {
+            for (hash, change) in &self.changes {
+                if matches!(&change.body.what, What::Added { device, .. } if *device == id) {
+                    told.changes.insert(*hash, change.clone());
+                    if wanted.insert(change.body.by) {
+                        next.push(change.body.by);
+                    }
+                }
+            }
+        }
+        Some(told)
+    }
+
+    /// Whether this came of a later recovery than `other`.
+    pub(crate) fn supersedes(&self, other: &Self) -> bool {
+        self.person() == other.person() && self.rank() > other.rank()
+    }
+
+    /// The highest is the one that counts.
+    fn rank(&self) -> (u64, Hash) {
+        (self.start.body.at, self.start.hash(START))
+    }
+
     /// Take in what another copy knows. True if this one changed.
     pub fn merge(&mut self, other: &Self) -> Result<bool> {
         ensure!(
             self.person() == other.person(),
             "that device list is someone else's"
         );
-        let rank = |l: &Self| (l.start.body.at, l.start.hash(START));
-        match rank(self).cmp(&rank(other)) {
+        match self.rank().cmp(&other.rank()) {
             Ordering::Greater => Ok(false),
             Ordering::Less => {
                 *self = other.clone();
@@ -557,6 +607,30 @@ mod tests {
 
         let (_, _, other) = person();
         assert!(list.merge(&other).is_err());
+    }
+
+    #[test]
+    fn a_removed_device_is_told_so_and_no_more() {
+        let (master, laptop, mut list) = person();
+        let (phone, tablet, desktop) = (key(), key(), key());
+        list.add(&laptop, phone.public(), "phone").unwrap();
+        let phones = list.clone();
+        list.add(&laptop, tablet.public(), "tablet").unwrap();
+        list.add(&tablet, desktop.public(), "desktop").unwrap();
+        assert_eq!(list.for_device(phone.public()).unwrap(), list);
+        assert!(list.for_device(key().public()).is_none());
+        list.remove(&tablet, phone.public()).unwrap();
+
+        let told = list.for_device(phone.public()).unwrap();
+        // It checks out on its own.
+        assert_eq!(rewritten(&told, |_| {}).unwrap(), told);
+        assert!(!merged(&phones, &told).contains(phone.public()));
+        let json = serde_json::to_string(&told).unwrap();
+        assert!(!json.contains("desktop"));
+
+        let fresh = DeviceList::start(&master, key().public(), "new", Some(&list));
+        assert!(fresh.supersedes(&list) && !list.supersedes(&fresh));
+        assert!(!merged(&phones, &fresh.only_start()).contains(phone.public()));
     }
 
     #[test]
