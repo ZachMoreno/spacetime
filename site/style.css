@@ -125,7 +125,7 @@ footer canvas { flex: 0 0 calc(100% + 2 * var(--edge)); margin-inline: calc(-1 *
 footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; }
 
 @media (max-width: 800px) {
-  .bar img { width: 130px; height: auto; }
+  .bar img { width: 116px; height: auto; }
   h1 { font-size: clamp(3.2rem, 17vw, 6rem); }
   .far { top: 84px; }
   .near { right: auto; left: var(--edge); bottom: auto; top: calc(84px + 0.98em); text-align: left; }
