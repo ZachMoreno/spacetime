@@ -191,6 +191,20 @@ pub fn in_session(yes: bool) {
     }
 }
 
+/// Open Android's installer for the package at `path`.
+pub fn install(path: &str) -> Result<()> {
+    with_java(|env, native| {
+        let path = env.new_string(path)?;
+        env.call_static_method(
+            native,
+            "install",
+            "(Ljava/lang/String;)V",
+            &[JValue::from(&path)],
+        )
+        .map(drop)
+    })
+}
+
 /// Put `text` on the clipboard.
 pub fn copy(text: &str) -> Result<()> {
     with_java(|env, native| {

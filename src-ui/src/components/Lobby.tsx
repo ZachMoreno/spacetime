@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Account } from '../lib/account'
+import type { Updates } from '../lib/updates'
 import type { Devices } from '../hooks/useDevices'
 import { ME, studio, type Session, type Snapshot } from '../lib/studio'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
@@ -8,6 +9,7 @@ import { Friends } from './Friends'
 import { PastSessions } from './PastSessions'
 import { Picture } from './Picture'
 import { SaveStatus } from './SaveStatus'
+import { UpdateSetting } from './UpdateToast'
 import { VoiceBars } from './VoiceBars'
 import { VuMeter } from './VuMeter'
 import { Waiting } from './Waiting'
@@ -22,9 +24,10 @@ function Or({ children }: { children: string }) {
   )
 }
 
-export function Lobby({ snapshot, account, waiting, devices, onReopened }: {
+export function Lobby({ snapshot, account, updates, waiting, devices, onReopened }: {
   snapshot: Snapshot
   account: Account | null
+  updates: Updates | null
   /** The session we've asked to join. */
   waiting: Session | null
   devices: Devices
@@ -145,6 +148,7 @@ export function Lobby({ snapshot, account, waiting, devices, onReopened }: {
               {account?.current && <span className="font-normal tabular-nums text-(--text)">{account.devices.length}</span>}
             </button>
           </div>
+          {updates && <UpdateSetting view={updates} />}
         </form>}
       </div>
     </main>
