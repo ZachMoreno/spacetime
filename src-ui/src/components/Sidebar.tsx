@@ -7,6 +7,7 @@ import { FileList } from './FileList'
 import { Invite } from './Invite'
 import { Leave } from './Leave'
 import { PillTabs } from './PillTabs'
+import { Rail } from './Rail'
 
 type Panel = 'recordings' | 'chat'
 
@@ -50,30 +51,30 @@ export function Sidebar({ snapshot, session }: { snapshot: Snapshot; session: Se
   if (!open) {
     return (
       <div className="flex flex-col justify-center shrink-0 pr-3" data-tauri-drag-region>
-        <div className="rail" role="toolbar" aria-orientation="vertical" aria-label="Session">
-          <Invite code={session.code} prominent={session.hosting && session.people.length === 0} />
+        <Rail label="Session">
+          <Invite code={session.code} />
           <button
-            className="btn relative w-10 h-10 p-0!"
+            className="rail-btn"
             aria-label="Recordings"
             aria-expanded={false}
             title={busy ? `Recordings (${busy.toLowerCase()})` : 'Recordings'}
             onClick={() => show('recordings')}
           >
             <ListVideo size={18} />
-            {dot && <span className="absolute right-0.5 top-0.5 flex">{dot}</span>}
+            {dot && <span className="absolute right-1.5 top-1.5 flex">{dot}</span>}
           </button>
           <button
-            className="btn relative w-10 h-10 p-0!"
+            className="rail-btn"
             aria-label={unread ? `Chat, ${unread} unread` : 'Chat'}
             aria-expanded={false}
             title="Chat"
             onClick={() => show('chat')}
           >
             <MessageCircle size={18} />
-            {count && <span className="absolute -right-1 -top-1 flex">{count}</span>}
+            {count && <span className="absolute right-0 top-0.5 flex">{count}</span>}
           </button>
           <Leave snapshot={snapshot} session={session} />
-        </div>
+        </Rail>
       </div>
     )
   }

@@ -36,7 +36,7 @@ export function Leave({ snapshot, session }: { snapshot: Snapshot; session: Sess
   return (
     <div ref={all} className="relative shrink-0">
       <button
-        className="btn btn-danger w-10 h-10 p-0!"
+        className="rail-btn text-red-500!"
         aria-label={name}
         title={name}
         disabled={busy}

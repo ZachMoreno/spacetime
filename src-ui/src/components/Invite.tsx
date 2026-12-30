@@ -4,7 +4,7 @@ import { useDismiss } from '../hooks/useDismiss'
 import { studio } from '../lib/studio'
 
 /** A button that opens the session's code, ready to copy. */
-export function Invite({ code, prominent }: { code: string; prominent: boolean }) {
+export function Invite({ code }: { code: string }) {
   const [open, setOpen] = useState(false)
   const [outcome, setOutcome] = useState<'copied' | 'failed' | null>(null)
   const all = useRef<HTMLDivElement>(null)
@@ -21,7 +21,7 @@ export function Invite({ code, prominent }: { code: string; prominent: boolean }
   return (
     <div ref={all} className="relative shrink-0">
       <button
-        className={`btn w-10 h-10 p-0! ${prominent ? 'btn-primary' : ''}`}
+        className="rail-btn"
         aria-label="Invite"
         aria-haspopup="dialog"
         aria-expanded={open}
