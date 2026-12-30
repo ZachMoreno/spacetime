@@ -25,7 +25,8 @@
 //! `spacetime-encoder list` prints the cameras as JSON.
 //!
 //! `--synthetic` (or `SPACETIME_ENCODER_SYNTHETIC=1`) substitutes a generated
-//! test pattern, for machines with no camera.
+//! test pattern, for machines with no camera. `SPACETIME_ENCODER_PATTERN=640x360@10`
+//! changes its size and frame rate, for machines too slow for several at once.
 
 use spacetime_encode::{
     CameraFrames, EncodeError, EncoderConfig, H264Encoder, RawFrame, camera_names, rgb_to_i420,
@@ -40,7 +41,11 @@ const MAX_PREVIEW_FPS: u32 = 30;
 
 enum Frames {
     Camera(CameraFrames),
-    Pattern { index: usize, next: Instant },
+    Pattern {
+        cfg: EncoderConfig,
+        index: usize,
+        next: Instant,
+    },
 }
 
 impl Frames {
@@ -48,18 +53,18 @@ impl Frames {
         match self {
             // Trust the camera's size, not its frame rate: some report 0.
             Self::Camera(c) => EncoderConfig::new(c.size().0, c.size().1, c.fps()),
-            Self::Pattern { .. } => EncoderConfig::new(1280, 720, 30),
+            Self::Pattern { cfg, .. } => *cfg,
         }
     }
 
     fn next(&mut self) -> Result<RawFrame, EncodeError> {
         match self {
             Self::Camera(c) => c.next_frame(),
-            Self::Pattern { index, next } => {
+            Self::Pattern { cfg, index, next } => {
                 std::thread::sleep(next.saturating_duration_since(Instant::now()));
-                *next = (*next + Duration::from_micros(33_333)).max(Instant::now());
+                *next = (*next + Duration::from_secs(1) / cfg.fps).max(Instant::now());
                 *index += 1;
-                Ok(test_pattern_frame(1280, 720, *index))
+                Ok(test_pattern_frame(cfg.width, cfg.height, *index))
             }
         }
     }
@@ -179,6 +184,27 @@ fn usage() -> ! {
     std::process::exit(2)
 }
 
+/// The test pattern asked for. Sides have to be even for H.264.
+fn pattern() -> EncoderConfig {
+    let asked = std::env::var("SPACETIME_ENCODER_PATTERN").ok();
+    let parsed = asked.as_deref().and_then(|asked| {
+        let (size, fps) = asked.split_once('@')?;
+        let (width, height) = size.split_once('x')?;
+        let side = |s: &str| {
+            s.parse()
+                .ok()
+                .filter(|n| n % 2 == 0 && (64..=4096).contains(n))
+        };
+        let fps = fps.parse().ok().filter(|n| (1..=120).contains(n))?;
+        Some(EncoderConfig::new(side(width)?, side(height)?, fps))
+    });
+    if asked.is_some() && parsed.is_none() {
+        eprintln!("SPACETIME_ENCODER_PATTERN should look like 640x360@10");
+        std::process::exit(2);
+    }
+    parsed.unwrap_or(EncoderConfig::new(1280, 720, 30))
+}
+
 fn main() {
     env_logger::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -196,6 +222,7 @@ fn main() {
             Ok(())
         }
         Some("run") if synthetic => run(Frames::Pattern {
+            cfg: pattern(),
             index: 0,
             next: Instant::now(),
         }),

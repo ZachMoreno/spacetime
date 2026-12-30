@@ -84,6 +84,7 @@ cargo run -p spacetime-app --features tauri/custom-protocol   # finds the helper
 The helper takes `--synthetic` (or `SPACETIME_ENCODER_SYNTHETIC=1`) to generate
 a test pattern instead of opening a camera. Point `SPACETIME_ENCODER` at a built
 helper and `cargo test -p spacetime-session` runs whole sessions with video too.
+On a slow machine, `SPACETIME_ENCODER_PATTERN=1280x720@10` asks for fewer pictures.
 
 The round-trip tests skip themselves when the linked FFmpeg has no usable H.264
 encoder (an LGPL build with no hardware encoder available). Set
