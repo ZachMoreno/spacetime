@@ -2,7 +2,7 @@
 //! in the background. The other half is `Native.kt`.
 
 use anyhow::{Context, Result, anyhow};
-use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
+use jni::objects::{GlobalRef, JClass, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 use spacetime_session::{CameraName, CameraSystem};
 use std::io::{PipeReader, PipeWriter};
@@ -25,13 +25,11 @@ fn answered() -> &'static watch::Sender<bool> {
     ANSWERED.get_or_init(|| watch::Sender::new(false))
 }
 
-/// Called before the app starts, with the application context.
+/// Called before the app starts. The network and audio libraries find Android
+/// through `ndk_context`, which Tao fills in, before there's a window. It can only
+/// be done once: doing it here as well would end the app.
 #[unsafe(no_mangle)]
-extern "system" fn Java_com_spacetime_app_Native_init(
-    env: JNIEnv,
-    native: JClass,
-    context: JObject,
-) {
+extern "system" fn Java_com_spacetime_app_Native_init(env: JNIEnv, native: JClass) {
     // The activity can be created again within one process.
     if JAVA.get().is_some() {
         return;
@@ -42,21 +40,10 @@ extern "system" fn Java_com_spacetime_app_Native_init(
     android_logger::init_once(config);
     let kept = (|| {
         let (vm, native) = (env.get_java_vm()?, env.new_global_ref(native)?);
-        Ok::<_, jni::errors::Error>((vm, native, env.new_global_ref(context)?))
+        Ok::<_, jni::errors::Error>(Java { vm, native })
     })();
     match kept {
-        Ok((vm, native, context)) => {
-            // Safety: both outlive the process; the reference is never freed.
-            // The network and audio libraries find Android through these.
-            unsafe {
-                ndk_context::initialize_android_context(
-                    vm.get_java_vm_pointer().cast(),
-                    context.as_obj().as_raw().cast(),
-                );
-            }
-            std::mem::forget(context);
-            let _ = JAVA.set(Java { vm, native });
-        }
+        Ok(java) => drop(JAVA.set(java)),
         Err(e) => log::error!("starting up: {e}"),
     }
 }

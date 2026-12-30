@@ -16,10 +16,10 @@ object Native {
 
   fun start(app: Context) {
     context = app
-    init(app)
+    init()
   }
 
-  @JvmStatic private external fun init(context: Context)
+  @JvmStatic private external fun init()
 
   @JvmStatic external fun permissionsAnswered()
 

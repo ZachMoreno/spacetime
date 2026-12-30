@@ -37,7 +37,6 @@ env_logger = "0.11"
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15"
 jni = "0.21"
-ndk-context = "0.1"
 
 # No video feature and no FFmpeg dependency: camera capture runs in the
 # `spacetime-encoder` helper process, which the app looks for beside itself at
