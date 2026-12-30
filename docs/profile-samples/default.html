@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<title>{{name}}</title>
+<style>
+  @font-face { font-family: Bricolage; src: url(bricolage-grotesque.woff2); font-weight: 200 800; }
+  :root { color-scheme: light dark; --bg: #fff; --ink: #11181d; --soft: #66717a; --line: #e3e6e8; --live: #16a34a; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #16171d; --ink: #f3f4f6; --soft: #9ca3af; --line: #2e303a; --live: #22c55e; } }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; padding: clamp(20px, 5vw, 56px); }
+  main { max-width: 920px; margin: auto; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(24px, 5vw, 56px); }
+  .me { aspect-ratio: 4 / 5; width: 100%; object-fit: cover; border-radius: 14px; outline: 3px solid var(--live); outline-offset: 3px; }
+  h1 { font: 700 clamp(44px, 8vw, 76px)/.95 Bricolage, system-ui; letter-spacing: -.035em; text-wrap: balance; }
+  .status { font-size: 19px; margin-top: 18px; max-width: 26ch; }
+  .about { color: var(--soft); margin-top: 18px; max-width: 46ch; }
+  .links ul { list-style: none; padding: 0; margin-top: 26px; border-top: 1px solid var(--line); }
+  .links a { display: block; padding: 11px 0; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; font-weight: 500; }
+  .links a:hover { color: var(--live); }
+  .links a:focus-visible { outline: 2px solid var(--live); }
+  .friends { grid-column: 1 / -1; }
+  h2 { font: 700 26px/1 Bricolage, system-ui; letter-spacing: -.02em; }
+  .friends ol { list-style: none; padding: 0; margin-top: 16px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
+  .friends img { width: 100%; aspect-ratio: 1; border-radius: 10px; display: block; }
+  .friends span { display: block; margin-top: 6px; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 640px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    .me { aspect-ratio: 1; }
+    .friends ol { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+</style>
+<main>
+  <img class="me" src="{{picture}}" alt="">
+  <div>
+    <h1>{{name}}</h1>
+    <p class="status">{{status}}</p>
+    <p class="about">I make Night Signals, a show about the sounds you only hear after midnight.</p>
+    <nav class="links">{{links}}</nav>
+  </div>
+  <section class="friends"><h2>Top 8</h2>{{top8}}</section>
+</main>
+</html>
