@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tag: [android-preview-5, android-preview-6]
+        tag: [android-preview-7]
     steps:
       - uses: actions/checkout@v4
       - run: gh release download ${{ matrix.tag }} -p '*.apk' -O app.apk
