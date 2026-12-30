@@ -103,8 +103,8 @@ fn start_recording(cfg: EncoderConfig) -> Result<H264Encoder, EncodeError> {
     )
 }
 
-fn finish(recording: Option<H264Encoder>) -> std::io::Result<()> {
-    match recording.map(H264Encoder::finish) {
+fn finish(recording: Option<(H264Encoder, Option<Instant>)>) -> std::io::Result<()> {
+    match recording.map(|(encoder, _)| encoder.finish()) {
         None => Ok(()),
         Some(Ok(())) => emit(b'E', &[]),
         Some(Err(e)) => emit(b'E', &[e.to_string().as_bytes()]),
@@ -129,13 +129,14 @@ fn run(mut frames: Frames) -> Result<(), String> {
         }
     });
 
-    let mut recording: Option<H264Encoder> = None;
+    // With when its first frame came.
+    let mut recording: Option<(H264Encoder, Option<Instant>)> = None;
     let every = (cfg.fps.div_ceil(MAX_PREVIEW_FPS)).max(1) as u64;
     for n in 0u64.. {
         loop {
             match commands.try_recv() {
                 Ok(b'r') if recording.is_none() => match start_recording(cfg) {
-                    Ok(encoder) => recording = Some(encoder),
+                    Ok(encoder) => recording = Some((encoder, None)),
                     Err(e) => {
                         emit(b'E', &[e.to_string().as_bytes()]).map_err(|e| e.to_string())?;
                     }
@@ -155,9 +156,10 @@ fn run(mut frames: Frames) -> Result<(), String> {
                 return Err(e.to_string());
             }
         };
+        let came = Instant::now();
         // The recording comes first; the preview can wait a few milliseconds.
-        if let Some(encoder) = &mut recording
-            && let Err(e) = encoder.encode(&frame)
+        if let Some((encoder, began)) = &mut recording
+            && let Err(e) = encoder.encode_at(&frame, came - *began.get_or_insert(came))
         {
             recording = None;
             emit(b'E', &[e.to_string().as_bytes()]).map_err(|e| e.to_string())?;

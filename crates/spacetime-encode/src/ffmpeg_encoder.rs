@@ -17,6 +17,7 @@ use rsmpeg::avutil::{AVDictionary, AVFrame, AVMem};
 use rsmpeg::error::RsmpegError;
 use rsmpeg::ffi;
 use std::ffi::{CStr, CString};
+use std::time::Duration;
 
 /// H.264 encoders to try, best first.
 ///
@@ -95,7 +96,7 @@ fn configure_and_open(
         (*c).width = cfg.width as i32;
         (*c).height = cfg.height as i32;
         (*c).pix_fmt = ffi::AV_PIX_FMT_YUV420P;
-        (*c).time_base = rational(1, cfg.fps as i32);
+        (*c).time_base = rational(1, CLOCK);
         (*c).framerate = rational(cfg.fps as i32, 1);
         (*c).bit_rate = cfg.bitrate;
         (*c).gop_size = (cfg.fps * 2) as i32;
@@ -135,6 +136,10 @@ fn configure_and_open(
     Ok(enc_ctx)
 }
 
+/// Ticks per second. Much finer than any frame rate, as frames are stamped with
+/// when they really came.
+const CLOCK: i32 = 90_000;
+
 /// Longest a muxed fragment may buffer before it is flushed to the sink, in
 /// microseconds. Every fragment costs ~100 bytes of `moof` overhead, so one per
 /// second is negligible next to the media itself.
@@ -159,7 +164,9 @@ pub struct H264Encoder {
     stream_time_base: ffi::AVRational,
     /// Name of the encoder actually opened, for diagnostics.
     encoder_name: &'static str,
-    next_pts: i64,
+    /// How many frames `encode` has spaced evenly.
+    evenly: u32,
+    last_pts: Option<i64>,
     finished: bool,
 }
 
@@ -193,7 +200,7 @@ impl H264Encoder {
             stream.set_codecpar(enc_ctx.extract_codecpar());
             // SAFETY: exclusive &mut to the stream we just created.
             unsafe {
-                (*stream.as_mut_ptr()).time_base = rational(1, cfg.fps as i32);
+                (*stream.as_mut_ptr()).time_base = rational(1, CLOCK);
             }
         }
 
@@ -228,7 +235,8 @@ impl H264Encoder {
             cfg,
             stream_time_base,
             encoder_name,
-            next_pts: 0,
+            evenly: 0,
+            last_pts: None,
             finished: false,
         })
     }
@@ -238,8 +246,20 @@ impl H264Encoder {
         self.encoder_name
     }
 
-    /// Encode one RGB24 frame, emitting fMP4 bytes for any packets it produces.
+    /// Encode the next of frames that come exactly at the configured rate.
     pub fn encode(&mut self, frame: &RawFrame) -> Result<(), EncodeError> {
+        let at = Duration::from_secs(self.evenly.into()) / self.cfg.fps;
+        self.encode_at(frame, at)?;
+        self.evenly += 1;
+        Ok(())
+    }
+
+    /// Encode one RGB24 frame, emitting fMP4 bytes for any packets it produces.
+    ///
+    /// `at` is when it came, since the first. Cameras slow down in the dark and
+    /// busy computers miss frames, so counting them would have the picture run
+    /// ahead of the sound.
+    pub fn encode_at(&mut self, frame: &RawFrame, at: Duration) -> Result<(), EncodeError> {
         let expected = RawFrame::expected_len(self.cfg.width, self.cfg.height);
         if frame.rgb.len() != expected {
             return Err(EncodeError::FrameSize {
@@ -248,6 +268,9 @@ impl H264Encoder {
             });
         }
         let img = rgb_to_i420(&frame.rgb, self.cfg.width, self.cfg.height)?;
+        // Time only goes forwards in a video.
+        let pts = ((at.as_secs_f64() * f64::from(CLOCK)).round() as i64)
+            .max(self.last_pts.map_or(0, |last| last + 1));
 
         let mut av = AVFrame::new();
         // SAFETY: configuring a fresh, owned frame before allocating its buffer.
@@ -272,9 +295,9 @@ impl H264Encoder {
             let cw = (self.cfg.width / 2) as usize;
             copy_plane((*f).data[1], (*f).linesize[1], &img.u, cw);
             copy_plane((*f).data[2], (*f).linesize[2], &img.v, cw);
-            (*f).pts = self.next_pts;
+            (*f).pts = pts;
         }
-        self.next_pts += 1;
+        self.last_pts = Some(pts);
 
         self.enc_ctx.send_frame(Some(&av)).map_err(ff)?;
         self.drain()
@@ -295,11 +318,7 @@ impl H264Encoder {
             // one the muxer chose, and route the packet to stream 0.
             unsafe {
                 let p = packet.as_mut_ptr();
-                ffi::av_packet_rescale_ts(
-                    p,
-                    rational(1, self.cfg.fps as i32),
-                    self.stream_time_base,
-                );
+                ffi::av_packet_rescale_ts(p, rational(1, CLOCK), self.stream_time_base);
                 (*p).stream_index = 0;
             }
             self.fmt_ctx
