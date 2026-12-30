@@ -383,7 +383,18 @@ async fn editing_what_was_recorded() {
         assert!(jpeg.expect("Hana").starts_with(&[0xff, 0xd8]));
         host.seek(1.7).await;
         let jpeg = host.pictures().next(&bens.picture, second).await;
-        assert!(jpeg.expect("Ben").starts_with(&[0xff, 0xd8]));
+        let Some(jpeg) = jpeg else {
+            let playback = host.snapshot().await.playback;
+            if let Some(keep) = std::env::var_os("SPACETIME_KEEP") {
+                for file in files(dirs[0].path(), "mp4") {
+                    let name = format!("{}", file.strip_prefix(dirs[0].path()).unwrap().display());
+                    let to = Path::new(&keep).join(name.replace(['/', '\\'], "_"));
+                    std::fs::copy(&file, to).unwrap();
+                }
+            }
+            panic!("no picture of Ben: {playback:#?} {edit:#?} {editor:#?}");
+        };
+        assert!(jpeg.starts_with(&[0xff, 0xd8]));
     }
     host.set_playing(true).await;
     until(&host, "the end", |s| {
