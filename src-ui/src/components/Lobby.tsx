@@ -49,7 +49,7 @@ export function Lobby({ snapshot, devices, onReopened }: {
     <main className="flex-1 min-h-0 overflow-auto p-3" data-tauri-drag-region>
       <div className="flex flex-col lg:flex-row gap-6 min-h-full lg:h-full">
         <section className="flex flex-col gap-3 flex-1 min-w-0">
-          <div className="tile tile-cell flex-1 min-h-60!">
+          <div className="tile tile-cell tile-preview">
             {snapshot.camera_on ? (
               <Picture id={ME} mirrored={devices.facingMe} />
             ) : (

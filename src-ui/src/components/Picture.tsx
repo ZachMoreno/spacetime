@@ -6,6 +6,8 @@ const feeds = new Map<string, { viewers: Set<HTMLCanvasElement>; stop: () => voi
 function draw(on: HTMLCanvasElement, what: CanvasImageSource, width: number, height: number) {
   if (on.width !== width) on.width = width
   if (on.height !== height) on.height = height
+  // A phone held upright; the styles then don't crop it to a wide space.
+  on.toggleAttribute('data-upright', height > width)
   on.getContext('2d')?.drawImage(what, 0, 0)
 }
 
@@ -75,7 +77,7 @@ export function Picture({
   return (
     <canvas
       ref={canvas}
-      className={`absolute inset-0 w-full h-full ${whole ? 'object-contain' : 'object-cover'}`}
+      className={`absolute inset-0 w-full h-full ${whole ? 'object-contain' : 'picture-fill'}`}
       style={mirrored ? { transform: 'scaleX(-1)' } : undefined}
     />
   )

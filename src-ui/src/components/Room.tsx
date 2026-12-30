@@ -91,7 +91,7 @@ function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, pe
   const mic = person?.devices.find((d) => d.kind === 'audio')?.name
   return (
     <div
-      className={`tile tile-cell @container ${talking ? 'tile-talking' : ''} ${className}`}
+      className={`tile tile-cell ${talking ? 'tile-talking' : ''} ${className}`}
       style={{ viewTransitionName: `person-${id}` }}
     >
       {away ? (

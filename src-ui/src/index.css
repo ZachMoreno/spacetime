@@ -362,6 +362,34 @@ code {
     height: 100%;
     min-height: 140px;
     aspect-ratio: auto;
+    container-type: size;
+  }
+
+  .picture-fill {
+    object-fit: cover;
+  }
+
+  /* Except that a cell much wider than it shows all of an upright phone's picture. */
+  @container (aspect-ratio > 3/5) {
+    .tile-cell .picture-fill[data-upright] {
+      object-fit: contain;
+    }
+  }
+
+  .tile-preview {
+    flex: 1;
+    min-height: 240px;
+  }
+
+  /* On a phone, your own preview is the shape that others will see. */
+  @media (width < 64rem) {
+    .tile-preview:has(canvas[data-upright]) {
+      flex: none;
+      width: auto;
+      height: min(60svh, calc((100vw - 24px) * 16 / 9));
+      margin-inline: auto;
+      aspect-ratio: 9 / 16;
+    }
   }
 
   .tile-talking {
