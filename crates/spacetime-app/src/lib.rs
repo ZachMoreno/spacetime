@@ -6,7 +6,7 @@
 
 #[cfg(desktop)]
 use spacetime_session::locate_helper;
-use spacetime_session::{Available, Choice, Options, Studio};
+use spacetime_session::{Available, Choice, MessageView, Options, Studio};
 use std::path::PathBuf;
 use std::time::Duration;
 use tauri::http::{Response, StatusCode, header};
@@ -66,6 +66,21 @@ async fn leave(studio: State<'_, Studio>) -> Reply {
 #[tauri::command]
 async fn rename(name: String, studio: State<'_, Studio>) -> Reply {
     reply(studio.rename(&name).await)
+}
+
+#[tauri::command]
+async fn chat(studio: State<'_, Studio>) -> Reply<Vec<MessageView>> {
+    Ok(studio.chat().await)
+}
+
+#[tauri::command]
+async fn say(text: String, studio: State<'_, Studio>) -> Reply {
+    reply(studio.say(&text).await)
+}
+
+#[tauri::command]
+async fn react(message: String, emoji: String, on: bool, studio: State<'_, Studio>) -> Reply {
+    reply(studio.react(&message, &emoji, on).await)
 }
 
 /// The page isn't always allowed to do this itself.
@@ -205,6 +220,9 @@ pub fn run() {
             mute,
             copy,
             rename,
+            chat,
+            say,
+            react,
             record,
             choose_devices,
             available_devices,

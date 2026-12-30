@@ -204,6 +204,109 @@ code {
     outline-offset: 2px;
   }
 
+  /* A row of tabs, of which the chosen one is a pill. */
+  .pill-tabs {
+    position: relative;
+    display: grid;
+    flex: 1;
+    min-width: 0;
+
+    & > button {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-width: 0;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: color 250ms;
+
+      &:hover,
+      &[aria-selected='true'] {
+        color: var(--text-h);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--accent);
+      }
+    }
+  }
+
+  .pill-tabs-highlight {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 9999px;
+    background: var(--accent-bg);
+    transition: transform 300ms cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+
+  /* Two side by side, of which one is in view. */
+  .panels {
+    display: flex;
+    width: 200%;
+    height: 100%;
+    transition: transform 300ms cubic-bezier(0.3, 0.7, 0.2, 1);
+
+    & > section {
+      display: flex;
+      flex-direction: column;
+      width: 50%;
+      min-width: 0;
+      transition: opacity 300ms;
+
+      &[inert] {
+        opacity: 0;
+      }
+    }
+  }
+
+  .unread {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 9999px;
+    background: #dc2626;
+    color: #fff;
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  /* Shown when pointed at, where there is something to point with. */
+  @media (hover: hover) {
+    .message-react {
+      opacity: 0;
+      transition: opacity 120ms;
+    }
+    .message:hover .message-react,
+    .message-react:focus-visible {
+      opacity: 1;
+    }
+  }
+
+  .reaction {
+    animation: pop 200ms ease-out;
+  }
+
+  @keyframes pop {
+    from {
+      transform: scale(0.6);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pill-tabs-highlight,
+    .panels,
+    .panels > section,
+    .reaction {
+      transition: none;
+      animation: none;
+    }
+  }
+
   .tile {
     position: relative;
     display: flex;

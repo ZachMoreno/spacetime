@@ -29,7 +29,7 @@ use spacetime_record::{
     UploadStatus,
 };
 use spacetime_wormhole::{
-    CallEvent, DeviceInfo, EndpointAddr, EndpointId, Node, NodeConfig, PresenceState,
+    CallEvent, ChatItem, DeviceInfo, EndpointAddr, EndpointId, Node, NodeConfig, PresenceState,
     TransferProgress, bind_endpoint, clean_name,
 };
 use std::collections::BTreeMap;
@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 pub mod camera;
+mod chat;
 mod film;
 mod fmp4;
 mod pictures;
@@ -49,6 +50,8 @@ mod previews;
 mod shelf;
 mod video;
 pub use camera::{Camera, CameraName, CameraSystem, locate_helper};
+use chat::Chat;
+pub use chat::{MessageView, ReactionView};
 pub use pictures::Pictures;
 use player::Player;
 pub use player::{PLAYER, Playback};
@@ -126,6 +129,8 @@ pub struct PersonView {
     pub relayed: bool,
     /// Fraction of their voice lost on the way here.
     pub loss: f32,
+    /// Their app is recent enough to have a chat.
+    pub chats: bool,
 }
 
 /// Everything a UI shows.
@@ -163,6 +168,8 @@ pub struct SessionView {
     /// A guest whose host has ended the session.
     pub over: bool,
     pub people: Vec<PersonView>,
+    /// Changes whenever [`Studio::chat`] does.
+    pub chat_revision: u64,
 }
 
 /// The last finished recording.
@@ -199,6 +206,7 @@ struct Session {
     host: Option<EndpointAddr>,
     over: Arc<Mutex<bool>>,
     people: People,
+    chat: Arc<Mutex<Chat>>,
     collector: Option<CollectorHandle>,
     dir: PathBuf,
     audio: Arc<Audio>,
@@ -485,11 +493,13 @@ impl Studio {
         };
 
         let over = Arc::new(Mutex::new(false));
+        let chat = Arc::new(Mutex::new(Chat::new(node.id(), &name)));
         let follow = tokio::spawn(follow(
             Arc::downgrade(&self.0),
             host.as_ref().map(|h| h.id),
             people.clone(),
             over.clone(),
+            (chat.clone(), node.call().clone()),
             events,
         ));
         let mut new = Session {
@@ -499,6 +509,7 @@ impl Studio {
             host: host.clone(),
             over,
             people,
+            chat,
             collector,
             dir,
             audio,
@@ -555,7 +566,39 @@ impl Studio {
         let name = name.trim();
         ensure!(!name.is_empty(), "Enter your name first.");
         let mut session = self.0.session.lock().await;
-        session.as_mut().context("Not in a session.")?.name = name.to_string();
+        let session = session.as_mut().context("Not in a session.")?;
+        session.name = name.to_string();
+        let mut chat = session.chat.lock().unwrap();
+        let me = chat.me();
+        chat.name(me, name);
+        Ok(())
+    }
+
+    /// Everything said in this session's chat, oldest first.
+    pub async fn chat(&self) -> Vec<MessageView> {
+        let session = self.0.session.lock().await;
+        session
+            .as_ref()
+            .map(|s| s.chat.lock().unwrap().view())
+            .unwrap_or_default()
+    }
+
+    /// Say something in the chat.
+    pub async fn say(&self, text: &str) -> Result<()> {
+        self.tell(|chat| chat.say(text)).await
+    }
+
+    /// React to a message in the chat, or take that back.
+    pub async fn react(&self, message: &str, emoji: &str, on: bool) -> Result<()> {
+        self.tell(|chat| chat.react(message, emoji, on)).await
+    }
+
+    async fn tell(&self, change: impl FnOnce(&mut Chat) -> Result<ChatItem>) -> Result<()> {
+        let session = self.0.session.lock().await;
+        let session = session.as_ref().context("Not in a session.")?;
+        // Kept first, so that whoever connects meanwhile is told one way or the other.
+        let item = change(&mut session.chat.lock().unwrap())?;
+        session.node.call().send_chat(None, &item);
         Ok(())
     }
 
@@ -798,6 +841,7 @@ impl Session {
                     rtt_ms: link.map_or(0, |l| l.rtt.as_millis() as u32),
                     relayed: link.is_some_and(|l| l.relayed),
                     loss: heard.loss,
+                    chats: link.is_none_or(|l| l.chats),
                 }
             })
             .collect();
@@ -808,6 +852,7 @@ impl Session {
             name: self.name.clone(),
             over: *self.over.lock().unwrap(),
             people,
+            chat_revision: self.chat.lock().unwrap().revision(),
         }
     }
 }
@@ -917,6 +962,7 @@ async fn follow(
     host: Option<EndpointId>,
     people: People,
     over: Arc<Mutex<bool>>,
+    (chat, call): (Arc<Mutex<Chat>>, spacetime_wormhole::Call),
     mut events: mpsc::UnboundedReceiver<CallEvent>,
 ) {
     let mut host_recording = false;
@@ -924,6 +970,14 @@ async fn follow(
         let mut recording = host_recording;
         match event {
             CallEvent::Joined { peer, name } => {
+                let ours = {
+                    let mut chat = chat.lock().unwrap();
+                    chat.name(peer, &name);
+                    chat.ours()
+                };
+                for item in &ours {
+                    call.send_chat(Some(peer), item);
+                }
                 let mut people = people.lock().unwrap();
                 let state = people
                     .remove(&peer)
@@ -955,11 +1009,13 @@ async fn follow(
                     // They may have changed it since they joined.
                     let name = clean_name(&state.name);
                     if !name.trim().is_empty() {
+                        chat.lock().unwrap().name(peer, &name);
                         p.name = name;
                     }
                     p.state = *state;
                 }
             }
+            CallEvent::Chat { peer, item } => chat.lock().unwrap().receive(peer, item),
             _ => {}
         }
         if recording != host_recording {
