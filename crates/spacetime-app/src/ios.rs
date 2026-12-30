@@ -10,7 +10,8 @@ use std::sync::OnceLock;
 use tokio::sync::watch;
 
 unsafe extern "C" {
-    fn spacetime_phone_start(answered: extern "C" fn(), resumed: extern "C" fn());
+    fn spacetime_phone_start(resumed: extern "C" fn());
+    fn spacetime_phone_request_permissions(answered: extern "C" fn());
     fn spacetime_phone_cameras() -> *mut c_char;
     safe fn spacetime_phone_open_camera(index: c_int, output: c_int, commands: c_int);
     fn spacetime_phone_copy(text: *const c_char);
@@ -33,15 +34,22 @@ extern "C" fn audio_resumed() {
     spacetime_session::restart_audio();
 }
 
-/// Ask for permissions. Call once, before anything else here.
+/// Install lifecycle observers; ask for permissions later, once the webview
+/// has loaded and asks to open its first devices.
 pub fn start() {
-    // Safety: both functions live forever and can be called from any thread.
-    unsafe { spacetime_phone_start(permissions_answered, audio_resumed) }
+    // Safety: the callback lives forever and can be called from any thread.
+    unsafe { spacetime_phone_start(audio_resumed) }
 }
 
 /// Wait for the user to answer the permission requests. Opening a device any
 /// earlier would fail.
 pub async fn permissions() {
+    static REQUESTED: OnceLock<()> = OnceLock::new();
+    REQUESTED.get_or_init(|| {
+        // Safety: the callback lives forever; the native code dispatches to
+        // the main thread and waits for an active application scene.
+        unsafe { spacetime_phone_request_permissions(permissions_answered) }
+    });
     let _ = answered().subscribe().wait_for(|done| *done).await;
 }
 

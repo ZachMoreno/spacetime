@@ -7,7 +7,7 @@
 #[cfg(desktop)]
 use spacetime_session::locate_helper;
 use spacetime_session::{
-    Available, Choice, Edit, EditorView, MessageView, Options, PastSession, Studio,
+    Available, Choice, Edit, EditorView, MessageView, Options, PastSession, Snapshot, Studio,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -39,6 +39,13 @@ type Reply<T = ()> = Result<T, String>;
 
 fn reply<T>(result: impl Into<Result<T, anyhow::Error>>) -> Reply<T> {
     result.into().map_err(|e| format!("{e:#}"))
+}
+
+/// The UI can ask for its initial state rather than depending on an event
+/// emitted before the webview has subscribed.
+#[tauri::command]
+async fn studio_snapshot(studio: State<'_, Studio>) -> Reply<Snapshot> {
+    Ok(studio.snapshot().await)
 }
 
 #[tauri::command]
@@ -262,6 +269,7 @@ pub fn run() {
         .init();
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            studio_snapshot,
             host,
             join,
             leave,

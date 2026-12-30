@@ -17,6 +17,14 @@ const TICK_TIME: Duration = Duration::from_millis(10);
 const MIN_QUEUED: Duration = Duration::from_millis(20);
 /// If the microphone gets this far ahead the engine was stalled; skip to live.
 const MAX_MIC_BACKLOG: usize = 50 * TICK;
+/// Keep at most half a second of speaker reference if the engine stalls.
+const MAX_RENDER_BACKLOG: Duration = Duration::from_millis(500);
+/// Hold the microphone back no longer than this for a speaker that's late. One
+/// that's later has stopped.
+const MAX_HELD: usize = 15 * TICK;
+/// How often to check whether the microphone and the speaker have drifted apart,
+/// in ticks.
+const DRIFT_WINDOW: usize = 100;
 
 enum Input<P> {
     Mic(Vec<f32>),
@@ -38,9 +46,163 @@ pub struct SpeakerStats {
 
 struct Speaker {
     rate: u32,
-    queue: Mutex<VecDeque<f32>>,
+    buffers: Mutex<SpeakerBuffers>,
     /// Largest block the device has asked for, in frames.
     block: AtomicU32,
+}
+
+struct SpeakerBuffers {
+    queued: VecDeque<f32>,
+    rendered: VecDeque<f32>,
+    reference_lost: bool,
+}
+
+impl Speaker {
+    fn new(rate: u32) -> Self {
+        let reference_capacity = (rate as f64 * MAX_RENDER_BACKLOG.as_secs_f64()) as usize;
+        Self {
+            rate,
+            buffers: Mutex::new(SpeakerBuffers {
+                queued: VecDeque::new(),
+                // Reserve this before the device callback starts, not in it.
+                rendered: VecDeque::with_capacity(reference_capacity.max(1)),
+                reference_lost: false,
+            }),
+            block: AtomicU32::new(0),
+        }
+    }
+}
+
+/// The engine's two rate conversions: to the device, and back from the samples
+/// actually handed to its output callback. The latter is the echo reference.
+struct SpeakerPlayback {
+    device: Arc<Speaker>,
+    output: Resampler,
+    reference: Resampler,
+    partial: VecDeque<f32>,
+}
+
+impl SpeakerPlayback {
+    fn new(device: Arc<Speaker>) -> Self {
+        Self {
+            output: Resampler::new(CALL_RATE, device.rate),
+            reference: Resampler::new(device.rate, CALL_RATE),
+            partial: VecDeque::new(),
+            device,
+        }
+    }
+
+    /// Drain only rendered frames; a queued but not yet consumed frame is not
+    /// a reference. Return complete 10 ms ticks, resampled off the device thread.
+    fn take_reference(&mut self) -> (bool, Vec<[f32; TICK]>) {
+        let (lost, rendered) = {
+            let mut buffers = self.device.buffers.lock().unwrap();
+            let lost = std::mem::take(&mut buffers.reference_lost);
+            (lost, buffers.rendered.drain(..).collect::<Vec<_>>())
+        };
+        if lost {
+            self.reference = Resampler::new(self.device.rate, CALL_RATE);
+            self.partial.clear();
+        }
+        if self.device.rate == CALL_RATE {
+            self.partial.extend(rendered);
+        } else {
+            let mut converted = Vec::new();
+            self.reference.process(&rendered, 1.0, &mut converted);
+            self.partial.extend(converted);
+        }
+        let mut ticks = Vec::new();
+        while self.partial.len() >= TICK {
+            let mut tick = [0.0; TICK];
+            for (t, s) in tick.iter_mut().zip(self.partial.drain(..TICK)) {
+                *t = s;
+            }
+            ticks.push(tick);
+        }
+        (lost, ticks)
+    }
+}
+
+/// Pairs what the speaker played with what the microphone heard, one tick of
+/// each at a time. Devices ask for sound in bursts, and sometimes late. If the
+/// echo canceller saw that, it would lose track of the delay between the two,
+/// and let the echo through until it had found it again.
+struct Pairing {
+    played: VecDeque<[f32; TICK]>,
+    /// Nothing has been paired yet, so anything played so far is in the past.
+    fresh: bool,
+    /// The speaker has stopped asking for sound.
+    stopped: bool,
+    /// Ticks in this window, and the least that was left waiting on either side
+    /// during it. What always waits isn't needed to absorb bursts.
+    ticks: usize,
+    spare_played: usize,
+    spare_mic: usize,
+}
+
+impl Pairing {
+    fn new() -> Self {
+        Self {
+            played: VecDeque::new(),
+            fresh: true,
+            stopped: false,
+            ticks: 0,
+            spare_played: usize::MAX,
+            spare_mic: usize::MAX,
+        }
+    }
+
+    fn played(&mut self, ticks: Vec<[f32; TICK]>) {
+        if self.stopped && !ticks.is_empty() {
+            *self = Self::new();
+        }
+        self.played.extend(ticks);
+        // Nobody is listening.
+        while self.played.len() * TICK > MAX_MIC_BACKLOG {
+            self.played.pop_front();
+            self.fresh = true;
+        }
+    }
+
+    /// What to tell the canceller before its next tick of microphone, or `None`
+    /// to wait for the speaker. `held` is how much microphone is waiting.
+    fn next(&mut self, held: usize) -> Option<Vec<[f32; TICK]>> {
+        if self.played.is_empty() {
+            if !self.stopped && held < MAX_HELD {
+                return None;
+            }
+            self.stopped = true;
+            return Some(vec![[0.0; TICK]]);
+        }
+        let mut now = 1;
+        if self.fresh {
+            self.fresh = false;
+            now = self.played.len();
+        }
+        self.ticks += 1;
+        Some(self.played.drain(..now).collect())
+    }
+
+    /// Call when all that could be paired has been, with the ticks of microphone
+    /// left. Returns how many of those to pass on unpaired.
+    fn settle(&mut self, mic: usize, mut heard: impl FnMut(&[f32; TICK])) -> usize {
+        if self.stopped || self.fresh {
+            return 0;
+        }
+        self.spare_played = self.spare_played.min(self.played.len());
+        self.spare_mic = self.spare_mic.min(mic);
+        if self.ticks < DRIFT_WINDOW {
+            return 0;
+        }
+        self.played
+            .drain(..self.spare_played)
+            .for_each(|t| heard(&t));
+        let unpaired = self.spare_mic;
+        self.ticks = 0;
+        self.spare_played = usize::MAX;
+        self.spare_mic = usize::MAX;
+        unpaired
+    }
 }
 
 /// Hands mixed audio to an output device's callback.
@@ -57,9 +219,18 @@ impl SpeakerFeed {
         self.speaker
             .block
             .fetch_max(frames as u32, Ordering::Relaxed);
-        let mut queue = self.speaker.queue.lock().unwrap();
+        let mut buffers = self.speaker.buffers.lock().unwrap();
+        let limit = ((self.speaker.rate as f64 * MAX_RENDER_BACKLOG.as_secs_f64()) as usize).max(1);
         for frame in out.chunks_mut(self.channels) {
-            frame.fill(queue.pop_front().unwrap_or(0.0));
+            let sample = buffers.queued.pop_front().unwrap_or(0.0);
+            frame.fill(sample);
+            // Include underrun silence and exactly one sample per frame, not
+            // copies for each channel. Keep this bounded even after a stall.
+            if buffers.rendered.len() == limit {
+                buffers.rendered.pop_front();
+                buffers.reference_lost = true;
+            }
+            buffers.rendered.push_back(sample);
         }
     }
 }
@@ -110,16 +281,7 @@ impl<P: Copy + Ord + Hash + Send + 'static> LiveAudio<P> {
         let (tx, rx) = mpsc::channel();
         let stats = Arc::new(Mutex::new(BTreeMap::new()));
         let stop = Arc::new(AtomicBool::new(false));
-        let engine = Engine {
-            rx,
-            send: Box::new(send),
-            voice: VoiceSender::new()?,
-            mic: VecDeque::new(),
-            people: BTreeMap::new(),
-            speaker: None,
-            stats: stats.clone(),
-            started: Instant::now(),
-        };
+        let engine = Engine::new(rx, Box::new(send), stats.clone())?;
         let stopping = stop.clone();
         let thread = std::thread::Builder::new()
             .name("live-audio".into())
@@ -144,11 +306,7 @@ impl<P: Copy + Ord + Hash + Send + 'static> LiveAudio<P> {
 
     /// Play the call through a device, replacing any previous one.
     pub fn speaker(&self, rate: u32, channels: u16) -> SpeakerFeed {
-        let speaker = Arc::new(Speaker {
-            rate,
-            queue: Mutex::default(),
-            block: AtomicU32::new(0),
-        });
+        let speaker = Arc::new(Speaker::new(rate));
         let _ = self.tx.send(Input::Speaker(Some(speaker.clone())));
         SpeakerFeed {
             speaker,
@@ -194,15 +352,35 @@ struct Engine<P> {
     voice: VoiceSender,
     mic: VecDeque<f32>,
     people: BTreeMap<P, VoiceReceiver>,
-    speaker: Option<(Arc<Speaker>, Resampler)>,
+    speaker: Option<SpeakerPlayback>,
+    pairing: Pairing,
     stats: Arc<Mutex<BTreeMap<P, SpeakerStats>>>,
     started: Instant,
+    /// With no speaker, time still has to pass for everyone's meters.
+    silent_until: Instant,
 }
 
 impl<P: Copy + Ord> Engine<P> {
+    fn new(
+        rx: mpsc::Receiver<Input<P>>,
+        send: Box<dyn Fn(Bytes) + Send>,
+        stats: Arc<Mutex<BTreeMap<P, SpeakerStats>>>,
+    ) -> Result<Self, CodecError> {
+        Ok(Self {
+            rx,
+            send,
+            voice: VoiceSender::new()?,
+            mic: VecDeque::new(),
+            people: BTreeMap::new(),
+            speaker: None,
+            pairing: Pairing::new(),
+            stats,
+            started: Instant::now(),
+            silent_until: Instant::now(),
+        })
+    }
+
     fn run(mut self, stop: &AtomicBool) {
-        // With no speaker, time still has to pass for everyone's meters.
-        let mut silent_until = Instant::now();
         while !stop.load(Ordering::Relaxed) {
             match self.rx.recv_timeout(TICK_TIME / 2) {
                 Ok(input) => {
@@ -214,22 +392,29 @@ impl<P: Copy + Ord> Engine<P> {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
-            // Playback first, so the echo canceller knows of it by the time
-            // the microphone picks it up.
-            if self.speaker.is_some() {
-                while self.speaker_wants_more() {
-                    self.play();
-                }
-                silent_until = Instant::now();
-            } else {
-                silent_until = silent_until.max(Instant::now() - TICK_TIME * 10);
-                while silent_until <= Instant::now() {
-                    self.play();
-                    silent_until += TICK_TIME;
-                }
-            }
-            self.listen();
+            self.step();
         }
+    }
+
+    /// Do everything that's due.
+    fn step(&mut self) {
+        // Refill playback first, but give AEC only the frames pulled by
+        // the output callback, not audio sitting in the software queue.
+        if self.speaker.is_some() {
+            while self.speaker_wants_more() {
+                self.play();
+            }
+            self.hear_rendered();
+            self.silent_until = Instant::now();
+        } else {
+            self.silent_until = self.silent_until.max(Instant::now() - TICK_TIME * 10);
+            while self.silent_until <= Instant::now() {
+                self.play();
+                self.voice.heard(&[0.0; TICK]);
+                self.silent_until += TICK_TIME;
+            }
+        }
+        self.listen();
     }
 
     fn take(&mut self, input: Input<P>) {
@@ -258,21 +443,22 @@ impl<P: Copy + Ord> Engine<P> {
             }
             Input::Muted(muted) => self.voice.set_muted(muted),
             Input::Speaker(speaker) => {
-                self.speaker = speaker.map(|s| {
-                    let resampler = Resampler::new(CALL_RATE, s.rate);
-                    (s, resampler)
-                });
+                // A new physical output means a different acoustic path.
+                self.voice.reset_processing();
+                self.speaker = speaker.map(SpeakerPlayback::new);
+                self.pairing = Pairing::new();
             }
         }
     }
 
     fn speaker_wants_more(&self) -> bool {
-        let Some((speaker, _)) = &self.speaker else {
+        let Some(playback) = &self.speaker else {
             return false;
         };
+        let speaker = &playback.device;
         let floor = (speaker.rate as f32 * MIN_QUEUED.as_secs_f32()) as usize;
         let block = speaker.block.load(Ordering::Relaxed) as usize;
-        speaker.queue.lock().unwrap().len() < floor.max(block + block / 2 + floor / 2)
+        speaker.buffers.lock().unwrap().queued.len() < floor.max(block + block / 2 + floor / 2)
     }
 
     /// Mix and queue the next 10 ms.
@@ -282,11 +468,10 @@ impl<P: Copy + Ord> Engine<P> {
             voice.play_into(&mut mix);
         }
         soft_limit(&mut mix);
-        self.voice.heard(&mix);
-        if let Some((speaker, resampler)) = &mut self.speaker {
+        if let Some(playback) = &mut self.speaker {
             let mut out = Vec::with_capacity(TICK * 2);
-            resampler.process(&mix, 1.0, &mut out);
-            speaker.queue.lock().unwrap().extend(out);
+            playback.output.process(&mix, 1.0, &mut out);
+            playback.device.buffers.lock().unwrap().queued.extend(out);
         }
         let mut stats = self.stats.lock().unwrap();
         for (who, voice) in &self.people {
@@ -301,16 +486,257 @@ impl<P: Copy + Ord> Engine<P> {
         }
     }
 
+    fn hear_rendered(&mut self) {
+        let Some(playback) = &mut self.speaker else {
+            return;
+        };
+        let (lost, ticks) = playback.take_reference();
+        if lost {
+            self.voice.reset_processing();
+            self.pairing = Pairing::new();
+        }
+        self.pairing.played(ticks);
+    }
+
     fn listen(&mut self) {
         while self.mic.len() >= TICK {
-            let mut tick = [0f32; TICK];
-            for (t, s) in tick.iter_mut().zip(self.mic.drain(..TICK)) {
-                *t = s;
+            if self.speaker.is_some() {
+                let Some(played) = self.pairing.next(self.mic.len()) else {
+                    break;
+                };
+                played.iter().for_each(|tick| self.voice.heard(tick));
             }
-            match self.voice.speak(&tick) {
-                Ok(Some(packet)) => (self.send)(packet),
-                Ok(None) => {}
-                Err(e) => log::warn!("encoding voice: {e}"),
+            self.speak();
+        }
+        if self.speaker.is_some() {
+            let voice = &mut self.voice;
+            let waiting = self.mic.len() / TICK;
+            for _ in 0..self.pairing.settle(waiting, |tick| voice.heard(tick)) {
+                self.speak();
+            }
+        }
+    }
+
+    /// Send the next 10 ms of microphone.
+    fn speak(&mut self) {
+        let mut tick = [0f32; TICK];
+        for (t, s) in tick.iter_mut().zip(self.mic.drain(..TICK)) {
+            *t = s;
+        }
+        match self.voice.speak(&tick) {
+            Ok(Some(packet)) => (self.send)(packet),
+            Ok(None) => {}
+            Err(e) => log::warn!("encoding voice: {e}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn echo_reference_tracks_callback_instead_of_the_software_queue() {
+        let device = Arc::new(Speaker::new(CALL_RATE));
+        let mut playback = SpeakerPlayback::new(device.clone());
+        let mut feed = SpeakerFeed {
+            speaker: device.clone(),
+            channels: 2,
+        };
+        // More than one callback's worth of audio waiting, as happens with
+        // different output buffer sizes. Queuing alone must not advance AEC.
+        device
+            .buffers
+            .lock()
+            .unwrap()
+            .queued
+            .extend(vec![0.25; TICK + TICK / 2]);
+        assert!(playback.take_reference().1.is_empty());
+        // Uneven stereo callbacks with an underrun halfway through the second tick.
+        let mut first = [0.0; TICK];
+        feed.fill(&mut first);
+        assert!(first.iter().all(|&s| s == 0.25));
+        assert!(playback.take_reference().1.is_empty());
+        let mut second = [0.0; 3 * TICK];
+        feed.fill(&mut second);
+        let (lost, ticks) = playback.take_reference();
+        assert!(!lost);
+        assert_eq!(ticks.len(), 2);
+        assert_eq!(ticks[0], [0.25; TICK]);
+        assert_eq!(&ticks[1][..TICK / 2], &[0.25; TICK / 2]);
+        assert_eq!(&ticks[1][TICK / 2..], &[0.0; TICK / 2]);
+        assert!(playback.take_reference().1.is_empty());
+    }
+
+    #[test]
+    fn echo_reference_resamples_44100_hz_and_is_bounded() {
+        let device = Arc::new(Speaker::new(44_100));
+        let mut playback = SpeakerPlayback::new(device.clone());
+        let mut feed = SpeakerFeed {
+            speaker: device.clone(),
+            channels: 1,
+        };
+        device
+            .buffers
+            .lock()
+            .unwrap()
+            .queued
+            .extend(vec![0.2; 44_100]);
+        feed.fill(&mut [0.0; 44_100]);
+        let (lost, ticks) = playback.take_reference();
+        assert!(
+            lost,
+            "a stalled engine must not accumulate unbounded callback history"
+        );
+        assert!(
+            (48..=50).contains(&ticks.len()),
+            "got {} 10ms reference ticks",
+            ticks.len()
+        );
+        assert!(
+            ticks[10..]
+                .iter()
+                .flatten()
+                .all(|&s| (s - 0.2).abs() < 0.001)
+        );
+    }
+
+    /// A phone on speaker, a millisecond at a time.
+    struct Phone {
+        engine: Engine<u8>,
+        feed: SpeakerFeed,
+        sent: Arc<Mutex<Vec<Bytes>>>,
+        far: VoiceSender,
+        far_seconds: f32,
+        /// What came out of the speaker, and will for a while yet.
+        air: Vec<f32>,
+        mic: Vec<f32>,
+        ms: usize,
+    }
+
+    impl Phone {
+        fn new() -> Self {
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            let out = sent.clone();
+            let send = Box::new(move |packet| out.lock().unwrap().push(packet));
+            let mut engine = Engine::new(mpsc::channel().1, send, Arc::default()).unwrap();
+            let speaker = Arc::new(Speaker::new(CALL_RATE));
+            engine.take(Input::Speaker(Some(speaker.clone())));
+            Self {
+                engine,
+                feed: SpeakerFeed {
+                    speaker,
+                    channels: 1,
+                },
+                sent,
+                far: VoiceSender::new().unwrap(),
+                far_seconds: 0.0,
+                air: vec![0.0; 100 * 48],
+                mic: Vec::new(),
+                ms: 0,
+            }
+        }
+
+        /// One millisecond, with `played` samples asked for by the speaker and
+        /// `heard` from the microphone.
+        fn tick(&mut self, played: usize, heard: usize) {
+            if self.ms.is_multiple_of(10) {
+                // A buzz with syllables.
+                let voice: [f32; TICK] = std::array::from_fn(|_| {
+                    self.far_seconds += 1.0 / 48_000.0;
+                    let t = self.far_seconds * std::f32::consts::TAU;
+                    let buzz: f32 = (1..12)
+                        .map(|h| (210.0 * h as f32 * t).sin() / h as f32)
+                        .sum();
+                    0.12 * buzz * (3.0 * t).sin().max(0.0)
+                });
+                if let Some(packet) = self.far.speak(&voice).unwrap() {
+                    self.engine.take(Input::Packet(1, packet));
+                }
+            }
+            if played > 0 {
+                let mut out = vec![0.0; played];
+                self.feed.fill(&mut out);
+                self.air.extend(out);
+            }
+            if heard > 0 {
+                let from = self.mic.len();
+                let echo: Vec<f32> = (from..from + heard)
+                    .map(|n| 0.4 * self.air.get(n).copied().unwrap_or(0.0))
+                    .collect();
+                self.mic.extend(&echo);
+                self.engine.take(Input::Mic(echo));
+            }
+            self.engine.step();
+            self.ms += 1;
+        }
+
+        /// How much quieter the echo is when sent than when heard, in decibels,
+        /// from `since` seconds on.
+        fn echo_cut(&self, since: usize) -> f32 {
+            let mut listener = VoiceReceiver::new().unwrap();
+            let mut out = Vec::new();
+            for (n, packet) in self.sent.lock().unwrap().iter().enumerate() {
+                listener.receive(packet, n as u64 * 20);
+                for _ in 0..2 {
+                    let mut tick = [0.0; TICK];
+                    listener.play_into(&mut tick);
+                    out.extend(tick);
+                }
+            }
+            let power = |x: &[f32]| {
+                let x = &x[since * 48_000..];
+                x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32
+            };
+            10.0 * (power(&self.mic) / power(&out).max(1e-12)).log10()
+        }
+    }
+
+    #[test]
+    fn echo_is_removed_when_the_speaker_is_often_late() {
+        for block in [5, 20, 40] {
+            let mut phone = Phone::new();
+            let mut owed = 0;
+            for ms in 0..14_000 {
+                if ms % block == 0 {
+                    owed += block * 48;
+                }
+                // Every 1.7 s it's up to 80 ms late, and catches up at once.
+                let late = ms % 1_700 < 80;
+                let played = if late { 0 } else { std::mem::take(&mut owed) };
+                phone.tick(played, if ms % 10 == 9 { TICK } else { 0 });
+            }
+            let cut = phone.echo_cut(5);
+            println!("{block} ms at a time: {cut:.1} dB");
+            assert!(cut > 40.0, "only {cut:.1} dB of echo removed");
+        }
+    }
+
+    #[test]
+    fn the_microphone_goes_on_when_the_speaker_stops() {
+        let mut phone = Phone::new();
+        for ms in 0..6_000 {
+            let played = if (2_000..4_000).contains(&ms) { 0 } else { 48 };
+            phone.tick(played, 48);
+            assert!(phone.engine.mic.len() <= MAX_HELD, "at {ms} ms");
+        }
+        // All of it, but for what's in hand.
+        let sent = phone.sent.lock().unwrap().len();
+        assert!((295..=300).contains(&sent), "{sent} packets");
+        assert!(phone.engine.mic.len() < 2 * TICK);
+    }
+
+    #[test]
+    fn unequal_clocks_never_build_up_a_delay() {
+        for (played, heard) in [(480, 481), (481, 480)] {
+            let mut phone = Phone::new();
+            for ms in 0..60_000 {
+                let due = ms % 10 == 9;
+                phone.tick(if due { played } else { 0 }, if due { heard } else { 0 });
+                if ms > 2_000 {
+                    let (mic, played) = (phone.engine.mic.len(), phone.engine.pairing.played.len());
+                    assert!(mic < 4 * TICK && played < 4, "at {ms} ms: {mic}, {played}");
+                }
             }
         }
     }

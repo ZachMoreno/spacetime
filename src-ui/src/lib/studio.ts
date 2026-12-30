@@ -158,6 +158,7 @@ export const ME = 'me'
 export const PLAYER = 'player'
 
 export const studio = {
+  snapshot: () => invoke<Snapshot>('studio_snapshot'),
   host: (name: string) => invoke<string>('host', { name }),
   join: (name: string, code: string) => invoke<void>('join', { name, code }),
   leave: () => invoke<void>('leave'),
