@@ -17,7 +17,9 @@ trap 'mv third_party/ffmpeg-away third_party/ffmpeg' EXIT
 sessions() {
   echo "== sessions with $1"
   "$1" list
-  SPACETIME_ENCODER=$1 cargo test -p spacetime-session --test studio
+  # Optimised, as the app is, and one session at a time: otherwise these small
+  # machines encode a dozen cameras at once, and can't keep up.
+  SPACETIME_ENCODER=$1 cargo test --release -p spacetime-session --test studio -- --test-threads=1
 }
 
 helper_runs() {
