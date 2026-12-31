@@ -1,0 +1,25 @@
+{
+  "version": "0.2.0",
+  "platforms": {
+    "darwin-aarch64": {
+      "url": "https://github.com/ZachMoreno/spacetime/releases/download/desktop-preview-2/Spacetime-mac-apple-silicon.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQm1xMy8wU3ZjM0pyY2xvYUd5Tzc5b0RUdmUxdjhCN0NzWitnRTJrcnRia09ZaEluQUNhdXBFaW9CTVdubnBCK3BZeTB4UnlVdEdhNm4vR3FMQzU1YWR0V0h6YmZLR2dNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Njg4MjM2CWZpbGU6U3BhY2V0aW1lLmFwcC50YXIuZ3oJdmVyc2lvbjowLjIuMApuTXlOMCt3bVNQb1dFYzhpRzNpUG1lUjUyakt1SExldFFLUGNBK1NaejV0TUZrMVRoZTRKYkhITkYyQmRkM01hRnpZS3R3NlV2QTlIbUhUdlUxMThDZz09Cg=="
+    },
+    "darwin-x86_64": {
+      "url": "https://github.com/ZachMoreno/spacetime/releases/download/desktop-preview-2/Spacetime-mac-intel.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQm1xMy8wU3ZjM0NIYkkxNERiNEZuZmQxR0FxTVhXOTUyK25HZVVUSzRoQmRBSlhFckZYWlc4cVVQN3hrYnlRK0dkbDFMNUpqU2gySC9PenFiekVvR3FVVENnWUNyZUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Njg4NTQ4CWZpbGU6U3BhY2V0aW1lLmFwcC50YXIuZ3oJdmVyc2lvbjowLjIuMApjNlZtaWRwSVgzZFhFMDhKSm55N1lKSDVNT2xSUnBGV3Mydi9TQzhIZERySTE1eFZ4SW5zblJCRkgyZ1VIRTVkSGJ3Nkh1dnM3dHQrMk5NZktRd21Bdz09Cg=="
+    },
+    "linux-x86_64": {
+      "url": "https://github.com/ZachMoreno/spacetime/releases/download/desktop-preview-2/Spacetime-linux-x86_64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQm1xMy8wU3ZjM0g2TzJJaXVXbXVlUkpPUWUzaFZUWDh5czNCa09LVVB1TlFyRUxxaDI5VGdUWXJWS0Q5akh0U0JBRXJTZWZrTkJ4bGpKYXFCVHVVSnl4T21SK1VLNEF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Njg0MjA3CWZpbGU6U3BhY2V0aW1lXzAuMi4wX2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4yLjAKcGlpNGtiOXBzVnZQZ1BBSGJrRDZmbzRyQzdyN0dmalFuL2t0Wm5vN0tybDQrZ0Nqbk9DQlF3ekp6UFVkQmdGc3RacTQ3bHArNys5S0RUbVRpemorQXc9PQo="
+    },
+    "linux-aarch64": {
+      "url": "https://github.com/ZachMoreno/spacetime/releases/download/desktop-preview-2/Spacetime-linux-arm64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQm1xMy8wU3ZjM0VxM2hoYWt0RjB5cmFvaHE4M1NmaVpnbnd6WnNqb2d0TzNZMVVxWFZPODhYUCticVkrYThtamswTWVzWk1YZ0RzMjFuQkNOUkF1enZwM1JWSG80S1FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Njg0MzY4CWZpbGU6U3BhY2V0aW1lXzAuMi4wX2FhcmNoNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjIuMApoTG01dmlwS2RVT2wwdjRvZ2h6SmsrUWxGcEQzblYrb1EzZGc4MG9jZFJkSlE4bFEvdjN3aHpQa09pK21SV2habURBOUY0UlNOSVlMZFlEQnkybVREQT09Cg=="
+    },
+    "windows-x86_64": {
+      "url": "https://github.com/ZachMoreno/spacetime/releases/download/desktop-preview-2/Spacetime-windows-x86_64.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQm1xMy8wU3ZjM0hObnVYODhFVkZmb3orTlpuWjl6QlZhYkZJMTVCbFN5K1Bwa0tRMWFjVkZETG9iLzR3ZUJtNWZYQTFkWC9rditXeTNmN1VYVkZQN1Rhek9ORHRGa2dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Njg1NTM2CWZpbGU6U3BhY2V0aW1lXzAuMi4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMApqazNvdGtleXBpOHdUUDZDbmxrTG13Nk5ZYXR5bVY2MVVHY1dPQXNKTVhNUmVBcXFBTDU3MnlSbVVnbkJzU1Q5Ni9Ib2dpQjVLUFh2MGZERkhWRDdCdz09Cg=="
+    }
+  }
+}
