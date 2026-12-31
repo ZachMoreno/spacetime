@@ -456,9 +456,10 @@ mod tests {
         // Starting at any keyframe works.
         let mut decoder = FilmDecoder::new().unwrap();
         for n in 20..=25 {
-            let look = (n == 25).then_some(film.look);
-            let shown = decoder.decode(&film.read(n).unwrap(), look).unwrap();
-            assert_eq!(shown.is_some(), n == 25);
+            let frame = film.read(n).unwrap();
+            let look = |n| (n == 25).then_some(film.look);
+            let (name, jpeg) = decoder.decode(n, &frame, look).unwrap().unwrap();
+            assert_eq!((name, jpeg.is_some()), (n, n == 25));
         }
     }
 

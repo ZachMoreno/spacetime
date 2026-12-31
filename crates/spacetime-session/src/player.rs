@@ -429,8 +429,8 @@ fn show_film(
     pictures: &Pictures,
 ) -> Result<()> {
     let mut decoder = FilmDecoder::new()?;
-    // The next frame to decode, and the last one drawn.
-    let (mut next, mut drawn) = (0, None);
+    // The next frame to decode, the last to come out, and the last one drawn.
+    let (mut next, mut out, mut drawn) = (0, None, None);
     let mut jump = None;
     loop {
         let state = shared.lock();
@@ -455,12 +455,13 @@ fn show_film(
         let at = spans[now].from + state.at - spans[now].at;
         if jump != Some((state.jump, now)) {
             jump = Some((state.jump, now));
-            drawn = None;
+            (out, drawn) = (None, None);
             next = film.key_before(film.frame_at(at));
+            decoder.restart()?;
         }
         let due = film.frame_at(at);
-        if next > due || drawn == Some(due) {
-            let until = film.frames.get(next).map_or(1.0, |f| f.at - at);
+        if out >= Some(due) {
+            let until = film.frames.get(due + 1).map_or(1.0, |f| f.at - at);
             shared.wait(state, if playing { until } else { 1.0 });
             continue;
         }
@@ -469,17 +470,29 @@ fn show_film(
         // Far behind, starting over from a later keyframe is quicker.
         next = next.max(film.key_before(due));
         // Everything leading up to a picture must be decoded, but not drawn.
-        let wanted = next == due || at - film.frames[next].at < LATE && playing && drawn.is_some();
-        let look = wanted.then_some(film.look);
-        if let Some(jpeg) = decoder.decode(&film.read(next)?, look)? {
+        let frame = (next < film.frames.len())
+            .then(|| film.read(next))
+            .transpose()?;
+        let look = |n: usize| {
+            let soon = || at - film.frames[n].at < LATE && playing && drawn.is_some();
+            (n == due || n < due && soon()).then_some(film.look)
+        };
+        let shown = match frame {
+            Some(frame) => decoder.decode(next, &frame, look)?,
+            // One may have been held back for a frame that isn't coming.
+            None => decoder.finish(look)?.or(Some((due, None))),
+        };
+        next += 1;
+        let Some((n, jpeg)) = shown else { continue };
+        out = Some(n);
+        if let Some(jpeg) = jpeg {
             // Unless we've since jumped elsewhere.
             let state = shared.lock();
             if jump.is_some_and(|(jump, _)| jump == state.jump) && !state.stop {
                 pictures.show(key, jpeg);
             }
-            drawn = Some(next);
+            drawn = out;
         }
-        next += 1;
     }
 }
 
@@ -562,6 +575,54 @@ mod tests {
         shared.lock().stop = true;
         shared.changed.notify_all();
         reader.join().unwrap();
+    }
+
+    /// Apple's encoder makes the decoder hold pictures back. Recorded by the
+    /// helper on an Intel Mac.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn every_picture_of_a_macs_video_is_shown() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/apple.mp4");
+        let film = Film::open(path.as_ref()).unwrap();
+        let (times, seconds): (Vec<_>, _) =
+            (film.frames.iter().map(|f| f.at).collect(), film.seconds);
+        assert!(times.len() > 8);
+        let whole = Span {
+            at: 0.0,
+            from: 0.0,
+            to: seconds,
+        };
+        let program = Program {
+            file: "it".into(),
+            edit: None,
+            films: vec![(PLAYER.into(), film, vec![whole])],
+            sounds: Vec::new(),
+            seconds,
+        };
+        let pictures = Pictures::default();
+        let second = Duration::from_secs(5);
+        let player = Player::run(program, 0.0, false, None, false, pictures.clone()).unwrap();
+        let mut stills = Vec::new();
+        // Paused at each in turn, and then backwards.
+        for at in times.iter().chain(times.iter().rev()) {
+            player.seek(at + 0.001);
+            let still = pictures.next(PLAYER, second).await;
+            stills.push(still.unwrap_or_else(|| panic!("nothing at {at}: {:?}", player.view())));
+        }
+        // The same ones either way, and no two alike.
+        let (there, back) = stills.split_at(times.len());
+        assert!(there.iter().eq(back.iter().rev()));
+        assert!(there.windows(2).all(|w| w[0] != w[1]));
+
+        // Playing gets to the end, and stays on the last.
+        player.seek(0.0);
+        player.set_playing(true);
+        let (mut last, mut shown) = (None, 0);
+        while let Some(p) = pictures.next(PLAYER, Duration::from_millis(700)).await {
+            (last, shown) = (Some(p), shown + 1);
+        }
+        assert!(player.view().problem.is_none(), "{:?}", player.view());
+        assert!(shown > times.len() / 2, "{shown}");
+        assert_eq!(last.as_ref(), there.last());
     }
 
     /// `SPACETIME_PLAY=video.mp4 [SPACETIME_SOUND=its.wav]`, silently.
