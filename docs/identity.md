@@ -70,8 +70,12 @@ them again.
   Google does see that the phone was rung, and the caller's network address.
   iPhones only ring while Spacetime is open, for now.
 - Sessions keep using a fresh key each time.
-- Not built yet: a friend who knocks proves who they are, so the host sees a
-  confirmed name rather than whatever was typed.
+- A friend who knocks proves who they are, so the host sees a confirmed name rather
+  than whatever was typed. Whoever knocks can't tell whose session it is, so their
+  app sends one mark for each of their friends' devices, padded with noise. Only
+  the two devices a mark is between can make or recognize it, so a stranger who
+  hosts learns nothing, and can't use it to pass for someone elsewhere. The host's
+  app also points out someone who goes by a friend's name without the proof.
 - Not built yet: your phone can join your own session as a second camera, with its
   microphone and speaker off. It appears as you.
 

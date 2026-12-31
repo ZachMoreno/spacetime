@@ -482,7 +482,7 @@ fn is_set(variable: &str) -> bool {
     std::env::var_os(variable).is_some_and(|v| !v.is_empty() && v != "0")
 }
 
-fn options(app: &tauri::App) -> tauri::Result<Options> {
+fn options(app: &tauri::App, account: &Account) -> tauri::Result<Options> {
     Ok(Options {
         out_dir: match std::env::var_os("SPACETIME_DIR") {
             Some(dir) => PathBuf::from(dir),
@@ -505,6 +505,7 @@ fn options(app: &tauri::App) -> tauri::Result<Options> {
         cameras: None,
         local: is_set("SPACETIME_LOCAL"),
         synthetic: is_set("SPACETIME_SYNTHETIC"),
+        friends: Some(std::sync::Arc::new(account.clone())),
     })
 }
 
@@ -607,15 +608,15 @@ pub fn run() {
         #[cfg(target_os = "ios")]
         phone::start();
         app.manage(ServerChoice::open(&app.path().app_config_dir()?));
-        let options = options(app)?;
-        let studio = tauri::async_runtime::block_on(async { Studio::new(options) });
-        app.manage(studio.clone());
         let identity = app.path().app_data_dir()?.join(IDENTITY);
         #[cfg(target_os = "ios")]
         if let Err(e) = phone::keep_from_backup(&identity) {
             log::error!("keeping the identity from backups: {e:#}");
         }
         let account = Account::open(identity, is_set("SPACETIME_LOCAL"));
+        let options = options(app, &account)?;
+        let studio = tauri::async_runtime::block_on(async { Studio::new(options) });
+        app.manage(studio.clone());
         follow_account(app.handle().clone(), studio.clone(), &account);
         let_friends_in(studio.clone(), &account);
         pass_on_rings(app.handle().clone(), &account);

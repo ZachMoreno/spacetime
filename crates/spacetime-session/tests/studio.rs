@@ -19,6 +19,7 @@ async fn studio(dir: &Path) -> Studio {
         cameras: None,
         local: true,
         synthetic: true,
+        friends: None,
     });
     let camera = match encoder() {
         Some(_) => CameraChoice::Auto,
@@ -577,6 +578,7 @@ async fn a_bare_code_is_enough_over_the_real_network() {
             cameras: None,
             local: false,
             synthetic: true,
+            friends: None,
         })
     });
     for studio in [&host, &guest] {

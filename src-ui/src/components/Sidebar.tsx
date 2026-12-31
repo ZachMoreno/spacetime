@@ -2,6 +2,7 @@ import { ListVideo, MessageCircle, UserPlus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useChat } from '../hooks/useChat'
 import type { Account } from '../lib/account'
+import { describe, whoKnocks } from '../lib/knocks'
 import type { Session, Snapshot } from '../lib/studio'
 import { Chat } from './Chat'
 import { FileList } from './FileList'
@@ -65,7 +66,7 @@ export function Sidebar({
   // Said out loud whichever panel is open, if any.
   const announced = (
     <p className="sr-only" role="status">
-      {waiting > 0 && `${session.knocks.map((k) => k.name || 'Someone').join(', ')} would like to join`}
+      {waiting > 0 && `${session.knocks.map((k) => describe(whoKnocks(k, account?.friends ?? []))).join(', ')} would like to join`}
     </p>
   )
   const dot = busy && (

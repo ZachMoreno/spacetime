@@ -37,6 +37,7 @@ impl Person {
                 let _ = tx.send(e);
             }),
             recordings: host.then(|| BlobReceiver(Arc::new(NoRecordings))),
+            friends: None,
         };
         let node = Node::spawn(bind_endpoint(true).await.unwrap(), true, cfg);
         Self { node, events }

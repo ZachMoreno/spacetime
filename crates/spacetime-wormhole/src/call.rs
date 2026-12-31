@@ -167,6 +167,9 @@ enum Control {
         /// From the host, for sending it recordings.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pass: Option<String>,
+        /// From someone knocking, for a host who [knows](Vouch) them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proof: Option<String>,
     },
     /// From the host in place of a greeting, every so often: it hasn't decided yet.
     Wait {
@@ -286,6 +289,20 @@ pub struct Knock {
     pub peer: EndpointId,
     /// What they call themselves.
     pub name: String,
+    /// Which friend of the host's they've proven to be.
+    pub friend: Option<String>,
+}
+
+/// Lets friends recognize each other at the door. Endpoints are new for every
+/// session, so by themselves they don't say who anyone is.
+pub trait Vouch: std::fmt::Debug + Send + Sync {
+    /// Something for `guest`, which is us, to show `host`. It must mean nothing
+    /// to a host who isn't a friend, and be of no use to them either.
+    fn prove(&self, host: EndpointId, guest: EndpointId) -> Option<String>;
+
+    /// Which friend of ours `guest` is, going by the `proof` they showed `host`,
+    /// which is us.
+    fn recognize(&self, host: EndpointId, guest: EndpointId, proof: &str) -> Option<String>;
 }
 
 /// Who the host has let in, and who is waiting.
@@ -318,10 +335,10 @@ impl Door {
         &self.knocks
     }
 
-    fn knock(&mut self, peer: EndpointId, name: &str) -> Result<()> {
+    fn knock(&mut self, knock: Knock) -> Result<()> {
         self.waiting();
-        let name = name.to_string();
-        let knock = (Knock { peer, name }, Instant::now());
+        let peer = knock.peer;
+        let knock = (knock, Instant::now());
         match self.knocks.iter_mut().find(|(k, _)| k.peer == peer) {
             Some(known) => *known = knock,
             None => {
@@ -354,6 +371,7 @@ struct Shared {
     answered: Notify,
     /// What the host gave us for sending it recordings.
     pass: Mutex<Option<String>>,
+    friends: Option<Arc<dyn Vouch>>,
     sink: CallSink,
     expected: Mutex<HashSet<EndpointId>>,
     peers: Mutex<HashMap<EndpointId, Peer>>,
@@ -380,13 +398,20 @@ pub fn clean_name(name: &str) -> String {
 
 impl Call {
     /// Route [`CALL_ALPN`] on `endpoint` to the result.
-    pub fn new(endpoint: Endpoint, name: impl Into<String>, open: bool, sink: CallSink) -> Self {
+    pub fn new(
+        endpoint: Endpoint,
+        name: impl Into<String>,
+        open: bool,
+        friends: Option<Arc<dyn Vouch>>,
+        sink: CallSink,
+    ) -> Self {
         Self(Arc::new(Shared {
             endpoint,
             name: name.into(),
             door: open.then(|| Mutex::new(Door::new())),
             answered: Notify::new(),
             pass: Mutex::default(),
+            friends,
             sink,
             expected: Mutex::default(),
             peers: Mutex::default(),
@@ -530,6 +555,13 @@ impl Call {
 
     /// One connection, from dialing until it ends.
     async fn dial_once(&self, addr: EndpointAddr) -> Result<Ended> {
+        let (me, them) = (self.0.endpoint.id(), addr.id);
+        // Other guests have no door to knock on.
+        let is_host = *self.0.host.lock().unwrap() == Some(them);
+        let proof = match is_host {
+            true => self.ask_friends(move |f| f.prove(them, me)).await,
+            false => None,
+        };
         let conn = tokio::time::timeout(
             Duration::from_secs(15),
             self.0.endpoint.connect(addr, CALL_ALPN),
@@ -539,7 +571,7 @@ impl Call {
         let (mut send, mut recv) = conn.open_bi().await?;
         // Speech is in datagrams; among streams, control must not wait on video.
         send.set_priority(1).ok();
-        write_control(&mut send, &self.hello(None)).await?;
+        write_control(&mut send, &self.hello(None, proof)).await?;
         loop {
             let first = tokio::time::timeout(PEER_TIMEOUT, read_control(&mut recv)).await;
             match first {
@@ -555,13 +587,24 @@ impl Call {
         }
     }
 
-    fn hello(&self, pass: Option<String>) -> Control {
+    /// With many friends this takes a while, so it's done where it holds nobody up.
+    async fn ask_friends(
+        &self,
+        ask: impl FnOnce(&dyn Vouch) -> Option<String> + Send + 'static,
+    ) -> Option<String> {
+        let friends = self.0.friends.clone()?;
+        let asked = tokio::task::spawn_blocking(move || ask(&*friends)).await;
+        asked.ok().flatten()
+    }
+
+    fn hello(&self, pass: Option<String>, proof: Option<String>) -> Control {
         Control::Hello {
             name: self.0.name.clone(),
             addr: self.0.endpoint.addr(),
             chats: true,
             waits: true,
             pass,
+            proof,
         }
     }
 
@@ -574,10 +617,16 @@ impl Call {
             .context("no greeting")??;
         let mut pass = None;
         if let Some(door) = &self.0.door {
-            let Control::Hello { name, waits, .. } = &first else {
+            let Control::Hello {
+                name, waits, proof, ..
+            } = &first
+            else {
                 return Err(anyhow!("expected a greeting"));
             };
-            if !self.let_in(door, &conn, &mut send, name, *waits).await? {
+            if !self
+                .let_in(door, &conn, &mut send, (name, proof.clone()), *waits)
+                .await?
+            {
                 conn.close(CLOSE_DENIED.into(), b"denied");
                 return Ok(());
             }
@@ -585,7 +634,7 @@ impl Call {
             door.without_pass |= !waits;
             pass = Some(door.pass.clone());
         }
-        write_control(&mut send, &self.hello(pass)).await?;
+        write_control(&mut send, &self.hello(pass, None)).await?;
         self.run(conn, send, recv, first).await.map(drop)
     }
 
@@ -596,11 +645,23 @@ impl Call {
         door: &Mutex<Door>,
         conn: &Connection,
         send: &mut SendStream,
-        name: &str,
+        (name, proof): (&str, Option<String>),
         waits: bool,
     ) -> Result<bool> {
-        let id = conn.remote_id();
-        let name = clean_name(name);
+        let (me, id) = (self.0.endpoint.id(), conn.remote_id());
+        let mut knock = Knock {
+            peer: id,
+            name: clean_name(name),
+            friend: None,
+        };
+        let decided = {
+            let door = door.lock().unwrap();
+            door.admitted.contains(&id) || door.denied.contains(&id)
+        };
+        if !decided && let Some(proof) = proof {
+            let friend = self.ask_friends(move |f| f.recognize(me, id, &proof));
+            knock.friend = friend.await;
+        }
         let mut tick = tokio::time::interval(PING_EVERY);
         loop {
             let answered = self.0.answered.notified();
@@ -615,7 +676,7 @@ impl Call {
                 if door.denied.contains(&id) {
                     return Ok(false);
                 }
-                door.knock(id, &name)?;
+                door.knock(knock.clone())?;
             }
             tokio::select! {
                 _ = answered => {}
@@ -1020,6 +1081,7 @@ mod tests {
             chats,
             waits: true,
             pass: Some("pass".into()),
+            proof: None,
         };
         let ours = serde_json::to_vec(&ours).unwrap();
         assert!(serde_json::from_slice::<Before>(&ours).is_ok());
@@ -1029,7 +1091,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn versions_that_cannot_wait_still_have_to_knock() {
         let host = crate::bind_endpoint(true).await.unwrap();
-        let call = Call::new(host.clone(), "Hana", true, Arc::new(|_| {}));
+        let call = Call::new(host.clone(), "Hana", true, None, Arc::new(|_| {}));
         let router = iroh::protocol::Router::builder(host.clone())
             .accept(CALL_ALPN, call.clone())
             .spawn();
