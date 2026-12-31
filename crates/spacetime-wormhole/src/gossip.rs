@@ -11,7 +11,6 @@
 //! and n0 discovery resolves its address.
 
 use anyhow::{Result, anyhow};
-use iroh::endpoint::presets;
 use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_gossip::api::GossipTopic;
@@ -35,7 +34,7 @@ pub struct GossipNode {
 impl GossipNode {
     /// Bind a production gossip node (n0 relay + discovery).
     pub async fn bind() -> Result<Self> {
-        let endpoint = Endpoint::builder(presets::N0)
+        let endpoint = crate::servers::builder()
             .alpns(vec![GOSSIP_ALPN.to_vec()])
             .bind()
             .await

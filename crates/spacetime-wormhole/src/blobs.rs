@@ -158,7 +158,7 @@ impl BlobNode {
     /// hole-punch across NATs and fall back to a relay when they can't, so a
     /// guest anywhere on the internet can reach the host.
     pub async fn bind() -> Result<Self> {
-        let endpoint = Endpoint::builder(presets::N0)
+        let endpoint = crate::servers::builder()
             .alpns(vec![BLOB_ALPN.to_vec()])
             .bind()
             .await

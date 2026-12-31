@@ -55,23 +55,3 @@ export function UpdateToast({ view }: { view: Updates }) {
     </section>
   )
 }
-
-/** Which version this is, and whether to look for newer ones. */
-export function UpdateSetting({ view }: { view: Updates }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-      <span>Spacetime {view.current}</span>
-      {view.possible && (
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            className="accent-(--accent)"
-            checked={view.checks}
-            onChange={(e) => updates.check(e.target.checked).catch(console.error)}
-          />
-          Check for updates
-        </label>
-      )}
-    </div>
-  )
-}

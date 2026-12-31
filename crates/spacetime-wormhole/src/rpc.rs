@@ -61,7 +61,7 @@ pub struct RpcNode {
 impl RpcNode {
     /// Bind a production RPC node (relay + discovery).
     pub async fn bind() -> Result<Self> {
-        let endpoint = Endpoint::builder(presets::N0)
+        let endpoint = crate::servers::builder()
             .alpns(vec![RPC_ALPN.to_vec()])
             .bind()
             .await

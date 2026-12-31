@@ -179,6 +179,29 @@ seconds, stay listed meanwhile, and get in on the next call after being
 admitted. They know of no pass, so once one of them is in, uploads without a
 pass are accepted for that session.
 
+## Servers, and using your own
+
+| Server | What it's for | What it can see |
+|---|---|---|
+| Relays, run by n0 | Pass a call along when two devices can't connect directly | Both network addresses, and when and how much they send |
+| Address lookup, run by n0 | Finds a device from its id, which is what an invite code is | Which ids are looked up and from where, and the relay each uses |
+| `relay/`, on Firebase | Has Google wake a closed Android phone for a call | The caller's network address, and which phone to ring and when |
+| The website and GitHub | Newer versions | The network address |
+
+None can see or hear a call, or read a ring. The first three can be swapped in
+Settings (`servers.json` in the app's config folder):
+
+- **Relays:** any [iroh relay](https://github.com/n0-computer/iroh/tree/main/iroh-relay).
+  People on different relays can still reach each other.
+- **Address lookup:** an [iroh DNS server](https://github.com/n0-computer/iroh/tree/main/iroh-dns-server).
+  Only people using the same one can find each other.
+- **Ringing:** `relay/` deployed to your own Firebase project. Google only lets a
+  project wake apps built with its settings (`gen/android/firebase.properties`), so
+  phones need a build of yours, unless your server passes rings on to ours.
+
+New sessions use a new choice at once, and friends reconnect through it. Where updates
+come from can't be changed there, as that would be a way to be given someone else's app.
+
 ## Local-first invariant
 
 Every participant keeps a complete local copy of their own tracks (WAV for
