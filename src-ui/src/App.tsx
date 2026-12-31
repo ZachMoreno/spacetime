@@ -6,9 +6,11 @@ import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { Sidebar } from './components/Sidebar'
 import { UploadBanner } from './components/SaveStatus'
+import { UpdateToast } from './components/UpdateToast'
 import { useAccount } from './hooks/useAccount'
 import { useDevices } from './hooks/useDevices'
 import { useStudio } from './hooks/useStudio'
+import { useUpdates } from './hooks/useUpdates'
 import { smoothly } from './lib/smoothly'
 import type { Snapshot } from './lib/studio'
 
@@ -64,6 +66,7 @@ function Takes({ snapshot, editing, onEdit }: {
 export default function App() {
   const snapshot = useStudio()
   const account = useAccount()
+  const updates = useUpdates()
   const devices = useDevices(snapshot !== null)
   const [editing, setEditing] = useState<number | null>(null)
   if (!snapshot) return (
@@ -96,12 +99,13 @@ export default function App() {
                 <Takes snapshot={snapshot} editing={editing} onEdit={edit} />
                 {editor}
               </>
-            )) || <Lobby snapshot={snapshot} account={account} waiting={snapshot.session} devices={devices} onReopened={() => edit(1)} />
+            )) || <Lobby snapshot={snapshot} account={account} updates={updates} waiting={snapshot.session} devices={devices} onReopened={() => edit(1)} />
           )}
         </div>
         {!session && editor && <Shelf snapshot={snapshot} editing={editing} onEdit={edit} />}
         {session && <Sidebar snapshot={snapshot} account={account} session={session} editing={open ? editing : null} onEdit={edit} />}
       </div>
+      {updates && !snapshot.session && !snapshot.uploading && !editor && <UpdateToast view={updates} />}
     </>
   )
 }

@@ -15,6 +15,10 @@ use std::time::Duration;
 use tauri::http::{Response, StatusCode, header};
 use tauri::{Emitter, Manager, RunEvent, State};
 use tokio::sync::broadcast::error::RecvError;
+use updates::Updates;
+
+mod updates;
+mod web;
 
 #[cfg(desktop)]
 mod clipboard;
@@ -399,10 +403,10 @@ async fn take_call(studio: &Studio, account: &Account, call: &str, name: Option<
 fn pass_on_rings(account: &Account) {
     let mut pushes = account.pushes();
     tauri::async_runtime::spawn(async move {
-        let client = reqwest::Client::builder().timeout(RING_TIMEOUT).build();
+        let client = web::client(RING_TIMEOUT);
         let client = match client {
             Ok(client) => client,
-            Err(e) => return log::error!("ringing phones: {e}"),
+            Err(e) => return log::error!("ringing phones: {e:#}"),
         };
         loop {
             match pushes.recv().await {
@@ -535,115 +539,126 @@ pub fn run() {
     env_logger::Builder::new()
         .filter_level(log::LevelFilter::Info)
         .init();
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![
-            studio_snapshot,
-            desktop_look,
-            host,
-            join,
-            leave,
-            answer,
-            mute,
-            copy,
-            rename,
-            chat,
-            say,
-            react,
-            record,
-            choose_devices,
-            available_devices,
-            play,
-            waveform,
-            filmstrip,
-            loudness,
-            past,
-            reopen,
-            open_edit,
-            save_edit,
-            play_edit,
-            export_edit,
-            set_playing,
-            seek,
-            close_player,
-            account,
-            new_words,
-            become_person,
-            remove_device,
-            show_link_code,
-            link_device,
-            answer_link,
-            stop_linking,
-            scan_link_code,
-            show_friend_code,
-            add_friend,
-            remove_friend,
-            call_friend,
-            stop_calling,
-            answer_call,
-        ])
-        .register_asynchronous_uri_scheme_protocol("live", |ctx, request, responder| {
-            let studio = ctx.app_handle().state::<Studio>().inner().clone();
-            let path = request.uri().path().to_string();
-            let query = request.uri().query().unwrap_or_default().to_string();
-            tauri::async_runtime::spawn(async move {
-                responder.respond(picture(studio, path, query).await);
-            });
-        })
-        .setup(|app| {
-            #[cfg(target_os = "ios")]
-            phone::start();
-            let options = options(app)?;
-            let studio = tauri::async_runtime::block_on(async { Studio::new(options) });
-            app.manage(studio.clone());
-            let identity = app.path().app_data_dir()?.join(IDENTITY);
-            #[cfg(target_os = "ios")]
-            if let Err(e) = phone::keep_from_backup(&identity) {
-                log::error!("keeping the identity from backups: {e:#}");
-            }
-            let account = Account::open(identity, is_set("SPACETIME_LOCAL"));
-            follow_account(app.handle().clone(), studio.clone(), &account);
-            let_friends_in(studio.clone(), &account);
-            pass_on_rings(&account);
-            #[cfg(target_os = "android")]
-            tauri::async_runtime::spawn(phone::follow_calls(studio.clone(), account.clone()));
-            tauri::async_runtime::spawn({
-                let account = account.clone();
-                async move { account.keep_in_step().await }
-            });
-            app.manage(account);
-            #[cfg(target_os = "linux")]
-            follow_desktop(app.handle().clone());
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                let mut tick = tokio::time::interval(REFRESH);
-                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                loop {
-                    tick.tick().await;
-                    handle.emit("studio", studio.snapshot().await).ok();
-                }
-            });
-            Ok(())
-        })
-        .build(tauri::generate_context!())
-        .expect("error while building the app")
-        .run(|app, event| {
-            // The first request is the window closing; the second is ours.
-            if let RunEvent::ExitRequested {
-                code: None, api, ..
-            } = event
-            {
-                api.prevent_exit();
-                let (app, studio) = (app.clone(), app.state::<Studio>().inner().clone());
-                let account = app.state::<Account>().inner().clone();
-                tauri::async_runtime::spawn(async move {
-                    let leaving = async { tokio::join!(studio.leave(), account.close()).0 };
-                    match tokio::time::timeout(EXIT_TIMEOUT, leaving).await {
-                        Ok(Ok(())) => {}
-                        Ok(Err(e)) => log::error!("leaving: {e:#}"),
-                        Err(_) => log::error!("leaving took too long"),
-                    }
-                    app.exit(0);
-                });
+    let app = tauri::Builder::default();
+    #[cfg(desktop)]
+    let app = app.plugin(tauri_plugin_updater::Builder::new().build());
+    app.invoke_handler(tauri::generate_handler![
+        studio_snapshot,
+        desktop_look,
+        host,
+        join,
+        leave,
+        answer,
+        mute,
+        copy,
+        rename,
+        chat,
+        say,
+        react,
+        record,
+        choose_devices,
+        available_devices,
+        play,
+        waveform,
+        filmstrip,
+        loudness,
+        past,
+        reopen,
+        open_edit,
+        save_edit,
+        play_edit,
+        export_edit,
+        set_playing,
+        seek,
+        close_player,
+        account,
+        new_words,
+        become_person,
+        remove_device,
+        show_link_code,
+        link_device,
+        answer_link,
+        stop_linking,
+        scan_link_code,
+        show_friend_code,
+        add_friend,
+        remove_friend,
+        call_friend,
+        stop_calling,
+        answer_call,
+        updates::update_view,
+        updates::install_update,
+        updates::check_for_updates,
+    ])
+    .register_asynchronous_uri_scheme_protocol("live", |ctx, request, responder| {
+        let studio = ctx.app_handle().state::<Studio>().inner().clone();
+        let path = request.uri().path().to_string();
+        let query = request.uri().query().unwrap_or_default().to_string();
+        tauri::async_runtime::spawn(async move {
+            responder.respond(picture(studio, path, query).await);
+        });
+    })
+    .setup(|app| {
+        #[cfg(target_os = "ios")]
+        phone::start();
+        let options = options(app)?;
+        let studio = tauri::async_runtime::block_on(async { Studio::new(options) });
+        app.manage(studio.clone());
+        let identity = app.path().app_data_dir()?.join(IDENTITY);
+        #[cfg(target_os = "ios")]
+        if let Err(e) = phone::keep_from_backup(&identity) {
+            log::error!("keeping the identity from backups: {e:#}");
+        }
+        let account = Account::open(identity, is_set("SPACETIME_LOCAL"));
+        follow_account(app.handle().clone(), studio.clone(), &account);
+        let_friends_in(studio.clone(), &account);
+        pass_on_rings(&account);
+        #[cfg(target_os = "android")]
+        tauri::async_runtime::spawn(phone::follow_calls(studio.clone(), account.clone()));
+        tauri::async_runtime::spawn({
+            let account = account.clone();
+            async move { account.keep_in_step().await }
+        });
+        app.manage(Updates::start(
+            app.handle().clone(),
+            studio.clone(),
+            account.clone(),
+            app.path().app_config_dir()?,
+        ));
+        app.manage(account);
+        #[cfg(target_os = "linux")]
+        follow_desktop(app.handle().clone());
+        let handle = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            let mut tick = tokio::time::interval(REFRESH);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tick.tick().await;
+                handle.emit("studio", studio.snapshot().await).ok();
             }
         });
+        Ok(())
+    })
+    .build(tauri::generate_context!())
+    .expect("error while building the app")
+    .run(|app, event| {
+        // The first request is the window closing; the second is ours.
+        if let RunEvent::ExitRequested {
+            code: None, api, ..
+        } = event
+        {
+            api.prevent_exit();
+            let (app, studio) = (app.clone(), app.state::<Studio>().inner().clone());
+            let account = app.state::<Account>().inner().clone();
+            tauri::async_runtime::spawn(async move {
+                let leaving = async { tokio::join!(studio.leave(), account.close()).0 };
+                match tokio::time::timeout(EXIT_TIMEOUT, leaving).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => log::error!("leaving: {e:#}"),
+                    Err(_) => log::error!("leaving took too long"),
+                }
+                app.exit(0);
+            });
+        }
+    });
 }
