@@ -199,7 +199,23 @@ Afterwards `scripts/try-package.sh` takes the finished packages
 apart, records whole sessions with the helper inside, and opens the app. Pictures of
 it are in the run's `tried-…` artifacts.
 
-Releases are **unsigned**. macOS blocks the app until it's allowed in System Settings,
+### Updates
+
+Installed copies look at `site/updates/` on the website when they open and once a
+day, and offer what they find. To put out a new version:
+
+1. Raise `version` in `crates/spacetime-app/tauri.conf.json`. A copy only takes a
+   higher one than its own, and Android's version code comes from it too.
+2. Build and publish the release.
+3. Run `scripts/announce-update.sh <tag> <folder>` with the published files and
+   their `.sig`s, and merge what it writes. That tells everyone.
+
+Computers only accept files signed with the key in the `TAURI_SIGNING_PRIVATE_KEY`
+secret; its public half is in `tauri.conf.json`. **Without that key, installed copies can
+never update themselves again**, so keep a copy somewhere safe. Android checks the
+APK against the list and only installs one signed with the same key as before.
+
+Releases are otherwise **unsigned**. macOS blocks the app until it's allowed in System Settings,
 under Privacy & Security, and Windows shows a SmartScreen warning. Signing is a matter of
 adding the certificates as repository secrets and the corresponding steps to
 the workflow.

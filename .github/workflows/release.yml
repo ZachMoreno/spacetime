@@ -200,6 +200,9 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Installed copies only take updates signed with this.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           projectPath: crates/spacetime-app
           # Empty on a manual run, which builds the installers without releasing.
@@ -211,7 +214,7 @@ jobs:
             SmartScreen warning.
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.tauri-args }}
+          args: ${{ matrix.tauri-args }} --config tauri.release.conf.json
 
       # What people will download, without the build around it: whole sessions
       # recorded with the packaged helper, then the app itself.
@@ -234,9 +237,13 @@ jobs:
           name: spacetime-${{ matrix.slug }}
           path: |
             target/**/release/bundle/dmg/*.dmg
+            target/**/release/bundle/macos/*.app.tar.gz
+            target/**/release/bundle/macos/*.app.tar.gz.sig
             target/**/release/bundle/appimage/*.AppImage
+            target/**/release/bundle/appimage/*.AppImage.sig
             target/**/release/bundle/deb/*.deb
             target/**/release/bundle/rpm/*.rpm
             target/**/release/bundle/msi/*.msi
             target/**/release/bundle/nsis/*.exe
+            target/**/release/bundle/nsis/*.exe.sig
           if-no-files-found: warn

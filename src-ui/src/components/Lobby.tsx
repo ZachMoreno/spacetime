@@ -1,5 +1,7 @@
+import { Settings as SettingsIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { Account } from '../lib/account'
+import type { Updates } from '../lib/updates'
 import type { Devices } from '../hooks/useDevices'
 import { ME, studio, type Session, type Snapshot } from '../lib/studio'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
@@ -8,6 +10,7 @@ import { Friends } from './Friends'
 import { PastSessions } from './PastSessions'
 import { Picture } from './Picture'
 import { SaveStatus } from './SaveStatus'
+import { Settings } from './Settings'
 import { VoiceBars } from './VoiceBars'
 import { VuMeter } from './VuMeter'
 import { Waiting } from './Waiting'
@@ -22,9 +25,10 @@ function Or({ children }: { children: string }) {
   )
 }
 
-export function Lobby({ snapshot, account, waiting, devices, onReopened }: {
+export function Lobby({ snapshot, account, updates, waiting, devices, onReopened }: {
   snapshot: Snapshot
   account: Account | null
+  updates: Updates | null
   /** The session we've asked to join. */
   waiting: Session | null
   devices: Devices
@@ -37,6 +41,7 @@ export function Lobby({ snapshot, account, waiting, devices, onReopened }: {
   const [error, setError] = useState<string | null>(null)
 
   const [panel, setPanel] = useState<'devices' | 'friends' | null>(null)
+  const [settings, setSettings] = useState(false)
   const online = account?.friends.filter((f) => f.online).length ?? 0
 
   const level = snapshot.muted ? 0 : snapshot.level
@@ -145,8 +150,16 @@ export function Lobby({ snapshot, account, waiting, devices, onReopened }: {
               {account?.current && <span className="font-normal tabular-nums text-(--text)">{account.devices.length}</span>}
             </button>
           </div>
+          <div className="flex items-center justify-between text-xs">
+            <span>{updates && `Spacetime ${updates.current}`}</span>
+            <button type="button" className="tool -mr-2 flex items-center gap-1.5" onClick={() => setSettings(true)}>
+              <SettingsIcon size={14} aria-hidden />
+              Settings
+            </button>
+          </div>
         </form>}
       </div>
+      {settings && <Settings view={updates} onClose={() => setSettings(false)} />}
     </main>
   )
 }

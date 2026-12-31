@@ -14,6 +14,7 @@ pub mod gossip;
 pub mod node;
 pub mod presence;
 pub mod rpc;
+pub mod servers;
 pub mod sync;
 pub use blobs::{
     Ack, AckReader, BLOB_ALPN, BlobNode, BlobReceiver, ChunkCounts, ChunkReceiver, ChunkSender,
@@ -28,4 +29,5 @@ pub use presence::{
     PresenceTracker, TransferProgress,
 };
 pub use rpc::{Prompt, PromptResponse, RpcNode};
+pub use servers::Servers;
 pub use sync::SyncDoc;

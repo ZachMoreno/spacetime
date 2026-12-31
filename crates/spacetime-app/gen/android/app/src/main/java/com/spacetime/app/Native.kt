@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.ParcelFileDescriptor
+import androidx.core.content.FileProvider
+import java.io.File
 
 /** Where Rust and Android meet. The other half is `android.rs`, which calls these by name. */
 object Native {
@@ -49,6 +51,16 @@ object Native {
   @JvmStatic fun copy(text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     clipboard.setPrimaryClip(ClipData.newPlainText("Invite code", text))
+  }
+
+  /** Android asks before it installs anything, and first whether we may ask at all. */
+  @JvmStatic fun install(path: String) {
+    val authority = "${context.packageName}.fileprovider"
+    val file = FileProvider.getUriForFile(context, authority, File(path))
+    val install = Intent(Intent.ACTION_VIEW)
+      .setDataAndType(file, "application/vnd.android.package-archive")
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(install)
   }
 
   @JvmStatic fun inSession(yes: Boolean) {
