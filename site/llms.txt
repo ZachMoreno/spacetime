@@ -2,7 +2,7 @@
 
 > A free, open source app for recording podcasts and interviews with people anywhere. Everyone is recorded on their own device, and the files go straight to the host.
 
-Spacetime is free under the Apache 2.0 license, and still an early preview. It runs on macOS, Windows, Linux and Android, and experimentally on iPhone. Calls and recordings go directly between the people in a session, with no account and no cloud storage. Guests need the app; there is no browser version.
+Spacetime is free under the Apache 2.0 license, and still growing. It runs on macOS, Windows, Linux and Android, and experimentally on iPhone. Calls and recordings go directly between the people in a session, with no account and no cloud storage. Guests need the app; there is no browser version.
 
 ## Start here
 
