@@ -181,7 +181,7 @@
 
     // Land: bright where it's day.
     const shades = Array.from({ length: 6 }, () => new Path2D())
-    const each = R * 0.0165
+    const each = R * 0.0094
     for (const p of dots) {
       const z = p[1] * sa + (p[0] * sl + p[2] * cl) * ca
       if (z < 0.02) continue
@@ -190,7 +190,9 @@
       if (y > h + 4 || x > w + 4) continue
       const s = each * (0.35 + 0.65 * z)
       const light = clamp(dot(p, sun) * 3 + 0.35)
-      shades[Math.round(light * 5)].rect(x - s / 2, y - s / 2, s, s)
+      const shade = shades[Math.round(light * 5)]
+      shade.moveTo(x + s, y)
+      shade.arc(x, y, s, 0, 2 * Math.PI)
     }
     shades.forEach((path, i) => {
       pen.fillStyle = rgba([mix(70, 214, i / 5), mix(98, 236, i / 5), mix(118, 246, i / 5)].map(Math.round), 0.6 + 0.08 * i)
