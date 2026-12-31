@@ -161,6 +161,30 @@ fn every_frame_survives_the_round_trip_at_the_right_timing() {
     );
 }
 
+/// A camera slowing down, or a computer falling behind, mustn't make the
+/// picture run ahead of the sound.
+#[test]
+fn late_frames_are_shown_late() {
+    let (buf, sink) = collecting_sink();
+    let Some(mut encoder) = try_encoder(sink) else {
+        return;
+    };
+    // Every other one goes missing, and then nothing for two seconds.
+    let at = |i: usize| (2 * i) as f64 / FPS as f64 + if i < 30 { 0.0 } else { 2.0 };
+    for i in 0..60 {
+        let at = std::time::Duration::from_secs_f64(at(i));
+        encoder.encode_at(&synthetic_frame(i), at).unwrap();
+    }
+    encoder.finish().unwrap();
+    let d = decode(&buf.lock().unwrap(), "late");
+    assert_eq!(d.frames, 60);
+    assert!(
+        (d.last_pts_secs - at(59)).abs() < 0.1,
+        "{}",
+        d.last_pts_secs
+    );
+}
+
 #[test]
 fn a_dropped_encoder_still_finalizes_the_container() {
     let (buf, sink) = collecting_sink();
