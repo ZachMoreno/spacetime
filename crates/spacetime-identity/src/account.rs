@@ -4,6 +4,7 @@
 use crate::befriend::{self, Me, Offer};
 use crate::friends::{Friend, Friends, Named};
 use crate::identity::Identity;
+use crate::knock::{self, Visit};
 use crate::link::{Joining, LinkCode, Linking};
 use crate::list::{DeviceId, DeviceList, PersonId};
 use crate::online::Card;
@@ -12,8 +13,9 @@ use crate::sync;
 use crate::wake::{self, Address, Push, Wake};
 use crate::words::RecoveryWords;
 use anyhow::{Context, Result, ensure};
-use iroh::{Endpoint, EndpointAddr, SecretKey};
+use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use serde::Serialize;
+use spacetime_wormhole::Vouch;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -868,6 +870,29 @@ const PATIENCE: Duration = Duration::from_secs(2);
 const BUSY: &str = "another device is being linked: finish that first";
 const NOBODY: &str = "this device isn't anybody's yet";
 
+// Without what's in it, such as the key.
+impl std::fmt::Debug for Account {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Account")
+    }
+}
+
+impl Vouch for Account {
+    fn prove(&self, host: EndpointId, guest: EndpointId) -> Option<String> {
+        let known = self.0.known.borrow().clone();
+        let me = known.as_ref().map(|k| (&k.key, &k.list, &k.friends));
+        let proof = knock::prove(me, |id| self.is_open(id), Visit { host, guest });
+        proof.inspect_err(|e| log::warn!("knocking: {e:#}")).ok()
+    }
+
+    fn recognize(&self, host: EndpointId, guest: EndpointId, proof: &str) -> Option<String> {
+        let known = self.0.known.borrow().clone()?;
+        let visit = Visit { host, guest };
+        let person = knock::recognize(&known.key, &known.friends, visit, proof)?;
+        Some(person.to_string())
+    }
+}
+
 /// Whether they have a phone that can be woken.
 fn rings(friend: &Friend) -> bool {
     let mut wakes = friend.wakes.iter();
@@ -896,6 +921,10 @@ fn describe(view: &mut AccountView, identity: Option<&Identity>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spacetime_core::Chunk;
+    use spacetime_wormhole::{
+        BlobReceiver, ChunkCounts, ChunkReceiver, Hello, Node, NodeConfig, bind_endpoint,
+    };
     use tempfile::{TempDir, tempdir};
 
     thread_local! {
@@ -1014,6 +1043,67 @@ mod tests {
         zach.introduce("Zachariah").unwrap();
         assert!(zach.view().friends.is_empty());
         assert!(zach.unfriend(&z.friends[0].person).is_err());
+    }
+
+    struct NoRecordings;
+    impl ChunkReceiver for NoRecordings {
+        fn hello(&self, _: EndpointId, _: &Hello) -> Result<ChunkCounts> {
+            anyhow::bail!("not in this test")
+        }
+        fn chunk(&self, _: EndpointId, _: &str, _: &Chunk) -> Result<u64> {
+            anyhow::bail!("not in this test")
+        }
+        fn end(&self, _: EndpointId, _: &str, _: &ChunkCounts) -> Result<()> {
+            anyhow::bail!("not in this test")
+        }
+    }
+
+    async fn in_session(name: &str, host: bool, account: Option<&Account>) -> Node {
+        let cfg = NodeConfig {
+            name: name.into(),
+            on_call: Arc::new(|_| {}),
+            recordings: host.then(|| BlobReceiver(Arc::new(NoRecordings))),
+            friends: account.map(|a| Arc::new(a.clone()) as Arc<dyn Vouch>),
+        };
+        Node::spawn(bind_endpoint(true).await.unwrap(), true, cfg)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_host_knows_a_friend_from_someone_with_their_name() {
+        let ((_a, zach), (_b, ana), (_c, other)) = (laptop().await, laptop().await, laptop().await);
+        asking(&zach, &ana).await;
+        zach.answer(true);
+        until(&zach, |v| !v.friends.is_empty()).await;
+        until(&ana, |v| !v.friends.is_empty()).await;
+
+        let host = in_session("Zach", true, Some(&zach)).await;
+        let addr = host.addr().await.unwrap();
+        // One friend, someone who isn't, and an app from before there were proofs.
+        let guests = [
+            in_session("Annie", false, Some(&ana)).await,
+            in_session("Ana", false, Some(&other)).await,
+            in_session("Ana", false, None).await,
+        ];
+        for guest in &guests {
+            guest.call().join(addr.clone());
+        }
+        let everyone = async {
+            while host.call().knocks().len() < guests.len() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let everyone = tokio::time::timeout(Duration::from_secs(20), everyone);
+        everyone.await.expect("not everyone knocked");
+        let knocks = host.call().knocks();
+        let friend = |guest: &Node| {
+            let knock = knocks.iter().find(|k| k.peer == guest.id()).unwrap();
+            knock.friend.clone()
+        };
+        assert_eq!(friend(&guests[0]), ana.view().person);
+        assert_eq!((friend(&guests[1]), friend(&guests[2])), (None, None));
+        for node in guests.iter().chain([&host]) {
+            node.close().await;
+        }
     }
 
     #[tokio::test]

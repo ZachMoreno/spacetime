@@ -39,6 +39,14 @@ export interface Message {
   reactions: { emoji: string; people: string[]; mine: boolean }[]
 }
 
+export interface Knock {
+  id: string
+  /** What they call themselves, which could be anything. */
+  name: string
+  /** Which friend they've proven to be. */
+  friend: string | null
+}
+
 export interface Session {
   code: string
   hosting: boolean
@@ -47,7 +55,7 @@ export interface Session {
   /** How far a guest has got. */
   entry: { at: 'connecting' | 'denied' | 'inside' } | { at: 'waiting'; host: string }
   /** People for the host to let in or turn away, longest waiting first. */
-  knocks: { id: string; name: string }[]
+  knocks: Knock[]
   people: Person[]
   /** Your own, while there's someone to measure it with. */
   link: Link | null

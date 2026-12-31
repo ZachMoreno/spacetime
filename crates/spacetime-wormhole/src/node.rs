@@ -7,7 +7,7 @@
 //! transfer and speech never share a pipe.
 
 use crate::blobs::{BLOB_ALPN, BlobReceiver, ChunkCounts, ChunkReceiver, Hello, Recorded};
-use crate::call::{CALL_ALPN, Call, CallSink};
+use crate::call::{CALL_ALPN, Call, CallSink, Vouch};
 use crate::servers;
 use anyhow::{Context, Result, anyhow, ensure};
 use iroh::endpoint::presets;
@@ -88,6 +88,8 @@ pub struct NodeConfig {
     /// Receives recordings, from people who were let in. Only hosts have one, and
     /// only hosts can be knocked on.
     pub recordings: Option<BlobReceiver>,
+    /// Lets us and a friend recognize each other when one knocks on the other.
+    pub friends: Option<Arc<dyn Vouch>>,
 }
 
 /// Recordings from people who were let in, and nobody else's.
@@ -137,6 +139,7 @@ impl Node {
             endpoint.clone(),
             cfg.name,
             cfg.recordings.is_some(),
+            cfg.friends,
             cfg.on_call,
         );
         let mut router = Router::builder(endpoint.clone()).accept(CALL_ALPN, call.clone());

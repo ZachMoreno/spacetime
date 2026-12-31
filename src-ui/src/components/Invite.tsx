@@ -1,7 +1,8 @@
-import { Check, Copy } from 'lucide-react'
+import { BadgeCheck, Check, Copy, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTry } from '../hooks/useTry'
 import { account as you, type Account } from '../lib/account'
+import { whoKnocks } from '../lib/knocks'
 import { studio, type Session } from '../lib/studio'
 import { Avatar } from './Avatar'
 
@@ -100,20 +101,39 @@ export function Invite({ session, account }: { session: Session; account: Accoun
         <section className="flex flex-col gap-4" aria-label="Waiting to join">
           <h2 className="m-0! text-xs! font-normal! tracking-normal! text-(--text)!">Waiting to join</h2>
           <ul className="flex flex-col gap-4">
-            {knocks.map((k) => (
-              <li key={k.id} className="flex items-center gap-2">
-                <Avatar name={k.name} picture={null} level={0} away />
-                <p className="flex-1 min-w-0 text-sm font-medium text-(--text-h) wrap-anywhere line-clamp-2" title={k.name}>
-                  {k.name || 'Someone'}
-                </p>
-                <button className="btn h-9 px-3!" aria-label={`Turn ${k.name} away`} onClick={() => answer(k.id, false)}>
-                  Deny
-                </button>
-                <button className="btn btn-primary h-9 px-3!" aria-label={`Let ${k.name} in`} onClick={() => answer(k.id, true)}>
-                  Admit
-                </button>
-              </li>
-            ))}
+            {knocks.map((k) => {
+              const { name, friend, alias, like } = whoKnocks(k, account?.friends ?? [])
+              return (
+                <li key={k.id} className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <Avatar name={name} picture={null} level={0} away />
+                    <p className="flex-1 min-w-0 text-sm font-medium text-(--text-h) wrap-anywhere line-clamp-2" title={name}>
+                      {name}
+                    </p>
+                    <button className="btn h-9 px-3!" aria-label={`Turn ${name} away`} onClick={() => answer(k.id, false)}>
+                      Deny
+                    </button>
+                    <button className="btn btn-primary h-9 px-3!" aria-label={`Let ${name} in`} onClick={() => answer(k.id, true)}>
+                      Admit
+                    </button>
+                  </div>
+                  {friend && (
+                    <p className="flex gap-1.5 text-xs text-green-600 dark:text-green-500 wrap-anywhere">
+                      <BadgeCheck size={14} className="shrink-0 mt-px" aria-hidden />
+                      Confirmed: your friend{alias && `, here as “${alias}”`}
+                    </p>
+                  )}
+                  {like && (
+                    <p className="flex gap-1.5 text-xs text-amber-500 wrap-anywhere">
+                      <TriangleAlert size={14} className="shrink-0 mt-px" aria-hidden />
+                      {friend
+                        ? `You have another friend called ${like}. This isn’t them.`
+                        : `Not confirmed as your friend ${like}. Anyone can use that name.`}
+                    </p>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         </section>
       )}

@@ -5,6 +5,7 @@
 //! - [`identity`]: what one device keeps, and what it can do with it.
 //! - [`link`]: making another device yours.
 //! - [`friends`], [`befriend`] and [`online`]: other people.
+//! - [`knock`]: being recognized at a friend's door, and nowhere else.
 //! - [`wake`]: ringing a phone on which Spacetime isn't open.
 //! - [`sync`]: telling each other about changes to the list.
 //! - [`qr`]: link codes as pictures.
@@ -14,6 +15,7 @@ pub mod account;
 mod befriend;
 mod friends;
 pub mod identity;
+mod knock;
 pub mod link;
 pub mod list;
 mod online;

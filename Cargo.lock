@@ -6594,6 +6594,7 @@ dependencies = [
  "rqrr",
  "serde",
  "serde_json",
+ "spacetime-core",
  "spacetime-wormhole",
  "tempfile",
  "tokio",

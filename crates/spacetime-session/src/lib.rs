@@ -30,7 +30,7 @@ use spacetime_record::{
 };
 use spacetime_wormhole::{
     CallEvent, ChatItem, DeviceInfo, EndpointAddr, EndpointId, Node, NodeConfig, PresenceState,
-    TransferProgress, bind_endpoint, clean_name,
+    TransferProgress, Vouch, bind_endpoint, clean_name,
 };
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, RandomState};
@@ -92,6 +92,8 @@ pub struct Options {
     pub local: bool,
     /// Use a generated tone and test pattern instead of real devices.
     pub synthetic: bool,
+    /// Recognizes friends who knock, and us when we do.
+    pub friends: Option<Arc<dyn Vouch>>,
 }
 
 /// Which camera to use.
@@ -188,7 +190,10 @@ pub enum Entry {
 #[derive(Clone, Debug, Serialize)]
 pub struct KnockView {
     pub id: String,
+    /// What they call themselves, which could be anything.
     pub name: String,
+    /// Which friend they've proven to be.
+    pub friend: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -519,6 +524,7 @@ impl Studio {
                 name: name.clone(),
                 on_call,
                 recordings,
+                friends: options.friends.clone(),
             },
         );
         let _ = call.set(node.call().clone());
@@ -1075,6 +1081,7 @@ impl Session {
                 .map(|k| KnockView {
                     id: k.peer.to_string(),
                     name: k.name,
+                    friend: k.friend,
                 })
                 .collect(),
             people,
