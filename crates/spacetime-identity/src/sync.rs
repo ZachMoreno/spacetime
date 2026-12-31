@@ -18,7 +18,7 @@ use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use spacetime_wormhole::bind_relayed;
+use spacetime_wormhole::{Servers, bind_relayed};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -61,6 +61,7 @@ pub(crate) async fn run(account: &Account, local: bool) {
     // know it.
     let mut left = BTreeSet::new();
     let mut before: Option<Known> = None;
+    let mut servers = Servers::watch();
     loop {
         // Only a device that is on its own list has anything to say or hear.
         let Ok(Some(me)) = known
@@ -72,6 +73,7 @@ pub(crate) async fn run(account: &Account, local: bool) {
         };
         // From here on, so that nobody who leaves while this connects is missed.
         before.get_or_insert_with(|| me.clone());
+        servers.mark_unchanged();
         let bound = bind_relayed(
             me.key.clone(),
             vec![ALPN.to_vec(), online::ALPN.to_vec()],
@@ -117,14 +119,19 @@ pub(crate) async fn run(account: &Account, local: bool) {
                     tries = 0;
                     continue;
                 }
+                // On the network again, by way of the new ones.
+                Ok(()) = servers.changed() => break,
             };
             // Again on a change, or after a while.
             let last = AGAIN.len() - 1;
             let wait = AGAIN[if reached_all { last } else { tries.min(last) }];
-            match timeout(wait, known.changed()).await {
-                Ok(Ok(())) => tries = 0,
-                Ok(Err(_)) => break,
-                Err(_) => tries += 1,
+            tokio::select! {
+                changed = timeout(wait, known.changed()) => match changed {
+                    Ok(Ok(())) => tries = 0,
+                    Ok(Err(_)) => break,
+                    Err(_) => tries += 1,
+                },
+                Ok(()) = servers.changed() => break,
             }
         }
         answering.shutdown().await;

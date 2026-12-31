@@ -8,6 +8,7 @@
 
 use crate::blobs::{BLOB_ALPN, BlobReceiver, ChunkCounts, ChunkReceiver, Hello, Recorded};
 use crate::call::{CALL_ALPN, Call, CallSink};
+use crate::servers;
 use anyhow::{Context, Result, anyhow, ensure};
 use iroh::endpoint::presets;
 use iroh::protocol::Router;
@@ -20,7 +21,7 @@ use std::time::Duration;
 /// How long to wait for a relay before carrying on with direct paths only.
 const ONLINE_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Bind an endpoint that is reachable from anywhere (n0 relay + discovery), or
+/// Bind an endpoint that is reachable from anywhere, or
 /// with `local` only from this machine, for tests.
 pub async fn bind_endpoint(local: bool) -> Result<Endpoint> {
     bind_endpoint_as(SecretKey::generate(), Vec::new(), local).await
@@ -36,7 +37,7 @@ pub async fn bind_endpoint_as(
     let builder = if local {
         Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled)
     } else {
-        Endpoint::builder(presets::N0)
+        servers::builder()
     };
     builder
         .secret_key(key)
@@ -53,7 +54,7 @@ pub async fn bind_relayed(key: SecretKey, alpns: Vec<Vec<u8>>, local: bool) -> R
     if local {
         return bind_endpoint_as(key, alpns, true).await;
     }
-    Endpoint::builder(presets::N0)
+    servers::builder()
         .clear_ip_transports()
         .secret_key(key)
         .alpns(alpns)

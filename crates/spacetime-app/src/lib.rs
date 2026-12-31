@@ -4,6 +4,7 @@
 //! carrying a whole [`Snapshot`], so the UI never has to piece together what
 //! happened from fragments. Live pictures are fetched from the `live:` scheme.
 
+use servers::ServerChoice;
 use spacetime_identity::{Account, AccountView, RecoveryWords, qr};
 #[cfg(desktop)]
 use spacetime_session::locate_helper;
@@ -17,6 +18,7 @@ use tauri::{Emitter, Manager, RunEvent, State};
 use tokio::sync::broadcast::error::RecvError;
 use updates::Updates;
 
+mod servers;
 mod updates;
 mod web;
 
@@ -48,8 +50,6 @@ const PICTURE_WAIT: Duration = Duration::from_millis(if cfg!(target_os = "androi
 
 /// Where the identity is kept, within the app's own files.
 const IDENTITY: &str = "identity";
-/// What passes rings on to phones. See `relay/`.
-const RING_URL: &str = "https://us-central1-spacetime-da5c3.cloudfunctions.net/ring";
 const RING_TIMEOUT: Duration = Duration::from_secs(10);
 
 type Reply<T = ()> = Result<T, String>;
@@ -400,7 +400,7 @@ async fn take_call(studio: &Studio, account: &Account, call: &str, name: Option<
 }
 
 /// Have phones rung that Spacetime isn't open on.
-fn pass_on_rings(account: &Account) {
+fn pass_on_rings(app: tauri::AppHandle, account: &Account) {
     let mut pushes = account.pushes();
     tauri::async_runtime::spawn(async move {
         let client = web::client(RING_TIMEOUT);
@@ -411,7 +411,10 @@ fn pass_on_rings(account: &Account) {
         loop {
             match pushes.recv().await {
                 Ok(push) => {
-                    let asked = client.post(RING_URL).json(&push).send();
+                    let asked = client
+                        .post(app.state::<ServerChoice>().ring())
+                        .json(&push)
+                        .send();
                     tauri::async_runtime::spawn(async move {
                         let done = asked.await.and_then(|r| r.error_for_status());
                         // Without the address, which it may otherwise name.
@@ -589,6 +592,8 @@ pub fn run() {
         updates::update_view,
         updates::install_update,
         updates::check_for_updates,
+        servers::servers,
+        servers::choose_servers,
     ])
     .register_asynchronous_uri_scheme_protocol("live", |ctx, request, responder| {
         let studio = ctx.app_handle().state::<Studio>().inner().clone();
@@ -601,6 +606,7 @@ pub fn run() {
     .setup(|app| {
         #[cfg(target_os = "ios")]
         phone::start();
+        app.manage(ServerChoice::open(&app.path().app_config_dir()?));
         let options = options(app)?;
         let studio = tauri::async_runtime::block_on(async { Studio::new(options) });
         app.manage(studio.clone());
@@ -612,7 +618,7 @@ pub fn run() {
         let account = Account::open(identity, is_set("SPACETIME_LOCAL"));
         follow_account(app.handle().clone(), studio.clone(), &account);
         let_friends_in(studio.clone(), &account);
-        pass_on_rings(&account);
+        pass_on_rings(app.handle().clone(), &account);
         #[cfg(target_os = "android")]
         tauri::async_runtime::spawn(phone::follow_calls(studio.clone(), account.clone()));
         tauri::async_runtime::spawn({
