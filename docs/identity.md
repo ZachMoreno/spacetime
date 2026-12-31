@@ -115,32 +115,36 @@ log it. Google sees the network address of whoever claims or asks.
 
 ## Your profile is a page
 
-A profile is two files on your devices:
+Built, except for Top 8. It's under Friends, as Your page. A profile is two files on
+your devices, in `identity/page` where the app keeps its data:
 
-- **`profile.json`**: name, picture, status line, links and Top 8. The app needs
-  these itself, for calls, requests and lists.
+- **`profile.json`**: picture, status, a few words about you, links, and who sees it.
+  Top 8 will be in it too. Your name is the one friends already know.
 - **`profile.html`**: how your page looks. It's yours to change however you like,
-  with HTML and CSS. `{{name}}`, `{{picture}}`, `{{status}}`, `{{links}}` and
-  `{{top8}}` are filled in from the first file.
+  with HTML and CSS. `{{name}}`, `{{picture}}`, `{{status}}`, `{{about}}` and
+  `{{links}}` are filled in, and so will be `{{top8}}`. Until you choose something
+  else there is no such file, and everyone sees the page that comes with the app.
 
-Everyone starts with a good-looking page and never has to see the HTML. A few
-other starting points come with the app. Whoever wants to can edit the file, in the
-app or in their own editor, with the page updating as they save.
+Everyone starts with a good-looking page and never has to see the HTML. Two other
+starting points come with the app. Whoever wants to can edit the file, in the app or
+in their own editor, with the page updating as they save.
 
-A friend's page is somebody else's code running in your app, so it is boxed in:
+A friend's page is somebody else's code showing in your app, so it is boxed in:
 
-- No scripts. HTML and CSS only, which includes animations.
+- No scripts. HTML and CSS only, which includes animations. The frame's own rules
+  forbid every script, and whatever could hold one is taken out before it's shown.
 - No network. Pictures and fonts are inside the file. Otherwise a page could tell
-  its owner who opened it, when, and from which address.
+  its owner who opened it, when, and from which address. That includes looking up
+  where a link leads before anyone presses it, so links have no address in the page.
 - It can't reach the app, your files, camera or microphone.
 - Links open in your browser, after showing where they lead.
-- The app draws the bar with the name and handle, outside the page, so a page
-  can't pass for someone else's or for the app itself.
-- At most 2 MB. Sound plays only if you press play.
+- The app draws the bar with the name, outside the page, so a page can't pass for
+  someone else's or for the app itself.
+- At most 2 MB, and 512 KB for the picture. Sound plays only if you press play.
 
-Both files are signed and numbered together, so nobody can fake them and an older
-copy never replaces a newer one. If two of your devices changed the same file, the
-later edit wins.
+Both files count as one, which says when it was last changed, and the latest wins on
+all your devices. They aren't signed: a page only ever comes straight from one of the
+person's own devices, over a connection that proves which device it is.
 
 ## Who sees your profile
 
@@ -151,16 +155,17 @@ never stored in the directory.
 | --- | --- |
 | Only me | Nobody else. Friends see your name and handle. |
 | Friends (to begin with) | People you've approved. |
-| Friends and people I ask | Also whoever you send a friend request to, so they know who's asking. |
+| Friends and people I ask (with handles) | Also whoever you send a friend request to, so they know who's asking. |
 
-Top 8 and online status each have their own switch: friends, or only me. Both
+Top 8 and online status will each have their own switch: friends, or only me. Both
 begin as friends.
 
 There is no "everyone". A profile anyone could open would show which handles exist.
 
 Being in someone's Top 8 shows their friends your name, so you can choose not to
 appear in other people's. The setting follows you to all your devices. Making it
-stricter stops new copies at once, but can't take back what a friend has seen.
+stricter stops new copies at once. Friends' apps let go of theirs the next time they
+hear from you, but that can't take back what a friend has seen.
 
 ## Recovering with only the twelve words
 

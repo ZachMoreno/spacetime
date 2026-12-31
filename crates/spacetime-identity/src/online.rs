@@ -9,6 +9,7 @@
 use crate::account::{Account, Answer, CallState, Calling, Known};
 use crate::friends::Named;
 use crate::list::{DeviceId, DeviceList, PersonId};
+use crate::profile::{Edition, Offered};
 use crate::sync::{AGAIN, EXCHANGE, address, read, write};
 use crate::wake::Wakes;
 use anyhow::{Context, Result, bail};
@@ -16,7 +17,9 @@ use iroh::Endpoint;
 use iroh::endpoint::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::timeout;
 
@@ -29,12 +32,15 @@ pub(crate) struct Card {
     pub list: DeviceList,
     /// Of the devices on it that can be rung while closed.
     pub wakes: Wakes,
+    /// Their page. Versions without any don't say.
+    #[serde(default)]
+    pub page: Option<Offered>,
 }
 
 #[derive(Serialize, Deserialize)]
 enum Message {
     /// Who I am. Always the first.
-    Greeting(Card),
+    Greeting(Box<Card>),
     /// Come to the session with this `code`.
     Ring { call: String, code: String },
     /// Someone answered on another device, or the caller gave up.
@@ -42,6 +48,9 @@ enum Message {
     /// They're coming, as this guest of the session's, or not at all.
     Answer { call: String, guest: Option<String> },
 }
+
+/// For a page, which over a slow relay is a lot to send.
+pub(crate) const PAGE: Duration = Duration::from_secs(180);
 
 /// Keep trying every friend's devices, until dropped.
 pub(crate) async fn run(account: Account, endpoint: Endpoint) {
@@ -105,7 +114,8 @@ pub(crate) async fn hold(account: &Account, conn: Connection, dialed: bool) -> R
         let now = known.borrow_and_update().clone();
         greet(&conn, now, &mut said).await?;
     }
-    let person = timeout(EXCHANGE, meet(account, &conn)).await;
+    let offered = watch::Sender::new(None);
+    let person = timeout(EXCHANGE, meet(account, &conn, &offered)).await;
     let person = person.context("they said nothing")??;
     let _open = account.opened(from, person);
     if !dialed {
@@ -117,7 +127,7 @@ pub(crate) async fn hold(account: &Account, conn: Connection, dialed: bool) -> R
     // half heard.
     let hearing = async {
         loop {
-            hear(account, &conn).await?;
+            hear(account, &conn, &offered).await?;
         }
     };
     let telling = async {
@@ -158,12 +168,75 @@ pub(crate) async fn hold(account: &Account, conn: Connection, dialed: bool) -> R
     let ended = tokio::select! {
         ended = hearing => ended,
         ended = telling => ended,
+        never = answer_for_page(account, &conn, person) => never,
+        never = ask_for_page(account, &conn, person, offered.subscribe()) => never,
     };
     // However it closed, they were online until then.
     if conn.close_reason().is_some() {
         return Ok(());
     }
     ended
+}
+
+/// Send our page to a friend whenever they ask.
+async fn answer_for_page<T>(account: &Account, conn: &Connection, person: PersonId) -> T {
+    let known = account.known();
+    while let Ok((mut send, _)) = conn.accept_bi().await {
+        let shown = known.borrow().as_ref().is_some_and(|k| {
+            let friend = k.friends.get(person);
+            k.page.shown && friend.is_some_and(|f| f.list.contains(conn.remote_id()))
+        });
+        let Some(page) = account.page_to_send().filter(|p| shown && p.is_shown()) else {
+            continue;
+        };
+        let sent = async {
+            write(&mut send, &page).await?;
+            send.finish()?;
+            anyhow::Ok(())
+        };
+        match timeout(PAGE, sent).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => log::debug!("sending a friend our page: {e:#}"),
+            Err(_) => log::debug!("sending a friend our page took too long"),
+        }
+    }
+    // The rest notices that it's closed.
+    std::future::pending().await
+}
+
+/// Ask for a friend's page whenever they offer a newer one.
+async fn ask_for_page<T>(
+    account: &Account,
+    conn: &Connection,
+    person: PersonId,
+    mut offered: watch::Receiver<Option<Offered>>,
+) -> T {
+    loop {
+        let offer = offered.borrow_and_update().clone();
+        if let Some(offer) = offer.filter(|o| account.wants_page(person, o)) {
+            let asked = async {
+                if !offer.shown {
+                    let (stamp, profile) = (offer.stamp, None);
+                    return Ok(Edition { stamp, profile });
+                }
+                let (mut send, mut recv) = conn.open_bi().await?;
+                // They hear of a stream once there's something in it.
+                send.write_all(&[0]).await?;
+                send.finish()?;
+                read::<Edition>(&mut recv).await
+            };
+            let kept = match timeout(PAGE, asked).await {
+                Ok(copy) => copy.and_then(|c| account.keep_page(person, c)),
+                Err(e) => Err(e.into()),
+            };
+            if let Err(e) = kept {
+                log::debug!("a friend's page: {e:#}");
+            }
+        }
+        if offered.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
 }
 
 async fn say(conn: &Connection, message: &Message) -> Result<()> {
@@ -185,38 +258,54 @@ async fn greet(conn: &Connection, known: Option<Known>, said: &mut Option<Card>)
         named: known.friends.me,
         list: known.list,
         wakes,
+        page: Some(known.page),
     };
     if said.as_ref() != Some(&now) {
-        say(conn, &Message::Greeting(now.clone())).await?;
+        say(conn, &Message::Greeting(Box::new(now.clone()))).await?;
         *said = Some(now);
     }
     Ok(())
 }
 
 /// The first thing they say. An error if they aren't a friend.
-async fn meet(account: &Account, conn: &Connection) -> Result<PersonId> {
+async fn meet(
+    account: &Account,
+    conn: &Connection,
+    offered: &watch::Sender<Option<Offered>>,
+) -> Result<PersonId> {
     let mut recv = conn.accept_uni().await?;
     let Message::Greeting(card) = read(&mut recv).await? else {
         bail!("they didn't say who they are");
     };
-    known_as(account, conn, &card)
+    known_as(account, conn, &card, offered)
 }
 
-fn known_as(account: &Account, conn: &Connection, card: &Card) -> Result<PersonId> {
+fn known_as(
+    account: &Account,
+    conn: &Connection,
+    card: &Card,
+    offered: &watch::Sender<Option<Offered>>,
+) -> Result<PersonId> {
     let person = account.heard_from_friend(conn.remote_id(), card);
     if person.is_none() {
         conn.close(0u32.into(), b"");
+    } else {
+        offered.send_replace(card.page.clone());
     }
     person.context("not a friend's device")
 }
 
 /// The next thing a friend says.
-async fn hear(account: &Account, conn: &Connection) -> Result<()> {
+async fn hear(
+    account: &Account,
+    conn: &Connection,
+    offered: &watch::Sender<Option<Offered>>,
+) -> Result<()> {
     let mut recv = conn.accept_uni().await?;
     let from = conn.remote_id();
     match read(&mut recv).await? {
         Message::Greeting(card) => {
-            known_as(account, conn, &card)?;
+            known_as(account, conn, &card, offered)?;
         }
         Message::Ring { call, code } => account.rung(from, call, code),
         Message::StopRinging { call } => account.stopped_ringing(from, &call),

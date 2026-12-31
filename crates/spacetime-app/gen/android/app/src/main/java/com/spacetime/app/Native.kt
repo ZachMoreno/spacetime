@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
 import java.io.File
@@ -61,6 +62,12 @@ object Native {
       .setDataAndType(file, "application/vnd.android.package-archive")
       .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     context.startActivity(install)
+  }
+
+  /** Open a link in the browser. */
+  @JvmStatic fun open(url: String) {
+    val open = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(open)
   }
 
   @JvmStatic fun inSession(yes: Boolean) {

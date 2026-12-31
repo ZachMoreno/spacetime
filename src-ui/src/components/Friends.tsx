@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { account, type Account, type Friend, type Linking } from '../lib/account'
 import { useTry, type Trier } from '../hooks/useTry'
 import { Close, sentence } from '../lib/steps'
+import { FriendsPage } from './FriendsPage'
 import { CodeToShow, Finder, Step } from './Steps'
 
 /** The two of them, from finding each other to being friends. */
@@ -79,6 +80,7 @@ export function Online({ friend }: { friend: Friend }) {
 
 function FriendRow({ friend, name, trier }: { friend: Friend; name: string; trier: Trier }) {
   const [asking, setAsking] = useState(false)
+  const [looking, setLooking] = useState(false)
   return (
     <li className="flex flex-col gap-2 py-3">
       <div className="flex items-center gap-2">
@@ -88,6 +90,11 @@ function FriendRow({ friend, name, trier }: { friend: Friend; name: string; trie
         </div>
         {!asking && (
           <>
+            {friend.page && (
+              <button type="button" className="tool" aria-label={`See ${friend.name}’s page`} onClick={() => setLooking(true)}>
+                Page
+              </button>
+            )}
             <button type="button" className="tool" aria-label={`Remove ${friend.name}`} onClick={() => setAsking(true)}>
               Remove
             </button>
@@ -103,6 +110,7 @@ function FriendRow({ friend, name, trier }: { friend: Friend; name: string; trie
           </>
         )}
       </div>
+      {looking && <FriendsPage friend={friend} onClose={() => setLooking(false)} />}
       {asking && (
         <div role="alertdialog" aria-label={`Remove ${friend.name}`} className="flex flex-col gap-2">
           <p className="text-sm">
@@ -126,13 +134,14 @@ function FriendRow({ friend, name, trier }: { friend: Friend; name: string; trie
 }
 
 /** Everyone this person knows, in place of the lobby's form. */
-export function Friends({ view, name, cameraOn, onDevices, onClose }: {
+export function Friends({ view, name, cameraOn, onDevices, onPage, onClose }: {
   view: Account
   /** What to be called. */
   name: string
   cameraOn: boolean
   /** Become someone first. */
   onDevices: () => void
+  onPage: () => void
   onClose: () => void
 }) {
   const [finding, setFinding] = useState(false)
@@ -197,6 +206,7 @@ export function Friends({ view, name, cameraOn, onDevices, onClose }: {
         <button type="button" className="btn" disabled={!name.trim()} onClick={() => setFinding(true)}>
           Enter a friend’s code
         </button>
+        <button type="button" className="btn" onClick={onPage}>Your page</button>
       </Step>
     )
   }

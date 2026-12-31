@@ -14,6 +14,7 @@ import { Settings } from './Settings'
 import { VoiceBars } from './VoiceBars'
 import { VuMeter } from './VuMeter'
 import { Waiting } from './Waiting'
+import { YourPage } from './YourPage'
 
 function Or({ children }: { children: string }) {
   return (
@@ -40,7 +41,7 @@ export function Lobby({ snapshot, account, updates, waiting, devices, onReopened
   const [busy, setBusy] = useState<'host' | 'join' | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const [panel, setPanel] = useState<'devices' | 'friends' | null>(null)
+  const [panel, setPanel] = useState<'devices' | 'friends' | 'page' | null>(null)
   const [settings, setSettings] = useState(false)
   const online = account?.friends.filter((f) => f.online).length ?? 0
 
@@ -58,6 +59,10 @@ export function Lobby({ snapshot, account, updates, waiting, devices, onReopened
       setBusy(null)
     }
   }
+
+  if (panel === 'page' && account?.current && !waiting) return (
+    <YourPage version={account.page} name={name} onClose={() => setPanel('friends')} />
+  )
 
   return (
     <main className="flex-1 min-h-0 overflow-auto p-3" data-tauri-drag-region>
@@ -89,6 +94,7 @@ export function Lobby({ snapshot, account, updates, waiting, devices, onReopened
             name={name}
             cameraOn={snapshot.camera_on}
             onDevices={() => setPanel('devices')}
+            onPage={() => setPanel('page')}
             onClose={() => setPanel(null)}
           />
         ) : <form
