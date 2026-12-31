@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="features.css">
 <style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
 <script src="../draw.js" defer></script>
+<script src="../globe.js" defer></script>
 <script src="../blake3.js" defer></script>
 <script src="toys.js" defer></script>
 <script src="pages.js" defer></script>
@@ -54,18 +55,14 @@
 <a class="next" href="direct.html"><span>Next</span><b>A call with nobody in the middle</b><canvas data-toy="direct" aria-hidden="true"></canvas></a>
 
 <footer>
-  <h2>Go on, say something.</h2>
-  <nav class="exits" aria-label="More">
-    <div><h3>Look around</h3><ul><li><a href="../">Home</a></li><li><a href="./">All features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul></div>
-    <div><h3>Play with</h3><ul><li><a href="ringing.html">A ringing phone</a></li><li><a href="crash.html">A power cut</a></li><li><a href="timeline.html">The timeline</a></li><li><a href="green-room.html">The front door</a></li></ul></div>
-    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
-    <a class="button" href="../#get">Download Spacetime</a>
-  </nav>
-  <canvas id="mouth" aria-hidden="true"></canvas>
-  <div class="colophon">
-    <p>This page sets no cookies and loads nothing from anyone else.</p>
-    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  <canvas id="mouth" role="img" aria-label="The Earth as it is right now, day and night. A call goes from roughly where you are to a city far away, and the two of you end up side by side."></canvas>
+  <div class="hail">
+    <h2>Nobody’s far away.</h2>
+    <p id="apart">Press a city to call it.</p>
+    <div class="hail-foot"><a class="button" href="../#get">Download</a><button class="button quiet" id="someone" type="button">Call someone else</button></div>
   </div>
+  <nav class="exits" aria-label="More"><ul><li><a href="../">Home</a></li><li><a href="./">Features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></nav>
+  <p class="colophon">This page sets no cookies and loads nothing from anyone else.</p>
 </footer>
 </body>
 </html>
