@@ -3,12 +3,13 @@
 
 use crate::CodecError as Error;
 use openh264::OpenH264API;
-use openh264::decoder::Decoder;
+use openh264::decoder::{DecodeOptions, DecodedYUV, Decoder, Flush};
 use openh264::encoder::{
     BitRate, Encoder, EncoderConfig, FrameRate, FrameType, IntraFramePeriod, RateControlMode,
     UsageType,
 };
 use openh264::formats::{YUVSlices, YUVSource};
+use std::collections::VecDeque;
 
 /// Largest preview edge accepted from anyone.
 const MAX_EDGE: usize = 1920;
@@ -202,9 +203,19 @@ pub struct Look {
 
 /// Decodes recorded video for playback. Unlike [`VideoReceiver`] it is told
 /// which pictures are wanted, as seeking passes many that aren't.
+///
+/// Some encoders, Apple's among them, number pictures so that this one can't tell
+/// whether an earlier one is still to come. It holds each back until it has the
+/// next. Asking for it sooner makes OpenH264 lose track of the memory it was in,
+/// and fail a few pictures later, so that's left for [`finish`](Self::finish).
 pub struct FilmDecoder {
     decoder: Decoder,
+    /// What the pictures inside are called, in the order they'll come out.
+    inside: VecDeque<usize>,
 }
+
+/// A picture that came out: what it's called, and as a JPEG if it was wanted.
+pub type Shown = (usize, Option<Vec<u8>>);
 
 /// Largest recorded edge played.
 const MAX_FILM_EDGE: usize = 4096;
@@ -215,26 +226,69 @@ impl FilmDecoder {
     pub fn new() -> Result<Self, Error> {
         Ok(Self {
             decoder: Decoder::new().map_err(err)?,
+            inside: VecDeque::new(),
         })
     }
 
-    /// Decode one frame, and draw it as a JPEG if `look` says how.
-    pub fn decode(&mut self, annex_b: &[u8], look: Option<Look>) -> Result<Option<Vec<u8>>, Error> {
-        let decoded = self.decoder.decode(annex_b).map_err(err)?;
-        let (Some(yuv), Some(look)) = (decoded, look) else {
+    /// Forget what's inside, to begin elsewhere at a keyframe.
+    pub fn restart(&mut self) -> Result<(), Error> {
+        if !self.inside.is_empty() {
+            *self = Self::new()?;
+        }
+        Ok(())
+    }
+
+    /// Decode the frame called `name`. What comes out may be an earlier one, and
+    /// is drawn if `look` says how.
+    pub fn decode(
+        &mut self,
+        name: usize,
+        annex_b: &[u8],
+        look: impl FnOnce(usize) -> Option<Look>,
+    ) -> Result<Option<Shown>, Error> {
+        let wait = DecodeOptions::new().flush_after_decode(Flush::NoFlush);
+        self.inside.push_back(name);
+        let decoded = self.decoder.decode_with_options(annex_b, wait);
+        let Some(yuv) = decoded.map_err(err)? else {
             return Ok(None);
         };
+        let name = self.inside.pop_front().unwrap_or(name);
+        let jpeg = look(name).map(|look| Self::draw(&yuv, look)).transpose()?;
+        Ok(Some((name, jpeg)))
+    }
+
+    /// The last picture, when no more frames will come. The next to be decoded
+    /// must be a keyframe.
+    pub fn finish(
+        &mut self,
+        look: impl FnOnce(usize) -> Option<Look>,
+    ) -> Result<Option<Shown>, Error> {
+        let Some(name) = self.inside.pop_back() else {
+            return Ok(None);
+        };
+        let left = self.decoder.flush_remaining().map_err(err)?;
+        let shown = match (left.last(), look(name)) {
+            (Some(yuv), Some(look)) => Some((name, Some(Self::draw(yuv, look)?))),
+            (Some(_), None) => Some((name, None)),
+            (None, _) => None,
+        };
+        drop(left);
+        *self = Self::new()?;
+        Ok(shown)
+    }
+
+    fn draw(yuv: &DecodedYUV<'_>, look: Look) -> Result<Vec<u8>, Error> {
         let (w, h) = yuv.dimensions();
         if !(2..=MAX_FILM_EDGE).contains(&w) || !(2..=MAX_FILM_EDGE).contains(&h) {
             return Err(Error::Codec(format!("{w}x{h} video")));
         }
         let planes = (yuv.y(), yuv.u(), yuv.v());
         let (rgb, w, h) = draw(planes, yuv.strides(), (w, h), look, SHOWN_EDGE);
-        jpeg(&rgb, w, h).map(Some)
+        jpeg(&rgb, w, h)
     }
 
     /// Decode a keyframe to a small RGB picture that fills `size`, losing
-    /// whatever sticks out at the sides.
+    /// whatever sticks out at the sides. For a new decoder only.
     pub fn thumbnail(
         &mut self,
         annex_b: &[u8],
