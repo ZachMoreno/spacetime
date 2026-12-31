@@ -354,7 +354,7 @@ async fn editing_what_was_recorded() {
     for lane in &editor.lanes {
         let after = lane.ends - hana.ends;
         assert!((-1.0..1.0 + lag).contains(&after), "{lag}: {editor:#?}");
-        assert_eq!(lane.video.is_some(), encoder().is_some());
+        assert_eq!(lane.video.is_some(), encoder().is_some(), "{editor:#?}");
     }
 
     // Hana alone, then only the end of Ben, moved to follow her.
@@ -363,11 +363,14 @@ async fn editing_what_was_recorded() {
         clip.span = spacetime_session::Span { at, from, to };
         clip
     };
-    // A busy computer can't be relied on to end both at once.
+    // A busy computer can't be relied on to have the camera going at once,
+    let video = hana.video.as_ref().map_or(0.0, |t| t.starts);
+    let from = (video + 0.2).max(0.6);
+    // nor to end both together.
     let ends = [&bens.sound, &bens.video].into_iter().flatten();
     let end = ends.map(|t| t.starts + t.seconds).fold(f64::MAX, f64::min) - 0.2;
     let edit = Edit {
-        clips: vec![clip(0, 0.0, 0.6, 1.6), clip(2, 1.5, end - 0.5, end)],
+        clips: vec![clip(0, 0.0, from, from + 1.0), clip(2, 1.5, end - 0.5, end)],
         muted: Vec::new(),
     };
     host.save_edit(1, edit.clone()).await.unwrap();
