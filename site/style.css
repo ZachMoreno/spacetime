@@ -122,22 +122,46 @@ h1 span { position: absolute; will-change: transform; }
 
 .get { padding: clamp(100px, 13vw, 210px) var(--edge) clamp(80px, 9vw, 140px); }
 .get-head p { margin-top: 24px; }
-.ways { margin-top: clamp(48px, 6vw, 90px); }
+.kind { margin-top: clamp(56px, 7vw, 110px); color: var(--ember); font-size: clamp(1.3rem, 1.9vw, 1.9rem); }
+.ways { margin-top: 18px; }
 .way { display: grid; grid-template-columns: 1.1fr 1.3fr 9.5em; gap: 8px 40px; align-items: center; padding: clamp(24px, 3vw, 44px) 0; border-top: 1px solid var(--line); text-decoration: none; transition: padding 260ms cubic-bezier(0.2, 0.8, 0.2, 1), background 260ms, color 260ms; }
 .way:last-child { border-bottom: 1px solid var(--line); }
-.way h3 { font-size: clamp(1.7rem, 3.6vw, 3.6rem); font-stretch: 90%; letter-spacing: -0.012em; line-height: 1; transition: color 260ms; }
+.way h4 { color: var(--white); font-family: 'Bricolage Grotesque', 'Instrument Sans', system-ui, sans-serif; font-weight: 600; font-size: clamp(1.7rem, 3.6vw, 3.6rem); font-stretch: 90%; letter-spacing: -0.012em; line-height: 1; transition: color 260ms; }
 .way span { color: var(--white); font-weight: 600; text-decoration: underline; text-underline-offset: 0.25em; min-width: 6em; text-align: right; }
+/* Linux comes in several kinds. */
+.many { align-items: start; }
+.kinds { grid-column: 2 / -1; display: grid; gap: clamp(26px, 2.8vw, 40px); }
+.kinds > div { display: grid; grid-template-columns: 1fr 9.5em; gap: 8px 40px; align-items: center; }
+.kinds h5 { color: var(--white); font: 600 clamp(1.3rem, 1.9vw, 1.9rem)/1.2 'Bricolage Grotesque', 'Instrument Sans', system-ui, sans-serif; letter-spacing: -0.02em; margin-bottom: 6px; }
+.kinds .paste { grid-column: 1 / -1; min-width: 0; margin-top: 4px; font-size: clamp(12px, 1.1vw, 15px); }
 a.way:hover, a.way:focus-visible { background: var(--ice); color: var(--ink); padding-inline: clamp(16px, 2.4vw, 40px); }
 .files { display: grid; justify-items: end; gap: 10px; min-width: 6em; }
 .files a { color: var(--white); font-weight: 600; text-underline-offset: 0.25em; }
 .files a:hover { color: var(--ice); }
 /* One click selects all of it. */
-.paste { display: block; width: fit-content; max-width: 100%; margin-top: 14px; padding: 10px 14px; border-radius: 8px; background: #ffffff14; color: var(--white); font: 500 14px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
-a.way:is(:hover, :focus-visible) :is(h3, span) { color: var(--ink); }
+.paste { display: block; width: fit-content; max-width: 100%; margin-top: 14px; padding: 10px 14px; border-radius: 8px; background: #ffffff14; color: var(--white); font: 500 14px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; white-space: nowrap; overflow-x: auto; user-select: all; -webkit-user-select: all; }
+a.way:is(:hover, :focus-visible) :is(h4, span) { color: var(--ink); }
 
-footer { position: relative; overflow: clip; padding: 0 var(--edge) 40px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 40px; font-size: 16px; }
-footer canvas { flex: 0 0 calc(100% + 2 * var(--edge)); margin-inline: calc(-1 * var(--edge)); height: clamp(260px, 44vw, 640px); }
-footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+/* The world, off to one side, and too big to fit. */
+footer { position: relative; overflow: clip; min-height: max(100svh, 660px); display: grid; align-content: space-between; justify-items: start; gap: 32px; padding: clamp(90px, 14vh, 170px) var(--edge) 28px; font-size: 16px; }
+footer canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+.hail, .exits, .colophon { position: relative; pointer-events: none; }
+.hail :is(a, button), .exits a { pointer-events: auto; }
+.hail h2 { font-size: clamp(3.4rem, 8.4vw, 12rem); max-width: 5em; }
+#apart { margin-top: 26px; min-height: 3em; max-width: 21em; font-size: clamp(1.1rem, 1.5vw, 1.5rem); }
+#apart b { display: block; color: var(--white); font-weight: 600; }
+.hail-foot { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.exits { display: grid; gap: 4px; margin-top: auto; }
+.colophon { max-width: 19em; }
+.exits ul { display: flex; flex-wrap: wrap; gap: 0 22px; list-style: none; padding: 0; }
+.exits a { display: inline-block; padding: 6px 0; color: var(--white); font-weight: 600; text-decoration: none; }
+.exits a:hover { color: var(--ember); text-decoration: underline; }
+@media (max-width: 899px) {
+  footer { align-content: start; gap: 0; padding-top: 80px; }
+  footer canvas { position: relative; inset: auto; order: 1; width: 100vw; height: 118vw; max-height: 100svh; mask-image: linear-gradient(#000 86%, transparent); margin: 8px calc(-1 * var(--edge)) 0; }
+  .exits { order: 2; margin-top: 28px; }
+  .colophon { order: 3; margin-top: 20px; }
+}
 
 .bar [aria-current] { text-decoration: underline; text-underline-offset: 0.35em; }
 
@@ -211,8 +235,8 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
 .terms p { max-width: 32em; margin: 0; }
 
 @media (max-width: 800px) {
-  .bar img { width: clamp(68px, 25vw, 100px); height: auto; }
-  .bar nav { gap: clamp(9px, 3.4vw, 14px); font-size: clamp(12px, 3.75vw, 15px); }
+  .bar img { width: 100px; height: auto; }
+  .bar nav { gap: 16px; font-size: 15px; }
   .price h1 { font-size: 30vw; white-space: normal; }
   h1 { font-size: clamp(3.2rem, 17vw, 6rem); }
   .far { top: 84px; }
@@ -223,7 +247,8 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
   .app .shots { margin-right: calc(-1 * var(--edge)); margin-left: 0; padding-bottom: 120px; }
   .shot-desk { width: 175%; }
   .shot-phone { left: 0; width: 42vw; }
-  .way { grid-template-columns: 1fr; }
+  .way, .kinds > div { grid-template-columns: minmax(0, 1fr); }
+  .kinds { grid-column: auto; margin-top: 14px; }
   .bar .wide { display: none; }
   .fork-view { padding-bottom: 0; }
   .fork-view canvas { height: 380px; }
@@ -239,6 +264,12 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
   td { margin-top: 12px; }
   .way span { text-align: left; }
   .files { justify-items: start; gap: 14px; margin-top: 10px; }
+}
+
+/* The menu gets a line of its own on phones. */
+@media (max-width: 480px) {
+  .bar { flex-wrap: wrap; padding-block: 14px 0; }
+  .bar nav { flex-basis: 100%; justify-content: space-between; gap: 8px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

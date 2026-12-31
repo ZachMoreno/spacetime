@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Wi‑Fi drops. The recording doesn’t: local podcast recording | Spacetime</title>
+<meta name="description" content="Each device records itself, so a lost connection never leaves a hole in the recording.">
+<meta name="theme-color" content="#ff9b6a">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/features/offline.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
+<meta property="og:title" content="The Wi‑Fi drops. The recording doesn’t">
+<meta property="og:description" content="Each device records itself, so a lost connection never leaves a hole in the recording.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/features/offline.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/features/cards/offline.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Wi‑Fi drops. The recording doesn’t. A line drawing from Spacetime’s website.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="features.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script src="../draw.js" defer></script>
+<script src="../globe.js" defer></script>
+<script src="toys.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/features/offline.html", "url": "https://zachmoreno.github.io/spacetime/features/offline.html", "name": "The Wi‑Fi drops. The recording doesn’t", "description": "Each device records itself, so a lost connection never leaves a hole in the recording.", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "primaryImageOfPage": "https://zachmoreno.github.io/spacetime/features/cards/offline.jpg", "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://zachmoreno.github.io/spacetime/features/"}, {"@type": "ListItem", "position": 3, "name": "The Wi‑Fi drops. The recording doesn’t", "item": "https://zachmoreno.github.io/spacetime/features/offline.html"}]}, {"@type": "FAQPage", "@id": "https://zachmoreno.github.io/spacetime/features/offline.html#questions", "mainEntity": [{"@type": "Question", "name": "What happens to the recording if someone’s internet drops?", "acceptedAnswer": {"@type": "Answer", "text": "It carries on. Each device records itself, and whatever is missing is sent to the host once the connection returns."}}, {"@type": "Question", "name": "Do guests need to do anything to reconnect?", "acceptedAnswer": {"@type": "Answer", "text": "No. Spacetime reconnects by itself, and the transfer picks up where it stopped."}}]}]}</script>
+</head>
+<body class="one ember f-offline">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="../" aria-label="Spacetime, home"><img src="../wordmark.svg" alt="" width="132" height="25"></a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="true">Features</a>
+    <a href="../technology.html">Technology</a>
+    <a href="../pricing.html">Pricing</a>
+    <a href="../#get">Downloads</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<h1>The Wi‑Fi drops.<br>The recording doesn’t.</h1>
+<div class="split"><div class="log"><ol>
+<li><time>14:02</time><p>Jonas is halfway through a story about a lighthouse.</p></li>
+<li><time>14:03</time><p><b>The router dies.</b> Jonas vanishes from the call.</p></li>
+<li><time>14:03</time><p>Jonas’s laptop is still recording Jonas. It never needed the router.</p></li>
+<li><time>14:06</time><p>Wi‑Fi’s back, and Jonas rejoins without doing anything.</p></li>
+<li><time>14:07</time><p>The missing three minutes reach you in the background. The lighthouse is safe.</p></li></ol></div>
+<div class="view"><canvas class="toy" data-toy="offline" data-live data-on="ember" role="img" aria-label="Two people joined by a voice. Cutting the link leaves the recording below running."></canvas><button class="button ink" type="button" data-set="cut" data-other="Bring it back">Kill the router</button></div></div>
+<section class="asked" id="questions" aria-labelledby="asked"><h2 id="asked">Asked often</h2><div><h3>What happens to the recording if someone’s internet drops?</h3><p>It carries on. Each device records itself, and whatever is missing is sent to the host once the connection returns.</p></div><div><h3>Do guests need to do anything to reconnect?</h3><p>No. Spacetime reconnects by itself, and the transfer picks up where it stopped.</p></div></section>
+<section class="limit"><h2>Where it stops</h2><div><p>If someone quits Spacetime before their files have all reached you, the rest won’t send itself later. They still have complete copies to give you.</p></div></section>
+</main>
+
+<a class="next" href="crash.html"><span>Next</span><b>Pull the plug, lose a second</b><canvas data-toy="crash" aria-hidden="true"></canvas></a>
+
+<footer>
+  <canvas id="mouth" role="img" aria-label="The Earth as it is right now, day and night. A call goes from roughly where you are to a city far away, and the two of you end up side by side."></canvas>
+  <div class="hail">
+    <h2>Nobody’s far away.</h2>
+    <p id="apart">Press a city to call it.</p>
+    <div class="hail-foot"><a class="button" href="../#get">Download</a><button class="button quiet" id="someone" type="button">Call someone else</button></div>
+  </div>
+  <nav class="exits" aria-label="More"><ul><li><a href="../">Home</a></li><li><a href="./">Features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></nav>
+  <p class="colophon">This page sets no cookies and loads nothing from anyone else.</p>
+</footer>
+</body>
+</html>

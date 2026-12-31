@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Late, but in the right place: automatically synced tracks | Spacetime</title>
+<meta name="description" content="Everyone’s recording is stamped in the host’s time, so people who join late land where they belong.">
+<meta name="theme-color" content="#0c1318">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/features/late.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
+<meta property="og:title" content="Late, but in the right place">
+<meta property="og:description" content="Everyone’s recording is stamped in the host’s time, so people who join late land where they belong.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/features/late.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/features/cards/late.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Late, but in the right place. A line drawing from Spacetime’s website.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="features.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script src="../draw.js" defer></script>
+<script src="../globe.js" defer></script>
+<script src="toys.js" defer></script>
+<script src="pages.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/features/late.html", "url": "https://zachmoreno.github.io/spacetime/features/late.html", "name": "Late, but in the right place", "description": "Everyone’s recording is stamped in the host’s time, so people who join late land where they belong.", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "primaryImageOfPage": "https://zachmoreno.github.io/spacetime/features/cards/late.jpg", "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://zachmoreno.github.io/spacetime/features/"}, {"@type": "ListItem", "position": 3, "name": "Late, but in the right place", "item": "https://zachmoreno.github.io/spacetime/features/late.html"}]}, {"@type": "FAQPage", "@id": "https://zachmoreno.github.io/spacetime/features/late.html#questions", "mainEntity": [{"@type": "Question", "name": "Do I need to clap to sync the tracks?", "acceptedAnswer": {"@type": "Answer", "text": "No. Every recording is stamped with its start in the host’s time, so tracks line up on the timeline by themselves."}}, {"@type": "Question", "name": "What if someone joins halfway through?", "acceptedAnswer": {"@type": "Answer", "text": "Their recording begins when they join and appears at that point on the timeline."}}]}]}</script>
+</head>
+<body class="one dark f-late">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="../" aria-label="Spacetime, home"><img src="../wordmark.svg" alt="" width="132" height="25"></a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="true">Features</a>
+    <a href="../technology.html">Technology</a>
+    <a href="../pricing.html">Pricing</a>
+    <a href="../#get">Downloads</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<div class="clock"><h1>Late, but in the right place</h1><output id="arrive">Priya joins at 14:21</output></div>
+<canvas class="toy" data-toy="late" data-live  role="img" aria-label="Three recordings. The third begins partway along, at the moment Priya joined."></canvas>
+<div class="wind"><label class="slide"><b>When does Priya turn up?</b><span>Early</span><input type="range" data-set="late" value="42" ><span>Very late</span></label></div>
+<section class="prose"><p>No two computers agree on the time. Spacetime measures how far each guest’s clock is from the host’s, and keeps correcting it during the call.</p><p>So when you open the timeline, everyone sits where they spoke. No clapping at the start, and no sliding tracks around by ear.</p></section>
+<section class="asked" id="questions" aria-labelledby="asked"><h2 id="asked">Asked often</h2><div><h3>Do I need to clap to sync the tracks?</h3><p>No. Every recording is stamped with its start in the host’s time, so tracks line up on the timeline by themselves.</p></div><div><h3>What if someone joins halfway through?</h3><p>Their recording begins when they join and appears at that point on the timeline.</p></div></section>
+<section class="limit"><h2>Where it stops</h2><div><p>Clocks can also run at slightly different speeds. Over a very long recording that adds up to a small drift, which isn’t corrected yet.</p></div></section>
+</main>
+
+<a class="next" href="takes.html"><span>Next</span><b>See the whole take</b><canvas data-toy="takes" aria-hidden="true"></canvas></a>
+
+<footer>
+  <canvas id="mouth" role="img" aria-label="The Earth as it is right now, day and night. A call goes from roughly where you are to a city far away, and the two of you end up side by side."></canvas>
+  <div class="hail">
+    <h2>Nobody’s far away.</h2>
+    <p id="apart">Press a city to call it.</p>
+    <div class="hail-foot"><a class="button" href="../#get">Download</a><button class="button quiet" id="someone" type="button">Call someone else</button></div>
+  </div>
+  <nav class="exits" aria-label="More"><ul><li><a href="../">Home</a></li><li><a href="./">Features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></nav>
+  <p class="colophon">This page sets no cookies and loads nothing from anyone else.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,67 @@
+# Spacetime
+
+> A free, open source app for recording podcasts and interviews with people anywhere. Everyone is recorded on their own device, and the files go straight to the host.
+
+Spacetime is free under the Apache 2.0 license, and still an early preview. It runs on macOS, Windows, Linux and Android, and experimentally on iPhone. Calls and recordings go directly between the people in a session, with no account and no cloud storage. Guests need the app; there is no browser version.
+
+## Start here
+
+- [Home and downloads](https://zachmoreno.github.io/spacetime/)
+- [How it works](https://zachmoreno.github.io/spacetime/technology.html): the call, the recording and the transfer
+- [Pricing](https://zachmoreno.github.io/spacetime/pricing.html): free, with no paid plan
+- [Source code](https://github.com/ZachMoreno/spacetime)
+
+## Record
+
+- [Everyone on their own track](https://zachmoreno.github.io/spacetime/features/own-track.html): Spacetime records every person as separate sound and video files, so you can fix one without touching the rest.
+- [Sound, exactly as it was](https://zachmoreno.github.io/spacetime/features/raw-sound.html): Spacetime saves the microphone’s samples to a WAV file unprocessed.
+- [The camera’s real picture](https://zachmoreno.github.io/spacetime/features/full-video.html): Spacetime records up to 1080p from the camera, whatever the live call looks like.
+- [The Wi‑Fi drops. The recording doesn’t](https://zachmoreno.github.io/spacetime/features/offline.html): Each device records itself, so a lost connection never leaves a hole in the recording.
+- [Pull the plug, lose a second](https://zachmoreno.github.io/spacetime/features/crash.html): Recordings are brought up to date every second, so a crash or a dead battery costs about a second.
+- [Files arrive while you talk](https://zachmoreno.github.io/spacetime/features/arrives.html): Guests’ recordings stream to the host during the session, so there’s no long upload at the end.
+- [Every piece is checked](https://zachmoreno.github.io/spacetime/features/checked.html): Recordings travel in pieces, each checked against its BLAKE3 hash before it counts as received.
+
+## Talk
+
+- [A call with nobody in the middle](https://zachmoreno.github.io/spacetime/features/direct.html): People on a Spacetime call connect straight to each other, encrypted end to end.
+- [Speech that survives bad Wi‑Fi](https://zachmoreno.github.io/spacetime/features/bad-wifi.html): Lost sound is repaired from a copy in the next packet, so small gaps on a bad network go unheard.
+- [No echo, no hiss, no shouting](https://zachmoreno.github.io/spacetime/features/echo.html): The live call removes echo and background noise and evens out volume, while recordings stay untouched.
+- [Talk first, files second](https://zachmoreno.github.io/spacetime/features/priority.html): Uploads slow down the moment they start to hurt the conversation, then speed back up.
+- [Knock, knock](https://zachmoreno.github.io/spacetime/features/green-room.html): Guests wait in a green room until the host lets them in, and nobody can see or hear them there.
+- [Notes, links and applause](https://zachmoreno.github.io/spacetime/features/chat.html): Chat and emoji reactions travel directly between the people in the session and aren’t saved.
+- [Late, but in the right place](https://zachmoreno.github.io/spacetime/features/late.html): Everyone’s recording is stamped in the host’s time, so people who join late land where they belong.
+
+## Edit
+
+- [See the whole take](https://zachmoreno.github.io/spacetime/features/takes.html): Recordings appear as waveforms and filmstrips as they arrive, and play from wherever you click.
+- [One timeline, everyone on it](https://zachmoreno.github.io/spacetime/features/timeline.html): Edit everyone together on one timeline: split, trim, move, delete and mute.
+- [Edits that change nothing](https://zachmoreno.github.io/spacetime/features/unchanged.html): An edit is a list of clips pointing at the recordings, which are never altered.
+- [One file out](https://zachmoreno.github.io/spacetime/features/export.html): Export the edited sound as a single 48 kHz, 32-bit float WAV file.
+- [Go back to any session](https://zachmoreno.github.io/spacetime/features/past.html): Sessions you’ve hosted stay on your computer and can be reopened, played and edited.
+
+## People
+
+- [See who’s around](https://zachmoreno.github.io/spacetime/features/friends.html): Add friends, see who’s online and call them, without a company keeping the list.
+- [Friends when you both say so](https://zachmoreno.github.io/spacetime/features/befriend.html): Becoming friends in Spacetime takes a code from one side and a yes from the other.
+- [Ring a phone that’s closed](https://zachmoreno.github.io/spacetime/features/ringing.html): A friend’s Android phone rings for a Spacetime call even when the app is closed.
+- [Friends don’t knock](https://zachmoreno.github.io/spacetime/features/walk-in.html): Friends who answer your call join the session without waiting in the green room.
+
+## You
+
+- [You, without an account](https://zachmoreno.github.io/spacetime/features/identity.html): Your Spacetime identity is made on your own device, only when you first add a friend or link a device.
+- [One you, on every device](https://zachmoreno.github.io/spacetime/features/devices.html): Link your devices so friends see one person, by comparing six digits.
+- [Twelve words bring you back](https://zachmoreno.github.io/spacetime/features/recovery.html): Twelve recovery words, written on paper, restore your Spacetime identity on a new device.
+- [Cut off a stolen phone](https://zachmoreno.github.io/spacetime/features/lost-device.html): Remove a lost or stolen device from any other device of yours, and your friends stop accepting it.
+
+## Yours
+
+- [There’s no sign-up form](https://zachmoreno.github.io/spacetime/features/no-account.html): Start a session, send the code, and record. Nobody needs an account.
+- [Bring your own servers](https://zachmoreno.github.io/spacetime/features/own-servers.html): Point Spacetime at your own relays, address lookup and ringing server.
+- [On whatever you own](https://zachmoreno.github.io/spacetime/features/everywhere.html): Spacetime runs natively on Mac, Windows, Linux, Android and iPhone.
+
+## Coming (planned, not in the app yet)
+
+- [A page that’s really yours](https://zachmoreno.github.io/spacetime/features/profile.html): Planned: a profile page you write yourself in HTML and CSS, kept on your own devices.
+- [Your Top 8](https://zachmoreno.github.io/spacetime/features/top-eight.html): Planned: a Top 8 on your Spacetime profile, ranked by you and seen by your friends.
+- [A handle nobody can look up](https://zachmoreno.github.io/spacetime/features/handles.html): Planned: handles that let friends find you, without letting strangers test who exists.
+- [Know who’s knocking](https://zachmoreno.github.io/spacetime/features/known-knock.html): Planned: friends who knock prove who they are, so the host sees a confirmed name.

@@ -107,15 +107,3 @@ function strings(pen, from, to, y, tall, t, left, right) {
   }
   pen.globalAlpha = 1
 }
-
-// At the foot of every page.
-animate($('mouth'), (pen, w, h, t) => {
-  const y = h * 0.52
-  const reach = Math.min(w * 0.22, h * 0.7)
-  const size = Math.min(w * 0.2, h * 0.44)
-  const l = (at) => speech(at, 0)
-  const r = (at) => speech(at, 1)
-  strings(pen, reach + size * 0.2, w - reach - size * 0.2, y, h * 0.3, t, l, r)
-  mouth(pen, reach + size * 0.2, y, size, 1, t, l, ICE)
-  mouth(pen, w - reach - size * 0.2, y, size, -1, t, r, EMBER)
-})
