@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>See the whole take: waveforms and filmstrips | Spacetime</title>
+<meta name="description" content="Recordings appear as waveforms and filmstrips as they arrive, and play from wherever you click.">
+<meta name="theme-color" content="#ff9b6a">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/features/takes.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
+<meta property="og:title" content="See the whole take">
+<meta property="og:description" content="Recordings appear as waveforms and filmstrips as they arrive, and play from wherever you click.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/features/takes.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/features/cards/takes.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="See the whole take. A line drawing from Spacetime’s website.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="features.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script src="../draw.js" defer></script>
+<script src="toys.js" defer></script>
+<script src="pages.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/features/takes.html", "url": "https://zachmoreno.github.io/spacetime/features/takes.html", "name": "See the whole take", "description": "Recordings appear as waveforms and filmstrips as they arrive, and play from wherever you click.", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "primaryImageOfPage": "https://zachmoreno.github.io/spacetime/features/cards/takes.jpg", "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://zachmoreno.github.io/spacetime/features/"}, {"@type": "ListItem", "position": 3, "name": "See the whole take", "item": "https://zachmoreno.github.io/spacetime/features/takes.html"}]}, {"@type": "FAQPage", "@id": "https://zachmoreno.github.io/spacetime/features/takes.html#questions", "mainEntity": [{"@type": "Question", "name": "Can I listen to a recording before everyone leaves?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The host can play recordings back in the app whenever recording is stopped."}}, {"@type": "Question", "name": "Can I start playing from the middle?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Press anywhere on a waveform or filmstrip and it plays from there."}}]}]}</script>
+</head>
+<body class="one ember f-takes">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="../" aria-label="Spacetime, home"><img src="../wordmark.svg" alt="" width="132" height="25"></a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="true">Features</a>
+    <a href="../technology.html">Technology</a>
+    <a href="../pricing.html">Pricing</a>
+    <a href="../#get">Downloads</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<h1>See the whole take</h1>
+<div class="reel"><canvas class="toy" data-toy="takes" data-live data-on="ember" id="reel" role="img" aria-label="A waveform above a strip of film, with a line showing what is playing."></canvas></div>
+<div class="reel-foot"><button class="button ink" id="run" type="button">Play</button><p id="reel-at">Press anywhere on it to jump there.</p></div>
+<section class="lines"><p>Laughter has a shape.</p><p>So does an awkward pause.</p><p>Find them by looking.</p></section>
+<p class="after">Sound shows as a waveform and video as pictures from along the way, growing as the files come in. When you stop recording, press anywhere on one to play it from there.</p>
+<section class="asked" id="questions" aria-labelledby="asked"><h2 id="asked">Asked often</h2><div><h3>Can I listen to a recording before everyone leaves?</h3><p>Yes. The host can play recordings back in the app whenever recording is stopped.</p></div><div><h3>Can I start playing from the middle?</h3><p>Yes. Press anywhere on a waveform or filmstrip and it plays from there.</p></div></section>
+<section class="limit"><h2>Where it stops</h2><div><p>Playing is for the host, and only between recordings. Otherwise your microphone would record it all over again.</p></div></section>
+</main>
+
+<a class="next" href="timeline.html"><span>Next</span><b>One timeline, everyone on it</b><canvas data-toy="timeline" aria-hidden="true"></canvas></a>
+
+<footer>
+  <h2>Go on, say something.</h2>
+  <nav class="ways" aria-label="More">
+    <div><h3>Look around</h3><ul><li><a href="../">Home</a></li><li><a href="./">All features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul></div>
+    <div><h3>Play with</h3><ul><li><a href="ringing.html">A ringing phone</a></li><li><a href="crash.html">A power cut</a></li><li><a href="timeline.html">The timeline</a></li><li><a href="green-room.html">The front door</a></li></ul></div>
+    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
+    <a class="button" href="../#get">Get Spacetime</a>
+  </nav>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <div class="colophon">
+    <p>This page sets no cookies and loads nothing from anyone else.</p>
+    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  </div>
+</footer>
+</body>
+</html>

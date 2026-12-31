@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>No echo, no hiss, no shouting: echo and noise removal for calls | Spacetime</title>
+<meta name="description" content="The live call removes echo and background noise and evens out volume, while recordings stay untouched.">
+<meta name="theme-color" content="#8fd3f4">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/features/echo.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
+<meta property="og:title" content="No echo, no hiss, no shouting">
+<meta property="og:description" content="The live call removes echo and background noise and evens out volume, while recordings stay untouched.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/features/echo.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/features/cards/echo.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="No echo, no hiss, no shouting. A line drawing from Spacetime’s website.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="features.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script src="../draw.js" defer></script>
+<script src="toys.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/features/echo.html", "url": "https://zachmoreno.github.io/spacetime/features/echo.html", "name": "No echo, no hiss, no shouting", "description": "The live call removes echo and background noise and evens out volume, while recordings stay untouched.", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "primaryImageOfPage": "https://zachmoreno.github.io/spacetime/features/cards/echo.jpg", "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://zachmoreno.github.io/spacetime/features/"}, {"@type": "ListItem", "position": 3, "name": "No echo, no hiss, no shouting", "item": "https://zachmoreno.github.io/spacetime/features/echo.html"}]}, {"@type": "FAQPage", "@id": "https://zachmoreno.github.io/spacetime/features/echo.html#questions", "mainEntity": [{"@type": "Question", "name": "Does Spacetime remove echo and background noise?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, on the live call. It removes echo, reduces noise and evens out volume while you talk."}}, {"@type": "Question", "name": "Are those effects applied to the recording?", "acceptedAnswer": {"@type": "Answer", "text": "No. Recordings keep the original sound, so any cleanup is your choice later."}}]}]}</script>
+</head>
+<body class="one ice f-echo">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="../" aria-label="Spacetime, home"><img src="../wordmark.svg" alt="" width="132" height="25"></a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="true">Features</a>
+    <a href="../technology.html">Technology</a>
+    <a href="../pricing.html">Pricing</a>
+    <a href="../#get">Downloads</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<div class="desk"><h1>No echo.<br>No hiss.<br>No shouting.</h1><div class="strips">
+<button type="button" data-set="echo" aria-pressed="false"><b>Echo</b><span>Your guest’s speakers feed your voice back into their microphone. This takes it out.</span></button>
+<button type="button" data-set="noise" aria-pressed="false"><b>Noise</b><span>Fans, traffic and hum are turned down behind the voice.</span></button>
+<button type="button" data-set="level" aria-pressed="false"><b>Level</b><span>Quiet people come up and loud ones come down, so nobody rides the volume.</span></button></div></div>
+<canvas class="toy" data-toy="echo" data-live data-on="ice" role="img" aria-label="A voice with echoes and noise around it. Each switch removes one of them."></canvas>
+<p class="after">Flip all three. That’s what you hear on the call. The recording still has the voice as the microphone caught it, fan and all, so cleaning it up is your decision.</p>
+<section class="asked" id="questions" aria-labelledby="asked"><h2 id="asked">Asked often</h2><div><h3>Does Spacetime remove echo and background noise?</h3><p>Yes, on the live call. It removes echo, reduces noise and evens out volume while you talk.</p></div><div><h3>Are those effects applied to the recording?</h3><p>No. Recordings keep the original sound, so any cleanup is your choice later.</p></div></section>
+<section class="limit"><h2>Where it stops</h2><div><p>Headphones still win. With them there’s no echo to remove, and none in the recording either.</p></div></section>
+</main>
+
+<a class="next" href="priority.html"><span>Next</span><b>Talk first, files second</b><canvas data-toy="priority" aria-hidden="true"></canvas></a>
+
+<footer>
+  <h2>Go on, say something.</h2>
+  <nav class="ways" aria-label="More">
+    <div><h3>Look around</h3><ul><li><a href="../">Home</a></li><li><a href="./">All features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul></div>
+    <div><h3>Play with</h3><ul><li><a href="ringing.html">A ringing phone</a></li><li><a href="crash.html">A power cut</a></li><li><a href="timeline.html">The timeline</a></li><li><a href="green-room.html">The front door</a></li></ul></div>
+    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
+    <a class="button" href="../#get">Get Spacetime</a>
+  </nav>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <div class="colophon">
+    <p>This page sets no cookies and loads nothing from anyone else.</p>
+    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  </div>
+</footer>
+</body>
+</html>

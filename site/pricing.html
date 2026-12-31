@@ -6,24 +6,32 @@
 <title>Pricing: Spacetime is free forever</title>
 <meta name="description" content="Spacetime is free forever.">
 <meta name="theme-color" content="#0c1318">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/pricing.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
 <meta property="og:title" content="Spacetime pricing">
 <meta property="og:description" content="Free forever.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://zachmoreno.github.io/spacetime/pricing.html">
 <meta property="og:image" content="https://zachmoreno.github.io/spacetime/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Spacetime: far apart, recorded up close.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="draw.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/pricing.html", "url": "https://zachmoreno.github.io/spacetime/pricing.html", "name": "Pricing", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Pricing", "item": "https://zachmoreno.github.io/spacetime/pricing.html"}]}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
   <a href="./" aria-label="Spacetime, home"><img src="wordmark.svg" alt="" width="132" height="25"></a>
   <nav aria-label="Main">
-    <a href="technology.html">Solutions</a>
+    <a href="features/">Features</a>
+    <a href="technology.html">Technology</a>
     <a href="pricing.html" aria-current="page">Pricing</a>
     <a href="./#get">Downloads</a>
     <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
@@ -39,14 +47,18 @@
 </main>
 
 <footer>
-  <canvas id="mouth" aria-hidden="true"></canvas>
-  <nav aria-label="More">
-    <a href="https://github.com/ZachMoreno/spacetime">Source code</a>
-    <a href="./">Home</a>
-    <a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a>
-    <a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a>
+  <h2>Go on, say something.</h2>
+  <nav class="ways" aria-label="More">
+    <div><h3>Look around</h3><ul><li><a href="./">Home</a></li><li><a href="features/">All features</a></li><li><a href="./technology.html">Technology</a></li><li><a href="./pricing.html">Pricing</a></li></ul></div>
+    <div><h3>Play with</h3><ul><li><a href="features/ringing.html">A ringing phone</a></li><li><a href="features/crash.html">A power cut</a></li><li><a href="features/timeline.html">The timeline</a></li><li><a href="features/green-room.html">The front door</a></li></ul></div>
+    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
+    <a class="button" href="./#get">Get Spacetime</a>
   </nav>
-  <p>This page sets no cookies and loads nothing from anyone else.</p>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <div class="colophon">
+    <p>This page sets no cookies and loads nothing from anyone else.</p>
+    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  </div>
 </footer>
 </body>
 </html>

@@ -8,7 +8,7 @@ Spacetime is a local-first, native multi-track recorder for single and multiplay
 
 Browser-based remote recording tools force three compromises: processed (not raw) media, cloud-hosted recordings,  and a single-mic-single-camera model that doesn't reflect how real recording works. Spacetime ditches all three. Native clients capture raw media at the device level, peers transfer files directly to each other, and a single participant can publish multiple sources — multi-mic in-person setups, multi-cam YouTube-style recording, screen capture for software demos — all as separate tracks. The remote case is one configuration among several; the underlying architecture handles the broader category of "human recording where people are talking."
 
-The category Spacetime explicitly does not target is music recording. Music has fundamentally different latency, clock-sync, and signal-chain requirements that contradict the architecture choices made here.
+It's made for voice and video: people talking, on podcasts, interviews, panels and shows.
 
 ## Manifesto
 
@@ -278,7 +278,7 @@ Specific failure handling:
 
 - Multi-source per-participant + remote single-source participants in same session
 - Polish, performance, comprehensive docs
-- "The local-first multi-track recorder for everything that isn't music"
+- "The local-first multi-track recorder for voice and video"
 
 ### Out of v1.0 scope (deferred or never)
 

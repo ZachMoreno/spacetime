@@ -108,14 +108,187 @@ function strings(pen, from, to, y, tall, t, left, right) {
   pen.globalAlpha = 1
 }
 
-// At the foot of every page.
-animate($('mouth'), (pen, w, h, t) => {
-  const y = h * 0.52
-  const reach = Math.min(w * 0.22, h * 0.7)
-  const size = Math.min(w * 0.2, h * 0.44)
-  const l = (at) => speech(at, 0)
-  const r = (at) => speech(at, 1)
-  strings(pen, reach + size * 0.2, w - reach - size * 0.2, y, h * 0.3, t, l, r)
-  mouth(pen, reach + size * 0.2, y, size, 1, t, l, ICE)
-  mouth(pen, w - reach - size * 0.2, y, size, -1, t, r, EMBER)
-})
+// At the foot of every page: the name, on strings you can play.
+{
+  const canvas = $('mouth')
+  const name = new Image()
+  // Where "space" ends and "time" begins, as phones get them on two lines.
+  const [WIDE, TALL, SPLIT] = [4747, 888, 2714]
+  let made = ''
+  let rows = []
+  let gap = 7
+  let plucks = []
+  let finger = null
+  let now = 0
+
+  /** Finds, for every string, where it runs through a letter. */
+  function string(w, h) {
+    const key = `${w} ${h} ${name.complete}`
+    if (key === made) return
+    made = key
+    gap = clamp(w / 190, 4.4, 11)
+    const board = document.createElement('canvas')
+    board.width = w
+    board.height = h
+    const pen = board.getContext('2d', { willReadFrequently: true })
+    const edge = w * 0.035
+    if (name.naturalWidth) {
+      if (w < 700) {
+        const k = (w - 2 * edge) / SPLIT
+        const top = (h - TALL * k * 1.86) / 2
+        pen.save()
+        pen.beginPath()
+        pen.rect(0, 0, w, top + TALL * k * 0.98)
+        pen.clip()
+        pen.beginPath()
+        pen.rect(edge, 0, SPLIT * k, h)
+        pen.clip()
+        pen.drawImage(name, edge, top, WIDE * k, TALL * k)
+        pen.restore()
+        pen.beginPath()
+        pen.rect(w - edge - (WIDE - SPLIT) * k, 0, w, h)
+        pen.clip()
+        pen.drawImage(name, w - edge - WIDE * k, top + TALL * k * 0.86, WIDE * k, TALL * k)
+      } else {
+        const k = (w - 2 * edge) / WIDE
+        pen.drawImage(name, edge, (h - TALL * k) / 2, WIDE * k, TALL * k)
+      }
+    }
+    const ink = pen.getImageData(0, 0, w, h).data
+    rows = []
+    for (let y = gap; y < h - gap / 2; y += gap) {
+      const spans = []
+      const line = Math.round(y) * w
+      for (let x = 0, from = -1; x <= w; x++) {
+        const inside = x < w && ink[(line + x) * 4 + 3] > 127
+        if (inside && from < 0) from = x
+        else if (!inside && from >= 0) {
+          spans.push([from, x])
+          from = -1
+        }
+      }
+      rows.push({ y, spans })
+    }
+  }
+
+  /** How far from its place a string is at x. */
+  function bend(n, x, w, t, felt) {
+    const u = x / w
+    const loud = speech(t - u * 1.5, 0) * (1 - u) + speech(t - (1 - u) * 1.5, 1) * u
+    let d = loud * gap * 1.5 * Math.sin(u * 24 - t * 6 + n * 0.22)
+    if (finger) {
+      const off = rows[n].y - finger.y
+      d += Math.sign(off || 1) * gap * 3.4 * Math.exp(-(((x - finger.x) / 75) ** 2) - (off / 46) ** 2)
+    }
+    for (const p of felt) {
+      const age = t - p.at
+      const out = Math.abs(x - p.x) - age * 760
+      d += p.by * Math.exp(-age * 1.9) * Math.cos(age * 34 - Math.abs(x - p.x) * 0.02) * (out < 0 ? Math.exp(out / 420) : Math.exp(-((out / 36) ** 2)))
+    }
+    return d
+  }
+
+  const redraw = animate(canvas, (pen, w, h, t) => {
+    now = t
+    string(w, h)
+    plucks = plucks.filter((p) => t - p.at < 2.4)
+    const along = pen.createLinearGradient(0, 0, w, 0)
+    along.addColorStop(0, rgba(ICE, 1))
+    along.addColorStop(0.5, 'rgb(244,248,250)')
+    along.addColorStop(1, rgba(EMBER, 1))
+    pen.strokeStyle = along
+    const every = Math.max(7, w / 170)
+    const bare = new Path2D()
+    const letters = new Path2D()
+    rows.forEach(({ y, spans }, n) => {
+      const felt = plucks.filter((p) => p.row === n && p.at <= t)
+      const at = (x) => y + bend(n, x, w, t, felt)
+      for (let x = 0; x <= w + every; x += every) bare[x ? 'lineTo' : 'moveTo'](x, at(x))
+      for (const [from, to] of spans) {
+        letters.moveTo(from, at(from))
+        for (let x = Math.ceil((from + 1) / every) * every; x < to; x += every) letters.lineTo(x, at(x))
+        letters.lineTo(to, at(to))
+      }
+    })
+    pen.globalAlpha = 0.2
+    pen.lineWidth = 1
+    pen.stroke(bare)
+    pen.globalAlpha = 1
+    pen.lineWidth = gap * 0.66
+    pen.stroke(letters)
+  })
+
+  // Sound, made here and only once asked for.
+  let sound = null
+  const notes = {}
+  function ring(row, x) {
+    if (!sound || !sound.on || sound.currentTime < sound.next) return
+    sound.next = sound.currentTime + 0.022
+    // Five notes to the octave, so nothing clashes.
+    const up = Math.round((1 - row / rows.length) * 16)
+    if (!notes[up]) {
+      const pitch = 98 * 2 ** (Math.floor(up / 5) + [0, 2, 4, 7, 9][up % 5] / 12)
+      const [rate, period] = [sound.sampleRate, Math.round(sound.sampleRate / pitch)]
+      const buffer = sound.createBuffer(1, rate * 1.6, rate)
+      const wave = buffer.getChannelData(0)
+      // A burst of noise going round and round, softer each time: a string.
+      for (let i = 0; i < wave.length; i++) wave[i] = i < period ? Math.random() * 2 - 1 : 0.498 * (wave[i - period] + wave[Math.max(0, i - period - 1)])
+      for (let i = 0; i < wave.length; i++) wave[i] *= Math.min(1, i / 60, (wave.length - i) / 4000)
+      notes[up] = buffer
+    }
+    const from = sound.createBufferSource()
+    const side = sound.createStereoPanner()
+    side.pan.value = clamp(x / canvas.clientWidth) * 1.4 - 0.7
+    from.buffer = notes[up]
+    from.connect(side).connect(sound.out)
+    from.start()
+  }
+
+  function pluck(row, x, by, later = 0) {
+    if (!rows[row]) return
+    plucks.push({ row, x, by, at: now + later })
+    if (plucks.length > 160) plucks.shift()
+    if (sound) setTimeout(() => ring(row, x), later * 1000)
+  }
+  const strum = () => rows.forEach((_, n) => pluck(n, canvas.clientWidth * (0.2 + (0.6 * n) / rows.length), gap * 2.6 * (n % 2 ? 1 : -1), n * 0.028))
+
+  canvas.addEventListener('pointermove', (e) => {
+    const [x, y] = [e.offsetX, e.offsetY]
+    if (finger && !calm.matches) {
+      const [a, b] = [Math.min(finger.y, y), Math.max(finger.y, y)]
+      rows.forEach((r, n) => r.y > a && r.y <= b && pluck(n, x, gap * Math.sign(y - finger.y) * clamp((b - a) / 9, 1.2, 3)))
+    } else if (finger) rows.forEach((r, n) => r.y > Math.min(finger.y, y) && r.y <= Math.max(finger.y, y) && ring(n, x))
+    finger = { x, y }
+  })
+  canvas.addEventListener('pointerdown', (e) => {
+    finger = { x: e.offsetX, y: e.offsetY }
+    rows.forEach((r, n) => Math.abs(r.y - finger.y) < gap * 2 && pluck(n, finger.x, gap * 3))
+  })
+  for (const e of ['pointerleave', 'pointerup', 'pointercancel']) canvas.addEventListener(e, (e) => (e.type !== 'pointerup' || e.pointerType !== 'mouse') && (finger = null))
+
+  const button = $('strum')
+  button?.addEventListener('click', () => {
+    if (!sound) {
+      sound = new AudioContext()
+      sound.next = 0
+      sound.out = sound.createGain()
+      sound.out.gain.value = 0.22
+      sound.out.connect(sound.destination)
+    }
+    sound.on = !sound.on
+    sound.resume()
+    button.textContent = sound.on ? 'Mute the strings' : 'Play the strings'
+    if (sound.on) strum()
+  })
+  // Someone runs a hand down them as they come into view.
+  if (!calm.matches && button) {
+    const seen = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting || !rows.length) return
+      seen.disconnect()
+      strum()
+    }, { threshold: 0.55 })
+    seen.observe(canvas)
+  }
+  name.onload = redraw
+  name.src = new URL('wordmark.svg', document.currentScript.src).href
+}

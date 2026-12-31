@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>See who’s around: see which friends are online | Spacetime</title>
+<meta name="description" content="Add friends, see who’s online and call them, without a company keeping the list.">
+<meta name="theme-color" content="#ff9b6a">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/features/friends.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
+<meta property="og:title" content="See who’s around">
+<meta property="og:description" content="Add friends, see who’s online and call them, without a company keeping the list.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/features/friends.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/features/cards/friends.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="See who’s around. A line drawing from Spacetime’s website.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="features.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script src="../draw.js" defer></script>
+<script src="toys.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/features/friends.html", "url": "https://zachmoreno.github.io/spacetime/features/friends.html", "name": "See who’s around", "description": "Add friends, see who’s online and call them, without a company keeping the list.", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "primaryImageOfPage": "https://zachmoreno.github.io/spacetime/features/cards/friends.jpg", "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://zachmoreno.github.io/spacetime/features/"}, {"@type": "ListItem", "position": 3, "name": "See who’s around", "item": "https://zachmoreno.github.io/spacetime/features/friends.html"}]}, {"@type": "FAQPage", "@id": "https://zachmoreno.github.io/spacetime/features/friends.html#questions", "mainEntity": [{"@type": "Question", "name": "Can I see who’s online in Spacetime?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Friends show as online when they have Spacetime open on any of their devices."}}, {"@type": "Question", "name": "Is there a server that knows my friends list?", "acceptedAnswer": {"@type": "Answer", "text": "No. The list is kept on your own devices, and friends’ apps connect to each other to show who’s around."}}]}]}</script>
+</head>
+<body class="one ember f-friends">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="../" aria-label="Spacetime, home"><img src="../wordmark.svg" alt="" width="132" height="25"></a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="true">Features</a>
+    <a href="../technology.html">Technology</a>
+    <a href="../pricing.html">Pricing</a>
+    <a href="../#get">Downloads</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<div class="sky"><canvas class="toy" data-toy="friends" data-live data-on="ember" role="img" aria-label="Friends scattered about. Those who are online are lit up. Calling Priya rings them, and then a voice runs between you both."></canvas><h1>See who’s around</h1><div class="sky-foot"><button class="button ink" type="button" data-set="call" data-other="Hang up">Call Priya</button><button class="button ghost" type="button" data-set="more" data-other="Evening’s over">Wait until evening</button></div></div>
+<section class="around"><h2>Online</h2><p>They have Spacetime open somewhere. Call, and every device they have open rings. The first to answer stops the others.</p><h2>Offline, but their phone rings</h2><p>Spacetime is closed, but there’s an Android phone that can be woken for you.</p><h2>Offline</h2><p>Try them later, or send an invite code the old way.</p></section>
+<p class="after">Your friends’ apps tell each other directly that they’re around. No company keeps the list of who you know, because there isn’t one to keep.</p>
+<section class="asked" id="questions" aria-labelledby="asked"><h2 id="asked">Asked often</h2><div><h3>Can I see who’s online in Spacetime?</h3><p>Yes. Friends show as online when they have Spacetime open on any of their devices.</p></div><div><h3>Is there a server that knows my friends list?</h3><p>No. The list is kept on your own devices, and friends’ apps connect to each other to show who’s around.</p></div></section>
+<section class="limit"><h2>Where it stops</h2><div><p>Friends see your devices’ names. If you remove someone, they aren’t told. You just look offline to them.</p></div></section>
+</main>
+
+<a class="next" href="befriend.html"><span>Next</span><b>Friends when you both say so</b><canvas data-toy="befriend" aria-hidden="true"></canvas></a>
+
+<footer>
+  <h2>Go on, say something.</h2>
+  <nav class="ways" aria-label="More">
+    <div><h3>Look around</h3><ul><li><a href="../">Home</a></li><li><a href="./">All features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul></div>
+    <div><h3>Play with</h3><ul><li><a href="ringing.html">A ringing phone</a></li><li><a href="crash.html">A power cut</a></li><li><a href="timeline.html">The timeline</a></li><li><a href="green-room.html">The front door</a></li></ul></div>
+    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
+    <a class="button" href="../#get">Get Spacetime</a>
+  </nav>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <div class="colophon">
+    <p>This page sets no cookies and loads nothing from anyone else.</p>
+    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  </div>
+</footer>
+</body>
+</html>

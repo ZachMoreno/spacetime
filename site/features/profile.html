@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A page that’s really yours: profile pages (planned) | Spacetime</title>
+<meta name="description" content="Planned: a profile page you write yourself in HTML and CSS, kept on your own devices.">
+<meta name="theme-color" content="#0c1318">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/features/profile.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
+<meta property="og:title" content="A page that’s really yours">
+<meta property="og:description" content="Planned: a profile page you write yourself in HTML and CSS, kept on your own devices.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/features/profile.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/features/cards/profile.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A page that’s really yours. A line drawing from Spacetime’s website.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="features.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script src="../draw.js" defer></script>
+<script src="toys.js" defer></script>
+<script src="pages.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/features/profile.html", "url": "https://zachmoreno.github.io/spacetime/features/profile.html", "name": "A page that’s really yours", "description": "Planned: a profile page you write yourself in HTML and CSS, kept on your own devices.", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "primaryImageOfPage": "https://zachmoreno.github.io/spacetime/features/cards/profile.jpg", "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://zachmoreno.github.io/spacetime/features/"}, {"@type": "ListItem", "position": 3, "name": "A page that’s really yours", "item": "https://zachmoreno.github.io/spacetime/features/profile.html"}]}, {"@type": "FAQPage", "@id": "https://zachmoreno.github.io/spacetime/features/profile.html#questions", "mainEntity": [{"@type": "Question", "name": "Does Spacetime have profile pages?", "acceptedAnswer": {"@type": "Answer", "text": "Not yet. They’re planned: a page you write in HTML and CSS, kept on your own devices and shown to your friends."}}]}]}</script>
+</head>
+<body class="one dark f-profile">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="../" aria-label="Spacetime, home"><img src="../wordmark.svg" alt="" width="132" height="25"></a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="true">Features</a>
+    <a href="../technology.html">Technology</a>
+    <a href="../pricing.html">Pricing</a>
+    <a href="../#get">Downloads</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<p class="soon">Planned. Not in the app yet.</p>
+<h1>A page that’s really yours</h1>
+<div class="dress" role="group" aria-label="Restyle the page"><button type="button" aria-pressed="true" data-dress="plain">Sensible</button><button type="button" aria-pressed="false" data-dress="loud">2006</button><button type="button" aria-pressed="false" data-dress="night">3 a.m.</button></div>
+<div class="myspace plain" id="myspace"><div class="me"><h2>priya</h2><p>recording something about lighthouses</p><ul><li>The Lamp Room, a podcast</li><li>Tide tables</li><li>My sourdough’s own page</li></ul></div><div class="top"><h3>Top 8</h3><ol><li>Maya</li><li>Jonas</li><li>Sam</li><li>Ines</li><li>Tom</li><li>Ada</li><li>Bo</li><li>Mum</li></ol></div></div>
+<section class="prose"><p>The idea is a page you can change however you like, with HTML and CSS of your own. Name, picture, status, links and Top 8 are filled in for you. Everything else is up for grabs.</p><p>It would live on your devices as two files and go straight to your friends. No feed around it, no ads in it, and nobody else’s house rules on how it looks.</p></section>
+<section class="asked" id="questions" aria-labelledby="asked"><h2 id="asked">In short</h2><div><h3>Does Spacetime have profile pages?</h3><p>Not yet. They’re planned: a page you write in HTML and CSS, kept on your own devices and shown to your friends.</p></div></section>
+<section class="limit"><h2>Where it stands</h2><div><p>This is a design, and it may change before it’s built. <a href="https://github.com/ZachMoreno/spacetime/blob/main/docs/identity.md">Read it</a>, or <a href="https://github.com/ZachMoreno/spacetime/issues">tell us what you’d want</a>.</p></div></section>
+</main>
+
+<a class="next" href="top-eight.html"><span>Next</span><b>Your Top 8</b><canvas data-toy="top-eight" aria-hidden="true"></canvas></a>
+
+<footer>
+  <h2>Go on, say something.</h2>
+  <nav class="ways" aria-label="More">
+    <div><h3>Look around</h3><ul><li><a href="../">Home</a></li><li><a href="./">All features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul></div>
+    <div><h3>Play with</h3><ul><li><a href="ringing.html">A ringing phone</a></li><li><a href="crash.html">A power cut</a></li><li><a href="timeline.html">The timeline</a></li><li><a href="green-room.html">The front door</a></li></ul></div>
+    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
+    <a class="button" href="../#get">Get Spacetime</a>
+  </nav>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <div class="colophon">
+    <p>This page sets no cookies and loads nothing from anyone else.</p>
+    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  </div>
+</footer>
+</body>
+</html>

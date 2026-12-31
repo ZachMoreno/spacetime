@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sound, exactly as it was: uncompressed WAV recording | Spacetime</title>
+<meta name="description" content="Spacetime saves the microphone’s samples to a WAV file unprocessed.">
+<meta name="theme-color" content="#dfe8ed">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/features/raw-sound.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
+<meta property="og:title" content="Sound, exactly as it was">
+<meta property="og:description" content="Spacetime saves the microphone’s samples to a WAV file unprocessed.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/features/raw-sound.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/features/cards/raw-sound.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Sound, exactly as it was. A line drawing from Spacetime’s website.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="features.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script src="../draw.js" defer></script>
+<script src="toys.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/features/raw-sound.html", "url": "https://zachmoreno.github.io/spacetime/features/raw-sound.html", "name": "Sound, exactly as it was", "description": "Spacetime saves the microphone’s samples to a WAV file unprocessed.", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "primaryImageOfPage": "https://zachmoreno.github.io/spacetime/features/cards/raw-sound.jpg", "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://zachmoreno.github.io/spacetime/features/"}, {"@type": "ListItem", "position": 3, "name": "Sound, exactly as it was", "item": "https://zachmoreno.github.io/spacetime/features/raw-sound.html"}]}, {"@type": "FAQPage", "@id": "https://zachmoreno.github.io/spacetime/features/raw-sound.html#questions", "mainEntity": [{"@type": "Question", "name": "Is the recording compressed or processed?", "acceptedAnswer": {"@type": "Answer", "text": "No. Sound is written to a WAV file as the microphone delivered it, with no compression, noise reduction or volume changes."}}, {"@type": "Question", "name": "Why does the live call sound different from the recording?", "acceptedAnswer": {"@type": "Answer", "text": "The call uses a separate copy with echo and noise removed, squeezed small enough to travel quickly. The recording never goes through any of that."}}]}]}</script>
+</head>
+<body class="one paper f-raw-sound">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="../" aria-label="Spacetime, home"><img src="../wordmark.svg" alt="" width="132" height="25"></a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="true">Features</a>
+    <a href="../technology.html">Technology</a>
+    <a href="../pricing.html">Pricing</a>
+    <a href="../#get">Downloads</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<canvas class="toy" data-toy="raw-sound" data-live data-on="paper" role="img" aria-label="A sound wave. Zoomed in far enough, it becomes separate dots, one for each sample."></canvas>
+<h1>Sound, exactly<br>as it was</h1>
+<div class="lens"><label class="slide"><b>Look closer</b><span>A minute</span><input type="range" data-set="zoom" value="0" ><span>A sample</span></label></div>
+<section class="columns"><p class="first">Most call apps scrub your voice before you ever hear it. That’s fine for a meeting. In a recording, it’s damage you can’t undo.</p>
+<p>Spacetime opens your microphone once and splits it. The call gets a cleaned-up copy. The recording gets the original samples, written straight to a WAV file.</p>
+<p>No noise gate clips the start of a word. No automatic volume pumps the pauses. If you want any of that, you add it later, by ear.</p></section>
+<section class="asked" id="questions" aria-labelledby="asked"><h2 id="asked">Asked often</h2><div><h3>Is the recording compressed or processed?</h3><p>No. Sound is written to a WAV file as the microphone delivered it, with no compression, noise reduction or volume changes.</p></div><div><h3>Why does the live call sound different from the recording?</h3><p>The call uses a separate copy with echo and noise removed, squeezed small enough to travel quickly. The recording never goes through any of that.</p></div></section>
+<section class="limit"><h2>Where it stops</h2><div><p>Raw means raw. A humming fridge is in the recording too.</p><p>Some phones process the microphone themselves before any app hears it.</p></div></section>
+</main>
+
+<a class="next" href="full-video.html"><span>Next</span><b>The camera’s real picture</b><canvas data-toy="full-video" aria-hidden="true"></canvas></a>
+
+<footer>
+  <h2>Go on, say something.</h2>
+  <nav class="ways" aria-label="More">
+    <div><h3>Look around</h3><ul><li><a href="../">Home</a></li><li><a href="./">All features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul></div>
+    <div><h3>Play with</h3><ul><li><a href="ringing.html">A ringing phone</a></li><li><a href="crash.html">A power cut</a></li><li><a href="timeline.html">The timeline</a></li><li><a href="green-room.html">The front door</a></li></ul></div>
+    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
+    <a class="button" href="../#get">Get Spacetime</a>
+  </nav>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <div class="colophon">
+    <p>This page sets no cookies and loads nothing from anyone else.</p>
+    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  </div>
+</footer>
+</body>
+</html>

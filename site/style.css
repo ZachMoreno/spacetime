@@ -135,9 +135,21 @@ a.way:hover, a.way:focus-visible { background: var(--ice); color: var(--ink); pa
 .paste { display: block; width: fit-content; max-width: 100%; margin-top: 14px; padding: 10px 14px; border-radius: 8px; background: #ffffff14; color: var(--white); font: 500 14px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 a.way:is(:hover, :focus-visible) :is(h3, span) { color: var(--ink); }
 
-footer { position: relative; overflow: clip; padding: 0 var(--edge) 40px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 40px; font-size: 16px; }
-footer canvas { flex: 0 0 calc(100% + 2 * var(--edge)); margin-inline: calc(-1 * var(--edge)); height: clamp(260px, 44vw, 640px); }
-footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+footer { position: relative; overflow: clip; min-height: 100svh; display: grid; grid-template-rows: auto auto 1fr auto; padding: clamp(64px, 9vh, 130px) 0 24px; font-size: 16px; }
+footer h2 { padding: 0 var(--edge); font-size: clamp(3.4rem, 10vw, 17rem); line-height: 0.88; text-wrap: balance; }
+.ways { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 36px 24px; padding: clamp(32px, 5vh, 80px) var(--edge) 0; }
+.ways .button { align-self: start; }
+.ways h3 { font: 500 1em/1.5 'Instrument Sans', system-ui, sans-serif; letter-spacing: 0; color: var(--fog); }
+.ways ul { list-style: none; padding: 0; margin-top: 8px; }
+.ways li a { display: inline-block; padding: 4px 0; color: var(--white); font-size: 1.15em; font-weight: 600; text-decoration: none; }
+.ways li a:hover { color: var(--ember); text-decoration: underline; }
+footer canvas { align-self: end; width: 100%; height: 24vw; margin: 12px 0; cursor: crosshair; touch-action: pan-y; }
+.colophon { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 40px; padding: 0 var(--edge); }
+@media (max-width: 699px) {
+  footer canvas { height: 74vw; }
+  .ways { grid-template-columns: 1fr 1fr; }
+  .ways .button { align-self: end; justify-self: start; }
+}
 
 .bar [aria-current] { text-decoration: underline; text-underline-offset: 0.35em; }
 
@@ -211,8 +223,8 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
 .terms p { max-width: 32em; margin: 0; }
 
 @media (max-width: 800px) {
-  .bar img { width: clamp(68px, 25vw, 100px); height: auto; }
-  .bar nav { gap: clamp(9px, 3.4vw, 14px); font-size: clamp(12px, 3.75vw, 15px); }
+  .bar img { width: 100px; height: auto; }
+  .bar nav { gap: 16px; font-size: 15px; }
   .price h1 { font-size: 30vw; white-space: normal; }
   h1 { font-size: clamp(3.2rem, 17vw, 6rem); }
   .far { top: 84px; }
@@ -239,6 +251,12 @@ tbody th { width: 26%; color: var(--white); font-size: clamp(1.6rem, 2.8vw, 2.8r
   td { margin-top: 12px; }
   .way span { text-align: left; }
   .files { justify-items: start; gap: 14px; margin-top: 10px; }
+}
+
+/* The menu gets a line of its own on phones. */
+@media (max-width: 480px) {
+  .bar { flex-wrap: wrap; padding-block: 14px 0; }
+  .bar nav { flex-basis: 100%; justify-content: space-between; gap: 8px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

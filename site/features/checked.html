@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Every piece is checked: verified file transfer | Spacetime</title>
+<meta name="description" content="Recordings travel in pieces, each checked against its BLAKE3 hash before it counts as received.">
+<meta name="theme-color" content="#0c1318">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/features/checked.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
+<meta property="og:title" content="Every piece is checked">
+<meta property="og:description" content="Recordings travel in pieces, each checked against its BLAKE3 hash before it counts as received.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/features/checked.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/features/cards/checked.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Every piece is checked. A line drawing from Spacetime’s website.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="features.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script src="../draw.js" defer></script>
+<script src="../blake3.js" defer></script>
+<script src="toys.js" defer></script>
+<script src="pages.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/features/checked.html", "url": "https://zachmoreno.github.io/spacetime/features/checked.html", "name": "Every piece is checked", "description": "Recordings travel in pieces, each checked against its BLAKE3 hash before it counts as received.", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "primaryImageOfPage": "https://zachmoreno.github.io/spacetime/features/cards/checked.jpg", "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://zachmoreno.github.io/spacetime/features/"}, {"@type": "ListItem", "position": 3, "name": "Every piece is checked", "item": "https://zachmoreno.github.io/spacetime/features/checked.html"}]}, {"@type": "FAQPage", "@id": "https://zachmoreno.github.io/spacetime/features/checked.html#questions", "mainEntity": [{"@type": "Question", "name": "How does Spacetime know a recording arrived intact?", "acceptedAnswer": {"@type": "Answer", "text": "Each recording travels in 256 KB pieces with a BLAKE3 hash. The host works out the hash of every piece it receives and only confirms those that match."}}, {"@type": "Question", "name": "What happens to a damaged piece?", "acceptedAnswer": {"@type": "Answer", "text": "It isn’t accepted, and it gets sent again."}}]}]}</script>
+</head>
+<body class="one dark f-checked">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="../" aria-label="Spacetime, home"><img src="../wordmark.svg" alt="" width="132" height="25"></a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="true">Features</a>
+    <a href="../technology.html">Technology</a>
+    <a href="../pricing.html">Pricing</a>
+    <a href="../#get">Downloads</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<h1>Every piece<br>is checked</h1>
+<div class="hash"><label for="words">Change one letter</label><input id="words" maxlength="60" value="The lighthouse was painted twice." spellcheck="false" autocomplete="off"><output id="hash" for="words"></output><p id="changed" role="status">That’s the BLAKE3 hash of your sentence, worked out on this page.</p></div>
+<section class="grid-side"><canvas class="toy" data-toy="checked" data-live  role="img" aria-label="A grid of recording pieces. A damaged one turns orange and shakes."></canvas><div><h2>A name nothing else has</h2><p>Recordings are sent in 256 KB pieces, each with a hash like the one above. Your computer works out the hash again from what arrived. Only if they match is the piece written down and confirmed.</p><button class="button quiet" type="button" data-set="bad" data-other="Send it again">Damage a piece</button></div></section>
+<section class="asked" id="questions" aria-labelledby="asked"><h2 id="asked">Asked often</h2><div><h3>How does Spacetime know a recording arrived intact?</h3><p>Each recording travels in 256 KB pieces with a BLAKE3 hash. The host works out the hash of every piece it receives and only confirms those that match.</p></div><div><h3>What happens to a damaged piece?</h3><p>It isn’t accepted, and it gets sent again.</p></div></section>
+<section class="limit"><h2>Where it stops</h2><div><p>This proves you have what was recorded. It can’t tell you the microphone was pointing the wrong way.</p></div></section>
+</main>
+
+<a class="next" href="direct.html"><span>Next</span><b>A call with nobody in the middle</b><canvas data-toy="direct" aria-hidden="true"></canvas></a>
+
+<footer>
+  <h2>Go on, say something.</h2>
+  <nav class="ways" aria-label="More">
+    <div><h3>Look around</h3><ul><li><a href="../">Home</a></li><li><a href="./">All features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul></div>
+    <div><h3>Play with</h3><ul><li><a href="ringing.html">A ringing phone</a></li><li><a href="crash.html">A power cut</a></li><li><a href="timeline.html">The timeline</a></li><li><a href="green-room.html">The front door</a></li></ul></div>
+    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
+    <a class="button" href="../#get">Get Spacetime</a>
+  </nav>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <div class="colophon">
+    <p>This page sets no cookies and loads nothing from anyone else.</p>
+    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  </div>
+</footer>
+</body>
+</html>

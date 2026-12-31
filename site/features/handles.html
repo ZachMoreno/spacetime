@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A handle nobody can look up: private usernames (planned) | Spacetime</title>
+<meta name="description" content="Planned: handles that let friends find you, without letting strangers test who exists.">
+<meta name="theme-color" content="#ff9b6a">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/features/handles.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
+<meta property="og:title" content="A handle nobody can look up">
+<meta property="og:description" content="Planned: handles that let friends find you, without letting strangers test who exists.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/features/handles.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/features/cards/handles.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A handle nobody can look up. A line drawing from Spacetime’s website.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="features.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script src="../draw.js" defer></script>
+<script src="toys.js" defer></script>
+<script src="pages.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/features/handles.html", "url": "https://zachmoreno.github.io/spacetime/features/handles.html", "name": "A handle nobody can look up", "description": "Planned: handles that let friends find you, without letting strangers test who exists.", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "primaryImageOfPage": "https://zachmoreno.github.io/spacetime/features/cards/handles.jpg", "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://zachmoreno.github.io/spacetime/features/"}, {"@type": "ListItem", "position": 3, "name": "A handle nobody can look up", "item": "https://zachmoreno.github.io/spacetime/features/handles.html"}]}, {"@type": "FAQPage", "@id": "https://zachmoreno.github.io/spacetime/features/handles.html#questions", "mainEntity": [{"@type": "Question", "name": "Does Spacetime have usernames?", "acceptedAnswer": {"@type": "Answer", "text": "Not yet. Handles are planned, and designed so that asking for one never tells you whether it exists. Until then, friends add each other with codes."}}]}]}</script>
+</head>
+<body class="one ember f-handles">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="../" aria-label="Spacetime, home"><img src="../wordmark.svg" alt="" width="132" height="25"></a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="true">Features</a>
+    <a href="../technology.html">Technology</a>
+    <a href="../pricing.html">Pricing</a>
+    <a href="../#get">Downloads</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<p class="soon">Planned. Not in the app yet.</p>
+<h1>A handle nobody can look up</h1>
+<form class="ask" id="ask"><label for="who">Try to find someone</label><div><input id="who" value="@zach" maxlength="24" autocomplete="off" spellcheck="false"><button class="button ink">Send request</button></div><p id="answer" role="status">Does @zach exist? Go on, ask.</p></form>
+<canvas class="toy" data-toy="handles" data-live data-on="ember" role="img" aria-label="Questions go in to a closed box, and the same answer comes out every time."></canvas>
+<section class="shrug"><p>Whether they exist or not, you’d hear the same thing. If they accept, you’re friends. If they ignore you, or were never there, you hear nothing.</p></section>
+<section class="two"><p>The directory would hold your request sealed, so only that person’s devices can read it, and delete it once it’s collected or after 30 days.</p><p>There’d be no search, no suggestions and no “people you may know”. You could skip handles entirely and keep using codes.</p></section>
+<section class="asked" id="questions" aria-labelledby="asked"><h2 id="asked">In short</h2><div><h3>Does Spacetime have usernames?</h3><p>Not yet. Handles are planned, and designed so that asking for one never tells you whether it exists. Until then, friends add each other with codes.</p></div></section>
+<section class="limit"><h2>Where it stands</h2><div><p>Designed, not built. This box sends nothing anywhere.</p><p>One thing can’t be hidden: claiming a handle has to tell you if it’s taken. Limits would make that a slow way to go looking.</p></div></section>
+</main>
+
+<a class="next" href="known-knock.html"><span>Next</span><b>Know who’s knocking</b><canvas data-toy="known-knock" aria-hidden="true"></canvas></a>
+
+<footer>
+  <h2>Go on, say something.</h2>
+  <nav class="ways" aria-label="More">
+    <div><h3>Look around</h3><ul><li><a href="../">Home</a></li><li><a href="./">All features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul></div>
+    <div><h3>Play with</h3><ul><li><a href="ringing.html">A ringing phone</a></li><li><a href="crash.html">A power cut</a></li><li><a href="timeline.html">The timeline</a></li><li><a href="green-room.html">The front door</a></li></ul></div>
+    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
+    <a class="button" href="../#get">Get Spacetime</a>
+  </nav>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <div class="colophon">
+    <p>This page sets no cookies and loads nothing from anyone else.</p>
+    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  </div>
+</footer>
+</body>
+</html>

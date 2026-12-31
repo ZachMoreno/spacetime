@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Speech that survives bad Wi‑Fi: clear calls on bad Wi-Fi | Spacetime</title>
+<meta name="description" content="Lost sound is repaired from a copy in the next packet, so small gaps on a bad network go unheard.">
+<meta name="theme-color" content="#dfe8ed">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/features/bad-wifi.html">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
+<meta property="og:title" content="Speech that survives bad Wi‑Fi">
+<meta property="og:description" content="Lost sound is repaired from a copy in the next packet, so small gaps on a bad network go unheard.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zachmoreno.github.io/spacetime/features/bad-wifi.html">
+<meta property="og:image" content="https://zachmoreno.github.io/spacetime/features/cards/bad-wifi.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Speech that survives bad Wi‑Fi. A line drawing from Spacetime’s website.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="features.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script src="../draw.js" defer></script>
+<script src="toys.js" defer></script>
+<script src="pages.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "@id": "https://zachmoreno.github.io/spacetime/features/bad-wifi.html", "url": "https://zachmoreno.github.io/spacetime/features/bad-wifi.html", "name": "Speech that survives bad Wi‑Fi", "description": "Lost sound is repaired from a copy in the next packet, so small gaps on a bad network go unheard.", "isPartOf": {"@id": "https://zachmoreno.github.io/spacetime/#site"}, "about": {"@id": "https://zachmoreno.github.io/spacetime/#app"}, "primaryImageOfPage": "https://zachmoreno.github.io/spacetime/features/cards/bad-wifi.jpg", "inLanguage": "en"}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Spacetime", "item": "https://zachmoreno.github.io/spacetime/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://zachmoreno.github.io/spacetime/features/"}, {"@type": "ListItem", "position": 3, "name": "Speech that survives bad Wi‑Fi", "item": "https://zachmoreno.github.io/spacetime/features/bad-wifi.html"}]}, {"@type": "FAQPage", "@id": "https://zachmoreno.github.io/spacetime/features/bad-wifi.html#questions", "mainEntity": [{"@type": "Question", "name": "How does Spacetime cope with lost packets?", "acceptedAnswer": {"@type": "Answer", "text": "Every 20 millisecond packet of sound also carries a copy of the one before, so a single loss is repaired from the next packet."}}, {"@type": "Question", "name": "Do glitches on the call end up in the recording?", "acceptedAnswer": {"@type": "Answer", "text": "No. The recording is made on each person’s own device, before the network is involved."}}]}]}</script>
+</head>
+<body class="one paper f-bad-wifi">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a href="../" aria-label="Spacetime, home"><img src="../wordmark.svg" alt="" width="132" height="25"></a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="true">Features</a>
+    <a href="../technology.html">Technology</a>
+    <a href="../pricing.html">Pricing</a>
+    <a href="../#get">Downloads</a>
+    <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<h1>Speech that survives bad Wi‑Fi</h1>
+<p class="sentence" id="sentence" aria-hidden="true"></p>
+<canvas class="toy" data-toy="bad-wifi" data-live data-on="paper" role="img" aria-label="Packets of sound above, some of them lost, and below them the voice you hear, repaired."></canvas>
+<div class="loss"><label class="slide"><b>Ruin the Wi‑Fi</b><span>Perfect</span><input type="range" data-set="loss" value="20" max="70"><span>Awful</span></label><p class="key"><i></i> repaired from the next packet</p></div>
+<section class="two"><p>Sound travels in slices of 20 milliseconds. Every slice brings along a small copy of the one before. When one goes missing, the next has what it takes to fill the hole.</p><p>When several go missing in a row, Spacetime smooths over the gap. It never waits, because an answer that comes late is worse than one with a scratch in it.</p></section>
+<section class="asked" id="questions" aria-labelledby="asked"><h2 id="asked">Asked often</h2><div><h3>How does Spacetime cope with lost packets?</h3><p>Every 20 millisecond packet of sound also carries a copy of the one before, so a single loss is repaired from the next packet.</p></div><div><h3>Do glitches on the call end up in the recording?</h3><p>No. The recording is made on each person’s own device, before the network is involved.</p></div></section>
+<section class="limit"><h2>Where it stops</h2><div><p>A long dropout is still a silence on the call. The recording doesn’t have it.</p></div></section>
+</main>
+
+<a class="next" href="echo.html"><span>Next</span><b>No echo, no hiss, no shouting</b><canvas data-toy="echo" aria-hidden="true"></canvas></a>
+
+<footer>
+  <h2>Go on, say something.</h2>
+  <nav class="ways" aria-label="More">
+    <div><h3>Look around</h3><ul><li><a href="../">Home</a></li><li><a href="./">All features</a></li><li><a href="../technology.html">Technology</a></li><li><a href="../pricing.html">Pricing</a></li></ul></div>
+    <div><h3>Play with</h3><ul><li><a href="ringing.html">A ringing phone</a></li><li><a href="crash.html">A power cut</a></li><li><a href="timeline.html">The timeline</a></li><li><a href="green-room.html">The front door</a></li></ul></div>
+    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
+    <a class="button" href="../#get">Get Spacetime</a>
+  </nav>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <div class="colophon">
+    <p>This page sets no cookies and loads nothing from anyone else.</p>
+    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  </div>
+</footer>
+</body>
+</html>

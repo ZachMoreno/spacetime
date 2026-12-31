@@ -29,7 +29,7 @@ Every mic, every camera, every screen. Captured as separate raw tracks on each p
 
 Spacetime captures raw, unprocessed media from native apps on computers and phones, and transfers files peer-to-peer directly to a host's machine. Participants can be in the same room with multiple sources and/or remote across the internet.
 
-The category Spacetime explicitly does not target is music recording. Music has fundamentally different latency, clock-sync, and signal-chain requirements.
+It's made for voice and video: people talking, on podcasts, interviews, panels and shows.
 
 ## How a session works
 

@@ -6,11 +6,17 @@
 <title>Spacetime: record people anywhere, at full quality</title>
 <meta name="description" content="A free, open source app for recording podcasts and interviews with people anywhere. Everyone is recorded on their own device, and the files go straight to the host.">
 <meta name="theme-color" content="#0c1318">
+<link rel="canonical" href="https://zachmoreno.github.io/spacetime/">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:site_name" content="Spacetime">
 <meta property="og:title" content="Spacetime">
 <meta property="og:description" content="Far apart. Recorded up close. Free, open source recording for podcasts and interviews.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://zachmoreno.github.io/spacetime/">
 <meta property="og:image" content="https://zachmoreno.github.io/spacetime/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Spacetime: far apart, recorded up close.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
@@ -18,13 +24,15 @@
 <link rel="stylesheet" href="style.css">
 <script src="draw.js" defer></script>
 <script src="main.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "@id": "https://zachmoreno.github.io/spacetime/#site", "url": "https://zachmoreno.github.io/spacetime/", "name": "Spacetime", "inLanguage": "en"}, {"@type": "SoftwareApplication", "@id": "https://zachmoreno.github.io/spacetime/#app", "name": "Spacetime", "url": "https://zachmoreno.github.io/spacetime/", "description": "A free, open source app for recording podcasts and interviews with people anywhere. Everyone is recorded on their own device, and the files go straight to the host.", "applicationCategory": "MultimediaApplication", "operatingSystem": "macOS 11+, Windows 10+, Linux, Android 10+, iOS 15+ (experimental)", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "isAccessibleForFree": true, "license": "https://www.apache.org/licenses/LICENSE-2.0", "downloadUrl": "https://zachmoreno.github.io/spacetime/#get", "screenshot": "https://zachmoreno.github.io/spacetime/app.webp", "image": "https://zachmoreno.github.io/spacetime/social.png", "sameAs": "https://github.com/ZachMoreno/spacetime", "featureList": ["Everyone on their own track", "Sound, exactly as it was", "The camera’s real picture", "The Wi‑Fi drops. The recording doesn’t", "Pull the plug, lose a second", "Files arrive while you talk", "Every piece is checked", "A call with nobody in the middle", "Speech that survives bad Wi‑Fi", "No echo, no hiss, no shouting", "Talk first, files second", "Knock, knock", "Notes, links and applause", "Late, but in the right place", "See the whole take", "One timeline, everyone on it", "Edits that change nothing", "One file out", "Go back to any session", "See who’s around", "Friends when you both say so", "Ring a phone that’s closed", "Friends don’t knock", "You, without an account", "One you, on every device", "Twelve words bring you back", "Cut off a stolen phone", "There’s no sign-up form", "Bring your own servers", "On whatever you own"]}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
   <a href="#top" aria-label="Spacetime, back to top"><img src="wordmark.svg" alt="" width="132" height="25"></a>
   <nav aria-label="Main">
-    <a href="technology.html">Solutions</a>
+    <a href="features/">Features</a>
+    <a href="technology.html">Technology</a>
     <a href="pricing.html">Pricing</a>
     <a href="#get">Downloads</a>
     <a class="wide" href="https://github.com/ZachMoreno/spacetime">GitHub</a>
@@ -135,14 +143,18 @@
 </main>
 
 <footer>
-  <canvas id="mouth" aria-hidden="true"></canvas>
-  <nav aria-label="More">
-    <a href="https://github.com/ZachMoreno/spacetime">Source code</a>
-    <a href="technology.html">Solutions</a>
-    <a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a>
-    <a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a>
+  <h2>Go on, say something.</h2>
+  <nav class="ways" aria-label="More">
+    <div><h3>Look around</h3><ul><li><a href="./">Home</a></li><li><a href="features/">All features</a></li><li><a href="technology.html">Technology</a></li><li><a href="pricing.html">Pricing</a></li></ul></div>
+    <div><h3>Play with</h3><ul><li><a href="features/ringing.html">A ringing phone</a></li><li><a href="features/crash.html">A power cut</a></li><li><a href="features/timeline.html">The timeline</a></li><li><a href="features/green-room.html">The front door</a></li></ul></div>
+    <div><h3>Take it apart</h3><ul><li><a href="https://github.com/ZachMoreno/spacetime">Source code</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/ZachMoreno/spacetime/issues">Report a problem</a></li><li><a href="https://github.com/ZachMoreno/spacetime/blob/main/LICENSE">License</a></li></ul></div>
+    <a class="button" href="#get">Get Spacetime</a>
   </nav>
-  <p>This page sets no cookies and loads nothing from anyone else.</p>
+  <canvas id="mouth" aria-hidden="true"></canvas>
+  <div class="colophon">
+    <p>This page sets no cookies and loads nothing from anyone else.</p>
+    <button class="button quiet" id="strum" type="button">Play the strings</button>
+  </div>
 </footer>
 </body>
 </html>
