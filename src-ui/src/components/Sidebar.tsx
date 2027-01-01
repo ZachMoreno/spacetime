@@ -90,7 +90,7 @@ export function Sidebar({
         data-tauri-drag-region={over ? undefined : true}
       >
         {announced}
-        <Rail label="Session" className={over ? 'over-pictures' : ''}>
+        <Rail label="Session" className={over ? 'hud over-pictures' : ''}>
           <button
             className="rail-btn"
             aria-label={waiting ? `Invite, ${waiting} waiting to join` : 'Invite'}

@@ -17,12 +17,12 @@ function LinkBars({ link, mine = false }: { link: Link; mine?: boolean }) {
   const bars = rtt_ms > 350 || loss > 0.1 ? 1 : rtt_ms > 150 || loss > 0.03 ? 2 : 3
   const title = `${rtt_ms} ms, ${(loss * 100).toFixed(1)}% ${mine ? 'of what you send ' : ''}lost, ${relayed ? 'via relay' : 'direct'}`
   return (
-    <span className="flex items-end gap-px ml-2" title={title} aria-label={`${mine ? 'Your connection' : 'Connection'}: ${title}`}>
+    <span className="flex items-end gap-0.5" title={title} aria-label={`${mine ? 'Your connection' : 'Connection'}: ${title}`}>
       {[1, 2, 3].map((i) => (
         <span
           key={i}
-          className="w-1 rounded-sm"
-          style={{ height: 2 + i * 3, background: i <= bars ? (bars > 1 ? '#22c55e' : '#f59e0b') : '#ffffff40' }}
+          className="w-[3px]"
+          style={{ height: 2 + i * 3, background: i <= bars ? (bars > 1 ? '#dfe9ee' : '#f59e0b') : '#ffffff40' }}
         />
       ))}
     </span>
@@ -44,7 +44,7 @@ function OwnName({ name }: { name: string }) {
   if (draft === null) {
     return (
       <button
-        className="truncate max-w-48 cursor-pointer"
+        className="truncate max-w-48 cursor-pointer uppercase"
         aria-label="Change your name"
         title="Change your name"
         onClick={() => setDraft(name)}
@@ -111,25 +111,31 @@ function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, pe
           Reconnecting…
         </div>
       )}
+      <div className="hud-frame" aria-hidden />
       {/* At the top, as the controls are over the bottom and the right. */}
-      <div className="absolute left-3 top-3 max-w-[calc(100%-24px)] flex flex-wrap gap-2">
-        <div className="badge static! min-w-0 max-w-full px-3! rounded-(--round)! text-sm" title={mic}>
-          {muted && <MicOff size={14} className="text-red-400" aria-label="Muted" />}
-          {person?.is_host && <Crown size={14} aria-label="Host" />}
-          {person ? <span className="truncate max-w-48">{name}</span> : <OwnName name={name} />}
-          {person && !away && <LinkBars link={person} />}
-          {!person && link && <LinkBars link={link} mine />}
+      <div className="hud absolute left-4 top-4 max-w-[calc(100%-32px)] flex flex-wrap gap-1.5">
+        <div className="hud-tag" title={mic}>
+          <span className="min-w-0 uppercase">
+            {muted && <MicOff size={13} className="shrink-0 text-red-400" aria-label="Muted" />}
+            {person?.is_host && <Crown size={13} className="shrink-0" aria-label="Host" />}
+            {person ? <span className="truncate max-w-48">{name}</span> : <OwnName name={name} />}
+          </span>
+          {person && !away && <span><LinkBars link={person} /></span>}
+          {!person && link && <span><LinkBars link={link} mine /></span>}
           {(cameraOn || away) && (
             // A narrow tile only has room for the name.
-            <span className="hidden @3xs:flex ml-2">
+            <span className="hidden! @3xs:flex!">
               <VuMeter level={muted ? 0 : level} />
             </span>
           )}
         </div>
         {recording && (
-          <div className="badge static! rounded-(--round)! text-xs font-medium">
-            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> Recording
-            {timed && <Elapsed />}
+          <div className="hud-tag" data-live>
+            <span aria-label="Recording">
+              <span className="size-2 rounded-full bg-red-500 animate-pulse" />
+              Rec
+              {timed && <Elapsed />}
+            </span>
           </div>
         )}
       </div>
@@ -283,7 +289,7 @@ export function Room({
       </div>
 
       <footer
-        className={`flex flex-col items-center gap-2 ${over ? 'absolute inset-x-6 bottom-6 z-20 pointer-events-none *:pointer-events-auto' : 'shrink-0 px-3 pb-3'}`}
+        className={`flex flex-col items-center gap-2 ${over ? 'hud absolute inset-x-6 bottom-6 z-20 pointer-events-none *:pointer-events-auto' : 'shrink-0 px-3 pb-3'}`}
         data-tauri-drag-region={over ? undefined : true}
       >
         <div className={`hidden has-[p]:flex flex-col items-center gap-2 ${over ? 'max-w-full px-3 py-2 rounded-(--corner) bg-(--bg) shadow-(--shadow)' : ''}`}>
