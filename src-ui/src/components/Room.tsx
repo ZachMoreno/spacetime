@@ -21,7 +21,7 @@ function LinkBars({ link, mine = false }: { link: Link; mine?: boolean }) {
       {[1, 2, 3].map((i) => (
         <span
           key={i}
-          className="w-[3px]"
+          className="w-[3.3px] rounded-full"
           style={{ height: 2 + i * 3, background: i <= bars ? (bars > 1 ? '#dfe9ee' : '#f59e0b') : '#ffffff40' }}
         />
       ))}
@@ -304,7 +304,7 @@ export function Room({
         <div className="grid grid-cols-[1fr_minmax(0,auto)_1fr] items-end gap-2 w-full pointer-events-none! *:pointer-events-auto">
           <span />
           <div className="controls" role="toolbar" aria-label="Call controls">
-            <div className={`flex gap-2 ${over ? 'over-pictures' : ''}`}>
+            <div className={`joined ${over ? 'over-pictures' : ''}`}>
               <DeviceControls devices={devices} snapshot={snapshot} />
             </div>
             {hosting ? (

@@ -161,6 +161,21 @@ code {
     max-width: 100%;
   }
 
+  /* Pairs of buttons side by side, as one pill. */
+  .joined {
+    display: flex;
+
+    > :not(:last-child) > .btn:last-of-type {
+      border-right: 0;
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+    > :not(:first-child) > .btn:first-of-type {
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+    }
+  }
+
   /* Buttons at the window's edge, together in one pill. */
   .rail {
     position: relative;
