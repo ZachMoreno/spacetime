@@ -4,6 +4,7 @@ import type { Devices } from '../hooks/useDevices'
 import { clock, initials, isPlaying, loudness, ME, studio, unfinished, type Link, type Person, type Session, type Snapshot } from '../lib/studio'
 import { Avatar } from './Avatar'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
+import { Leave } from './Leave'
 import { Picture } from './Picture'
 import { Player } from './Player'
 import { SaveStatus } from './SaveStatus'
@@ -120,7 +121,7 @@ function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, pe
           {!person && link && <LinkBars link={link} mine />}
           {(cameraOn || away) && (
             // A narrow tile only has room for the name.
-            <span className="hidden @3xs:flex">
+            <span className="hidden @3xs:flex ml-2">
               <VuMeter level={muted ? 0 : level} />
             </span>
           )}
@@ -181,12 +182,15 @@ export function Room({
   session,
   devices,
   editor,
+  aside,
 }: {
   snapshot: Snapshot
   session: Session
   devices: Devices
   /** Takes the place of the call, which goes on in a row of avatars. */
   editor: ReactNode
+  /** The panels are open, so there's no rail to leave from. */
+  aside: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -290,30 +294,39 @@ export function Room({
           )}
           {error && <p className="text-sm text-red-500">{error}</p>}
         </div>
-        <div className="controls" role="toolbar" aria-label="Call controls">
-          <div className={`flex gap-2 ${over ? 'over-pictures' : ''}`}>
-            <DeviceControls devices={devices} snapshot={snapshot} />
-          </div>
-          {hosting ? (
-            <button
-              className={`btn h-10 ${recording ? 'btn-danger' : 'btn-rec'}`}
-              aria-label={recording ? 'Stop recording' : 'Record everyone'}
-              title={recording ? 'Stop recording' : 'Record everyone'}
-              disabled={busy}
-              onClick={() => act(studio.record(!recording))}
-            >
-              <span className={`w-3 h-3 ${recording ? 'rounded-xs bg-current' : 'rounded-full bg-red-600'}`} />
-              {recording ? 'Stop' : 'Rec'}
-              {recording && <Elapsed />}
-            </button>
-          ) : (
-            recording &&
-            // With the host gone, nobody else can stop it.
-            !people.some((p) => p.is_host && p.connected) && (
-              <button className="btn btn-danger h-10" aria-label="Stop recording" disabled={busy} onClick={() => act(studio.record(false))}>
-                Stop
+        {/* In the middle, whatever is beside it. */}
+        <div className="grid grid-cols-[1fr_minmax(0,auto)_1fr] items-end gap-2 w-full pointer-events-none! *:pointer-events-auto">
+          <span />
+          <div className="controls" role="toolbar" aria-label="Call controls">
+            <div className={`flex gap-2 ${over ? 'over-pictures' : ''}`}>
+              <DeviceControls devices={devices} snapshot={snapshot} />
+            </div>
+            {hosting ? (
+              <button
+                className={`btn h-10 ${recording ? 'btn-danger' : 'btn-rec'}`}
+                aria-label={recording ? 'Stop recording' : 'Record everyone'}
+                title={recording ? 'Stop recording' : 'Record everyone'}
+                disabled={busy}
+                onClick={() => act(studio.record(!recording))}
+              >
+                <span className={`w-3 h-3 ${recording ? 'rounded-xs bg-current' : 'rounded-full bg-red-600'}`} />
+                {recording ? 'Stop' : 'Rec'}
+                {recording && <Elapsed />}
               </button>
-            )
+            ) : (
+              recording &&
+              // With the host gone, nobody else can stop it.
+              !people.some((p) => p.is_host && p.connected) && (
+                <button className="btn btn-danger h-10" aria-label="Stop recording" disabled={busy} onClick={() => act(studio.record(false))}>
+                  Stop
+                </button>
+              )
+            )}
+          </div>
+          {aside && (
+            <div className={`controls justify-self-end ${over ? 'over-pictures' : ''}`}>
+              <Leave snapshot={snapshot} session={session} below />
+            </div>
           )}
         </div>
       </footer>

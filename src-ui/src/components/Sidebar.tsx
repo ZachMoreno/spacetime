@@ -24,6 +24,8 @@ export function Sidebar({
   session,
   editing,
   over,
+  open,
+  onOpen,
   onEdit,
 }: {
   snapshot: Snapshot
@@ -33,11 +35,12 @@ export function Sidebar({
   editing: number | null
   /** The rail is on top of everyone, rather than beside them. */
   over: boolean
+  open: boolean
+  onOpen: (open: boolean) => void
   onEdit: (take: number) => void
 }) {
   const { files, hosted, saved } = snapshot
   const waiting = session.knocks.length
-  const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>('recordings')
   const [error, setError] = useState<string | null>(null)
   const recording = files.some((f) => f.state === 'recording')
@@ -52,7 +55,7 @@ export function Sidebar({
 
   const show = (which: Panel) => {
     setPanel(which)
-    setOpen(true)
+    onOpen(true)
   }
   const count = unread > 0 && (
     <span className="unread">
@@ -141,7 +144,7 @@ export function Sidebar({
             { id: 'chat', label: 'Chat', extra: count },
           ]}
         />
-        <button className="p-2 cursor-pointer" aria-label="Close the sidebar" title="Close" onClick={() => setOpen(false)}>
+        <button className="p-2 cursor-pointer" aria-label="Close the sidebar" title="Close" onClick={() => onOpen(false)}>
           <X size={18} />
         </button>
       </div>

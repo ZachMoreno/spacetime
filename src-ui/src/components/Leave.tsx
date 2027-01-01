@@ -4,7 +4,12 @@ import { useDismiss } from '../hooks/useDismiss'
 import { studio, unfinished, type Session, type Snapshot } from '../lib/studio'
 
 /** Leaves the session. A host who'd lose guests' files by it is asked first. */
-export function Leave({ snapshot, session }: { snapshot: Snapshot; session: Session }) {
+export function Leave({ snapshot, session, below = false }: {
+  snapshot: Snapshot
+  session: Session
+  /** In the row below everyone, rather than in the rail. */
+  below?: boolean
+}) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -36,7 +41,7 @@ export function Leave({ snapshot, session }: { snapshot: Snapshot; session: Sess
   return (
     <div ref={all} className="relative shrink-0">
       <button
-        className="rail-btn text-red-500!"
+        className={below ? 'btn size-10 p-0! text-red-500!' : 'rail-btn text-red-500!'}
         aria-label={name}
         title={name}
         disabled={busy}
@@ -45,7 +50,7 @@ export function Leave({ snapshot, session }: { snapshot: Snapshot; session: Sess
         <PhoneOff size={18} />
       </button>
       {(asking || error) && (
-        <div role="alertdialog" aria-label={name} className="popover bottom-0">
+        <div role="alertdialog" aria-label={name} className={`popover ${below ? 'right-0! bottom-[calc(100%+12px)]' : 'bottom-0'}`}>
           {error && <p className="text-sm text-red-500">{error}</p>}
           {asking && (
             <>

@@ -69,6 +69,8 @@ export default function App() {
   const updates = useUpdates()
   const devices = useDevices(snapshot !== null)
   const [editing, setEditing] = useState<number | null>(null)
+  /** The panels beside the call, which take the place of its rail. */
+  const [aside, setAside] = useState(false)
   if (!snapshot) return (
     <main className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2 p-6" role="status">
       <p className="text-lg font-semibold text-(--text-h)">Spacetime</p>
@@ -78,6 +80,7 @@ export default function App() {
   // Until they're let in, guests stay in the green room.
   const inside = snapshot.session?.entry.at === 'inside'
   const session = inside ? snapshot.session : null
+  if (!session && aside) setAside(false)
   // Recording would pick up what's played, and there's nothing to edit in a
   // session that has only just begun.
   const open = !snapshot.recording && snapshot.hosted && snapshot.files.some((f) => f.take === editing)
@@ -92,7 +95,7 @@ export default function App() {
       <div className="relative flex-1 min-h-0 flex">
         <div className="@container relative flex-1 min-w-0 flex flex-col">
           {session ? (
-            <Room snapshot={snapshot} session={session} devices={devices} editor={editor} />
+            <Room snapshot={snapshot} session={session} devices={devices} editor={editor} aside={aside} />
           ) : (
             (editor && (
               <>
@@ -103,7 +106,7 @@ export default function App() {
           )}
         </div>
         {!session && editor && <Shelf snapshot={snapshot} editing={editing} onEdit={edit} />}
-        {session && <Sidebar snapshot={snapshot} account={account} session={session} editing={open ? editing : null} over={!editor && !isPlaying(snapshot.playback)} onEdit={edit} />}
+        {session && <Sidebar snapshot={snapshot} account={account} session={session} editing={open ? editing : null} over={!editor && !isPlaying(snapshot.playback)} open={aside} onOpen={setAside} onEdit={edit} />}
       </div>
       {updates && !snapshot.session && !snapshot.uploading && !editor && <UpdateToast view={updates} />}
     </>
