@@ -1,7 +1,7 @@
 import { Crown, MicOff } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Devices } from '../hooks/useDevices'
-import { clock, initials, loudness, ME, studio, unfinished, type Link, type Person, type Session, type Snapshot } from '../lib/studio'
+import { clock, initials, isPlaying, loudness, ME, studio, unfinished, type Link, type Person, type Session, type Snapshot } from '../lib/studio'
 import { Avatar } from './Avatar'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
 import { Picture } from './Picture'
@@ -110,25 +110,28 @@ function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, pe
           Reconnecting…
         </div>
       )}
-      {recording && (
-        <div className="badge left-3 top-3 text-xs font-medium">
-          <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> Recording
-          {timed && <Elapsed />}
+      {/* At the top, as the controls are over the bottom and the right. */}
+      <div className="absolute left-3 top-3 max-w-[calc(100%-24px)] flex flex-wrap gap-2">
+        <div className="badge static! min-w-0 max-w-full px-3! rounded-(--round)! text-sm" title={mic}>
+          {muted && <MicOff size={14} className="text-red-400" aria-label="Muted" />}
+          {person?.is_host && <Crown size={14} aria-label="Host" />}
+          {person ? <span className="truncate max-w-48">{name}</span> : <OwnName name={name} />}
+          {person && !away && <LinkBars link={person} />}
+          {!person && link && <LinkBars link={link} mine />}
+          {(cameraOn || away) && (
+            // A narrow tile only has room for the name.
+            <span className="hidden @3xs:flex">
+              <VuMeter level={muted ? 0 : level} />
+            </span>
+          )}
         </div>
-      )}
-      <div className="badge left-3 bottom-3 max-w-[calc(100%-24px)] px-3! rounded-(--round)! text-sm" title={mic}>
-        {muted && <MicOff size={14} className="text-red-400" aria-label="Muted" />}
-        {person?.is_host && <Crown size={14} aria-label="Host" />}
-        {person ? <span className="truncate max-w-48">{name}</span> : <OwnName name={name} />}
-        {person && !away && <LinkBars link={person} />}
-        {!person && link && <LinkBars link={link} mine />}
+        {recording && (
+          <div className="badge static! rounded-(--round)! text-xs font-medium">
+            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> Recording
+            {timed && <Elapsed />}
+          </div>
+        )}
       </div>
-      {(cameraOn || away) && (
-        // A narrow tile only has room for the name.
-        <div className="badge right-3 bottom-3 px-3! rounded-(--round)! hidden! @3xs:flex!">
-          <VuMeter level={muted ? 0 : level} />
-        </div>
-      )}
     </div>
   )
 }
@@ -189,7 +192,9 @@ export function Room({
   const [error, setError] = useState<string | null>(null)
   const { hosting, people } = session
   const { muted, recording, playback } = snapshot
-  const playing = playback?.has_video && playback.edit === null
+  const playing = isPlaying(playback)
+  /** The controls are on top of everyone, rather than below. */
+  const over = !playing && !editor
   const waitingFor = hosting ? unfinished(snapshot.files) : []
 
   const act = async (action: Promise<void>) => {
@@ -273,15 +278,22 @@ export function Room({
         </main>
       </div>
 
-      <footer className="shrink-0 flex flex-col items-center gap-2 px-3 pb-3" data-tauri-drag-region>
-        <DeviceProblems devices={devices} snapshot={snapshot} />
-        <SaveStatus snapshot={snapshot} />
-        {!recording && waitingFor.length > 0 && (
-          <p className="text-sm text-amber-500">Still receiving files from {waitingFor.join(', ')}.</p>
-        )}
-        {error && <p className="text-sm text-red-500">{error}</p>}
+      <footer
+        className={`flex flex-col items-center gap-2 ${over ? 'absolute inset-x-6 bottom-6 z-20 pointer-events-none *:pointer-events-auto' : 'shrink-0 px-3 pb-3'}`}
+        data-tauri-drag-region={over ? undefined : true}
+      >
+        <div className={`hidden has-[p]:flex flex-col items-center gap-2 ${over ? 'max-w-full px-3 py-2 rounded-(--corner) bg-(--bg) shadow-(--shadow)' : ''}`}>
+          <DeviceProblems devices={devices} snapshot={snapshot} />
+          <SaveStatus snapshot={snapshot} />
+          {!recording && waitingFor.length > 0 && (
+            <p className="text-sm text-amber-500">Still receiving files from {waitingFor.join(', ')}.</p>
+          )}
+          {error && <p className="text-sm text-red-500">{error}</p>}
+        </div>
         <div className="controls" role="toolbar" aria-label="Call controls">
-          <DeviceControls devices={devices} snapshot={snapshot} />
+          <div className={`flex gap-2 ${over ? 'over-pictures' : ''}`}>
+            <DeviceControls devices={devices} snapshot={snapshot} />
+          </div>
           {hosting ? (
             <button
               className={`btn h-10 ${recording ? 'btn-danger' : 'btn-rec'}`}

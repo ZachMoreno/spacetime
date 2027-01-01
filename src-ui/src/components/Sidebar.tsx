@@ -23,6 +23,7 @@ export function Sidebar({
   account,
   session,
   editing,
+  over,
   onEdit,
 }: {
   snapshot: Snapshot
@@ -30,6 +31,8 @@ export function Sidebar({
   session: Session
   /** Which recording is open in the editor. */
   editing: number | null
+  /** The rail is on top of everyone, rather than beside them. */
+  over: boolean
   onEdit: (take: number) => void
 }) {
   const { files, hosted, saved } = snapshot
@@ -79,9 +82,12 @@ export function Sidebar({
 
   if (!open) {
     return (
-      <div className="flex flex-col justify-center shrink-0 pr-3" data-tauri-drag-region>
+      <div
+        className={`flex flex-col justify-center ${over ? 'absolute right-6 inset-y-0 z-20 pointer-events-none *:pointer-events-auto' : 'shrink-0 pr-3'}`}
+        data-tauri-drag-region={over ? undefined : true}
+      >
         {announced}
-        <Rail label="Session">
+        <Rail label="Session" className={over ? 'over-pictures' : ''}>
           <button
             className="rail-btn"
             aria-label={waiting ? `Invite, ${waiting} waiting to join` : 'Invite'}

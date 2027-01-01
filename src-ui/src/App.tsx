@@ -12,7 +12,7 @@ import { useDevices } from './hooks/useDevices'
 import { useStudio } from './hooks/useStudio'
 import { useUpdates } from './hooks/useUpdates'
 import { smoothly } from './lib/smoothly'
-import type { Snapshot } from './lib/studio'
+import { isPlaying, type Snapshot } from './lib/studio'
 
 /** What there is of a session that's over, beside the editor. */
 function Shelf({ snapshot, editing, onEdit }: {
@@ -90,7 +90,7 @@ export default function App() {
       {account && <Calls view={account} busy={snapshot.session !== null} />}
       <UploadBanner snapshot={snapshot} />
       <div className="relative flex-1 min-h-0 flex">
-        <div className="@container flex-1 min-w-0 flex flex-col">
+        <div className="@container relative flex-1 min-w-0 flex flex-col">
           {session ? (
             <Room snapshot={snapshot} session={session} devices={devices} editor={editor} />
           ) : (
@@ -103,7 +103,7 @@ export default function App() {
           )}
         </div>
         {!session && editor && <Shelf snapshot={snapshot} editing={editing} onEdit={edit} />}
-        {session && <Sidebar snapshot={snapshot} account={account} session={session} editing={open ? editing : null} onEdit={edit} />}
+        {session && <Sidebar snapshot={snapshot} account={account} session={session} editing={open ? editing : null} over={!editor && !isPlaying(snapshot.playback)} onEdit={edit} />}
       </div>
       {updates && !snapshot.session && !snapshot.uploading && !editor && <UpdateToast view={updates} />}
     </>
