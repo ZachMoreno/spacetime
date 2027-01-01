@@ -111,6 +111,7 @@ function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, pe
           Reconnecting…
         </div>
       )}
+      <div className="hud-frame" aria-hidden />
       {/* At the top, as the controls are over the bottom and the right. */}
       <div className="hud absolute left-3 top-3 max-w-[calc(100%-24px)] flex flex-wrap gap-1.5">
         <div className="hud-tag" title={mic}>

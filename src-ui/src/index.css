@@ -212,6 +212,24 @@ code {
     }
   }
 
+  /* The faintest of brackets at the corners of a picture. */
+  .hud-frame {
+    --b: rgb(255 255 255 / 0.2);
+    position: absolute;
+    inset: 6px;
+    pointer-events: none;
+    background:
+      linear-gradient(var(--b) 0 0) 0 0 / 9px 1px,
+      linear-gradient(var(--b) 0 0) 0 0 / 1px 9px,
+      linear-gradient(var(--b) 0 0) 100% 0 / 9px 1px,
+      linear-gradient(var(--b) 0 0) 100% 0 / 1px 9px,
+      linear-gradient(var(--b) 0 0) 0 100% / 9px 1px,
+      linear-gradient(var(--b) 0 0) 0 100% / 1px 9px,
+      linear-gradient(var(--b) 0 0) 100% 100% / 9px 1px,
+      linear-gradient(var(--b) 0 0) 100% 100% / 1px 9px;
+    background-repeat: no-repeat;
+  }
+
   /* Who it is, and how well they come through. */
   .hud-tag {
     display: flex;
