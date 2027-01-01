@@ -144,6 +144,8 @@ export function Sidebar({
             { id: 'chat', label: 'Chat', extra: count },
           ]}
         />
+        {/* Over the call on a phone, so there's no other way to leave. */}
+        <Leave snapshot={snapshot} session={session} place="panel" className="sm:hidden" />
         <button className="p-2 cursor-pointer" aria-label="Close the sidebar" title="Close" onClick={() => onOpen(false)}>
           <X size={18} />
         </button>

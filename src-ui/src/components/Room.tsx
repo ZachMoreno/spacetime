@@ -329,8 +329,9 @@ export function Room({
             )}
           </div>
           {aside && (
-            <div className={`controls justify-self-end ${over ? 'over-pictures' : ''}`}>
-              <Leave snapshot={snapshot} session={session} below />
+            // On a phone the panels cover this, and have their own.
+            <div className={`controls justify-self-end max-sm:hidden ${over ? 'over-pictures' : ''}`}>
+              <Leave snapshot={snapshot} session={session} place="row" />
             </div>
           )}
         </div>
