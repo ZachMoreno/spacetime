@@ -17,7 +17,7 @@ function LinkBars({ link, mine = false }: { link: Link; mine?: boolean }) {
   const bars = rtt_ms > 350 || loss > 0.1 ? 1 : rtt_ms > 150 || loss > 0.03 ? 2 : 3
   const title = `${rtt_ms} ms, ${(loss * 100).toFixed(1)}% ${mine ? 'of what you send ' : ''}lost, ${relayed ? 'via relay' : 'direct'}`
   return (
-    <span className="flex items-end gap-px" title={title} aria-label={`${mine ? 'Your connection' : 'Connection'}: ${title}`}>
+    <span className="flex items-end gap-px ml-2" title={title} aria-label={`${mine ? 'Your connection' : 'Connection'}: ${title}`}>
       {[1, 2, 3].map((i) => (
         <span
           key={i}
