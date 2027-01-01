@@ -133,7 +133,7 @@ function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, pe
           <div className="hud-tag" data-live>
             <span aria-label="Recording">
               <span className="size-2 rounded-full bg-red-500 animate-pulse" />
-              Rec
+              REC
               {timed && <Elapsed />}
             </span>
           </div>

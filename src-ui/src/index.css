@@ -161,7 +161,7 @@ code {
     max-width: 100%;
   }
 
-  /* Pairs of buttons side by side, as one pill, with a line only between pairs. */
+  /* Pairs of buttons side by side, as one pill with no lines in it. */
   .joined {
     display: flex;
 
@@ -172,8 +172,18 @@ code {
       border-bottom-right-radius: 0;
     }
     > :not(:first-child) > .btn:first-of-type {
+      border-left: 0;
       border-top-left-radius: 0;
       border-bottom-left-radius: 0;
+    }
+    /* One outline, whichever is pointed at or can't be used now. */
+    > * > .btn,
+    > * > .btn:hover:not(:disabled) { border-color: var(--border); }
+    > * > .btn:hover:not(:disabled) { color: var(--accent); }
+    > * > .btn:disabled {
+      opacity: 1;
+
+      > svg { opacity: 0.45; }
     }
   }
 
@@ -221,7 +231,8 @@ code {
     .btn-danger {
       font-family: var(--mono);
       font-size: 13px;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
     }
     .unread {
       font-family: var(--mono);
@@ -266,11 +277,10 @@ code {
       align-items: center;
       gap: 6px;
       height: 100%;
-      padding: 0 10px;
+      padding: 0 7px;
     }
     > :first-child { padding-left: 12px; }
     > :last-child { padding-right: 12px; }
-    > * + * { border-left: 1px solid var(--hud-line); }
     &[data-live] { border-color: rgb(255 77 77 / 0.6); }
   }
 
