@@ -161,10 +161,11 @@ code {
     max-width: 100%;
   }
 
-  /* Pairs of buttons side by side, as one pill. */
+  /* Pairs of buttons side by side, as one pill, with a line only between pairs. */
   .joined {
     display: flex;
 
+    > * > .btn:first-of-type { border-right: 0; }
     > :not(:last-child) > .btn:last-of-type {
       border-right: 0;
       border-top-right-radius: 0;
