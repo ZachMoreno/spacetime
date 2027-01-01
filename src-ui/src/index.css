@@ -161,6 +161,25 @@ code {
     max-width: 100%;
   }
 
+  /* Pairs of buttons side by side, as one pill with no lines in it. The pill is
+     drawn here, as buttons of their own would show a seam wherever they meet. */
+  .joined {
+    display: flex;
+    border-radius: var(--round);
+    background: var(--code-bg);
+    box-shadow: inset 0 0 0 1px var(--border);
+
+    > * > .btn {
+      border-color: transparent !important;
+      background: none !important;
+      backdrop-filter: none !important;
+
+      &:hover:not(:disabled) { color: var(--accent); }
+      &:disabled { opacity: 1; }
+      &:disabled > svg { opacity: 0.45; }
+    }
+  }
+
   /* Buttons at the window's edge, together in one pill. */
   .rail {
     position: relative;
@@ -172,6 +191,103 @@ code {
     border-radius: var(--round);
     background: var(--bg);
     box-shadow: var(--shadow);
+  }
+
+  /* What's over the pictures: instruments on glass, and dark whatever the theme. */
+  .hud {
+    --hud: #dfe9ee;
+    --hud-dim: #8fa3ad;
+    --hud-line: rgb(190 215 226 / 0.28);
+    --hud-glass: rgb(9 13 16 / 0.72);
+    --hud-lit: #4cc9f0;
+    --bg: #0b1013;
+    --code-bg: var(--hud-glass);
+    --border: var(--hud-line);
+    --text: var(--hud-dim);
+    --text-h: var(--hud);
+    --accent: var(--hud-lit);
+    --accent-bg: rgb(76 201 240 / 0.16);
+    --accent-border: rgb(76 201 240 / 0.7);
+    color: var(--hud);
+
+    &.rail,
+    .joined,
+    .btn:not(.btn-rec, .btn-danger) {
+      background: var(--hud-glass);
+      backdrop-filter: blur(6px);
+    }
+    &.rail { box-shadow: none; }
+    .btn-rec {
+      background: #e8eef1;
+      color: #0b1013;
+    }
+    .controls > .btn-rec,
+    .controls > .btn-danger {
+      font-family: var(--mono);
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .unread {
+      font-family: var(--mono);
+    }
+  }
+
+  /* The faintest of brackets at the corners of a picture. */
+  .hud-frame {
+    --b: rgb(255 255 255 / 0.2);
+    position: absolute;
+    inset: 6px;
+    pointer-events: none;
+    background:
+      linear-gradient(var(--b) 0 0) 0 0 / 9px 1px,
+      linear-gradient(var(--b) 0 0) 0 0 / 1px 9px,
+      linear-gradient(var(--b) 0 0) 100% 0 / 9px 1px,
+      linear-gradient(var(--b) 0 0) 100% 0 / 1px 9px,
+      linear-gradient(var(--b) 0 0) 0 100% / 9px 1px,
+      linear-gradient(var(--b) 0 0) 0 100% / 1px 9px,
+      linear-gradient(var(--b) 0 0) 100% 100% / 9px 1px,
+      linear-gradient(var(--b) 0 0) 100% 100% / 1px 9px;
+    background-repeat: no-repeat;
+  }
+
+  /* Who it is, and how well they come through. */
+  .hud-tag {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    max-width: 100%;
+    height: 26px;
+    border: 1px solid var(--hud-line);
+    border-radius: var(--round);
+    overflow: hidden;
+    background: var(--hud-glass);
+    backdrop-filter: blur(6px);
+    font: 500 12px/1 var(--mono);
+    letter-spacing: 0.06em;
+
+    > * {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 100%;
+      padding: 0 7px;
+    }
+    > :first-child { padding-left: 12px; }
+    > :last-child { padding-right: 12px; }
+    &[data-live] { border-color: rgb(255 77 77 / 0.6); }
+  }
+
+  /* Over the pictures, and only all there when it's wanted. */
+  .over-pictures {
+    opacity: 0.7;
+    transition: opacity 250ms ease-in-out;
+
+    &:hover,
+    &:focus-within:has(:focus-visible),
+    &:has([aria-expanded='true'], .popover) {
+      opacity: 1;
+    }
   }
 
   .rail-btn {
@@ -415,6 +531,7 @@ code {
   @media (prefers-reduced-motion: reduce) {
     .pill-tabs-highlight,
     .rail-spot,
+    .over-pictures,
     .panels,
     .panels > section,
     .reaction {
@@ -472,8 +589,9 @@ code {
     }
   }
 
-  .tile-talking {
-    box-shadow: 0 0 0 3px #22c55e;
+  .mark { animation: mark-in 400ms ease-out; }
+  @keyframes mark-in {
+    from { opacity: 0; }
   }
 
   .avatar {

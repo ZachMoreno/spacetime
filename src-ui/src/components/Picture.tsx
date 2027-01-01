@@ -14,7 +14,8 @@ function draw(on: HTMLCanvasElement, what: CanvasImageSource, width: number, hei
 /**
  * Keep drawing someone's pictures on `canvas`. Each can only be fetched once, so
  * everywhere that shows them shares them. The next is requested once the last
- * has been drawn, so a busy window shows fewer frames instead of older ones.
+ * has been drawn, so a busy window shows fewer frames instead of older ones. One
+ * that's hidden shows none: what's drawn there piles up in memory until it's back.
  */
 function watch(id: string, canvas: HTMLCanvasElement): () => void {
   let feed = feeds.get(id)
@@ -22,6 +23,7 @@ function watch(id: string, canvas: HTMLCanvasElement): () => void {
     const viewers = new Set<HTMLCanvasElement>()
     let stopped = false
     let retry: ReturnType<typeof setTimeout>
+    let turn = 0
     const image = new Image()
     const viewer = newViewer()
     const next = () => {
@@ -30,7 +32,7 @@ function watch(id: string, canvas: HTMLCanvasElement): () => void {
     image.onload = () => {
       const { naturalWidth: width, naturalHeight: height } = image
       if (width > 0) viewers.forEach((v) => draw(v, image, width, height))
-      next()
+      turn = requestAnimationFrame(next)
     }
     // No picture yet.
     image.onerror = () => {
@@ -41,6 +43,7 @@ function watch(id: string, canvas: HTMLCanvasElement): () => void {
       stop: () => {
         stopped = true
         clearTimeout(retry)
+        cancelAnimationFrame(turn)
       },
     }
     feeds.set(id, feed)

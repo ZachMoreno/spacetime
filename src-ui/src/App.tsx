@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Calls } from './components/Calls'
 import { Editor } from './components/Editor'
 import { FileList } from './components/FileList'
+import { Mark } from './components/Mark'
 import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { Sidebar } from './components/Sidebar'
@@ -12,7 +13,22 @@ import { useDevices } from './hooks/useDevices'
 import { useStudio } from './hooks/useStudio'
 import { useUpdates } from './hooks/useUpdates'
 import { smoothly } from './lib/smoothly'
-import type { Snapshot } from './lib/studio'
+import { isPlaying, type Snapshot } from './lib/studio'
+
+/** Long enough to see the logo move as the app opens, however soon the studio is up. */
+function useGreeted() {
+  const [greeted, setGreeted] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  useEffect(() => {
+    if (greeted) return
+    const timer = setTimeout(() => {
+      setGreeted(true)
+      // Not `smoothly`, which would wait for as long as the window is out of sight.
+      document.getElementById('root')?.animate([{ opacity: 0 }, { opacity: 1 }], 300)
+    }, 1600)
+    return () => clearTimeout(timer)
+  }, [greeted])
+  return greeted
+}
 
 /** What there is of a session that's over, beside the editor. */
 function Shelf({ snapshot, editing, onEdit }: {
@@ -69,15 +85,19 @@ export default function App() {
   const updates = useUpdates()
   const devices = useDevices(snapshot !== null)
   const [editing, setEditing] = useState<number | null>(null)
-  if (!snapshot) return (
+  /** The panels beside the call, which take the place of its rail. */
+  const [aside, setAside] = useState(false)
+  const greeted = useGreeted()
+  if (!snapshot || !greeted) return (
     <main className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2 p-6" role="status">
+      <Mark className="size-64 mb-2 text-(--text-h)" />
       <p className="text-lg font-semibold text-(--text-h)">Spacetime</p>
-      <p className="text-sm">Starting the studio…</p>
     </main>
   )
   // Until they're let in, guests stay in the green room.
   const inside = snapshot.session?.entry.at === 'inside'
   const session = inside ? snapshot.session : null
+  if (!session && aside) setAside(false)
   // Recording would pick up what's played, and there's nothing to edit in a
   // session that has only just begun.
   const open = !snapshot.recording && snapshot.hosted && snapshot.files.some((f) => f.take === editing)
@@ -90,9 +110,9 @@ export default function App() {
       {account && <Calls view={account} busy={snapshot.session !== null} />}
       <UploadBanner snapshot={snapshot} />
       <div className="relative flex-1 min-h-0 flex">
-        <div className="@container flex-1 min-w-0 flex flex-col">
+        <div className="@container relative flex-1 min-w-0 flex flex-col">
           {session ? (
-            <Room snapshot={snapshot} session={session} devices={devices} editor={editor} />
+            <Room snapshot={snapshot} session={session} devices={devices} editor={editor} aside={aside} />
           ) : (
             (editor && (
               <>
@@ -103,7 +123,7 @@ export default function App() {
           )}
         </div>
         {!session && editor && <Shelf snapshot={snapshot} editing={editing} onEdit={edit} />}
-        {session && <Sidebar snapshot={snapshot} account={account} session={session} editing={open ? editing : null} onEdit={edit} />}
+        {session && <Sidebar snapshot={snapshot} account={account} session={session} editing={open ? editing : null} over={!editor && !isPlaying(snapshot.playback)} open={aside} onOpen={setAside} onEdit={edit} />}
       </div>
       {updates && !snapshot.session && !snapshot.uploading && !editor && <UpdateToast view={updates} />}
     </>

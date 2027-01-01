@@ -143,7 +143,9 @@ export function Lobby({ snapshot, account, updates, waiting, devices, onReopened
             to them.
           </p>
           {error && <p className="text-sm text-red-500">{error}</p>}
-          <SaveStatus snapshot={snapshot} />
+          <div className="flex flex-col gap-1" aria-live="polite">
+            <SaveStatus snapshot={snapshot} />
+          </div>
           <Or>or edit a past one</Or>
           <PastSessions onReopened={onReopened} />
           <div className="flex gap-2">

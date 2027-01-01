@@ -137,6 +137,10 @@ export interface Playback {
   problem: string | null
 }
 
+/** A recording has the whole window, rather than the people on the call. */
+export const isPlaying = (playback: Playback | null): playback is Playback =>
+  playback !== null && playback.has_video && playback.edit === null
+
 export interface Snapshot {
   session: Session | null
   microphone: string | null
