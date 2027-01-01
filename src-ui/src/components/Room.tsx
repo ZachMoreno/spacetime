@@ -291,7 +291,7 @@ export function Room({
         className={`flex flex-col items-center gap-2 ${over ? 'hud absolute inset-x-6 bottom-6 z-20 pointer-events-none *:pointer-events-auto' : 'shrink-0 px-3 pb-3'}`}
         data-tauri-drag-region={over ? undefined : true}
       >
-        <div className={`hidden has-[p]:flex flex-col items-center gap-2 ${over ? 'max-w-full px-3 py-2 rounded-(--corner) bg-(--bg) shadow-(--shadow)' : ''}`}>
+        <div className={`flex flex-col items-center gap-2 ${over ? 'max-w-full has-[p]:px-4 has-[p]:py-2.5 rounded-(--corner-lg) bg-(--bg) shadow-(--shadow) *:text-white!' : ''}`} aria-live="polite">
           <DeviceProblems devices={devices} snapshot={snapshot} />
           <SaveStatus snapshot={snapshot} />
           {!recording && waitingFor.length > 0 && (
