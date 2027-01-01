@@ -16,6 +16,7 @@ unsafe extern "C" {
     fn spacetime_phone_cameras() -> *mut c_char;
     safe fn spacetime_phone_open_camera(index: c_int, output: c_int, commands: c_int);
     fn spacetime_phone_copy(text: *const c_char);
+    fn spacetime_phone_open(url: *const c_char);
     fn spacetime_phone_keep_from_backup(folder: *const c_char);
     safe fn spacetime_phone_in_session(yes: bool);
     fn free(memory: *mut c_char);
@@ -58,6 +59,14 @@ pub async fn permissions() {
 /// Keep the screen on, since the camera stops without it.
 pub fn in_session(yes: bool) {
     spacetime_phone_in_session(yes);
+}
+
+/// Open a link in the browser.
+pub fn open(url: &str) -> Result<()> {
+    let url = CString::new(url)?;
+    // Safety: it's copied before this returns.
+    unsafe { spacetime_phone_open(url.as_ptr()) };
+    Ok(())
 }
 
 /// Put `text` on the clipboard.

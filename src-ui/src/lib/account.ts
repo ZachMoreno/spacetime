@@ -17,6 +17,8 @@ export interface Friend {
   online: boolean
   /** Has a phone that rings even while Spacetime is closed. */
   rings: boolean
+  /** There's a page of theirs to see, and this changes whenever it does. */
+  page: string | null
 }
 
 export interface Calling {
@@ -58,6 +60,8 @@ export interface Account {
   problem: string | null
   linking: Linking | null
   friends: Friend[]
+  /** Changes whenever this person's own page does. */
+  page: string
   calling: Calling | null
   ringing: Ring[]
 }

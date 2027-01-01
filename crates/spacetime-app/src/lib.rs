@@ -18,6 +18,7 @@ use tauri::{Emitter, Manager, RunEvent, State};
 use tokio::sync::broadcast::error::RecvError;
 use updates::Updates;
 
+mod pages;
 mod servers;
 mod updates;
 mod web;
@@ -587,6 +588,12 @@ pub fn run() {
         show_friend_code,
         add_friend,
         remove_friend,
+        pages::page,
+        pages::save_page,
+        pages::refresh_page,
+        pages::friends_page,
+        pages::show_page_files,
+        pages::open_link,
         call_friend,
         stop_calling,
         answer_call,

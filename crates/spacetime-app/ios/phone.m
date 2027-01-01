@@ -656,6 +656,17 @@ void spacetime_phone_copy(const char *text) {
   }
 }
 
+/// Open a link in the browser.
+void spacetime_phone_open(const char *url) {
+  @autoreleasepool {
+    NSURL *opened = [NSURL URLWithString:@(url)];
+    if (!opened) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [UIApplication.sharedApplication openURL:opened options:@{} completionHandler:nil];
+    });
+  }
+}
+
 /// Leave a folder, and all that's in it, out of backups.
 void spacetime_phone_keep_from_backup(const char *folder) {
   @autoreleasepool {

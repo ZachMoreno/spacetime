@@ -13,6 +13,7 @@ use crate::account::{Account, Known};
 use crate::friends::Friends;
 use crate::list::{DeviceId, DeviceList};
 use crate::online;
+use crate::profile::{Edition, Offered};
 use anyhow::{Context, Result, ensure};
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr};
@@ -53,6 +54,9 @@ struct Told {
     list: Option<DeviceList>,
     /// Only for devices that are on it.
     friends: Option<Friends>,
+    /// This person's page. Also only for those, and versions without one don't say.
+    #[serde(default)]
+    page: Option<Offered>,
 }
 
 pub(crate) async fn run(account: &Account, local: bool) {
@@ -167,15 +171,27 @@ async fn tell(
         // One of ours from before a recovery isn't on this list at all.
         let list = now.list.for_device(id);
         let list = list.unwrap_or_else(|| now.list.only_start());
-        let friends = now.list.contains(id).then(|| now.friends.clone());
+        let on_list = now.list.contains(id);
         let told = Told {
             list: Some(list),
-            friends,
+            friends: on_list.then(|| now.friends.clone()),
+            page: on_list.then(|| now.page.clone()),
         };
         let (account, endpoint) = (account.clone(), endpoint.clone());
         asked.spawn(async move {
+            let ours = told.page.clone();
             let swapped = timeout(EXCHANGE, dial(&account, &endpoint, id, told)).await;
-            (id, swapped.unwrap_or_else(|e| Err(e.into())))
+            let done = match swapped {
+                Ok(Ok((conn, theirs))) => {
+                    let pages = swap_pages(&account, &conn, ours, theirs);
+                    let pages = timeout(online::PAGE, pages).await;
+                    conn.close(0u32.into(), b"");
+                    pages.unwrap_or_else(|e| Err(e.into()))
+                }
+                Ok(Err(e)) => Err(e),
+                Err(e) => Err(e.into()),
+            };
+            (id, done)
         });
     }
     while let Some(done) = asked.join_next().await {
@@ -208,16 +224,67 @@ pub(crate) fn address(id: DeviceId) -> EndpointAddr {
     tests::find(id).unwrap_or_else(|| EndpointAddr::new(id))
 }
 
-async fn dial(account: &Account, endpoint: &Endpoint, id: DeviceId, told: Told) -> Result<()> {
+/// Whether what `from` says about our page is to be believed.
+fn is_ours(account: &Account, from: DeviceId) -> bool {
+    let known = account.known();
+    let known = known.borrow();
+    known.as_ref().is_some_and(|k| k.list.contains(from))
+}
+
+/// Give another of our devices the page if ours is newer, or get theirs.
+async fn swap_pages(
+    account: &Account,
+    conn: &Connection,
+    ours: Option<Offered>,
+    theirs: Option<Offered>,
+) -> Result<()> {
+    let (Some(ours), Some(theirs)) = (ours, theirs) else {
+        return Ok(());
+    };
+    if ours.stamp == theirs.stamp || !is_ours(account, conn.remote_id()) {
+        return Ok(());
+    }
+    let (mut send, mut recv) = conn.open_bi().await?;
+    let newer = ours.stamp > theirs.stamp;
+    let copy = account.page_to_send().filter(|_| newer);
+    write(&mut send, &copy.unwrap_or_default()).await?;
+    send.finish()?;
+    account.merge_page(read(&mut recv).await?)
+}
+
+/// The other end of [`swap_pages`], which only the one who dialed begins.
+async fn answer_with_page(account: &Account, conn: &Connection) -> Result<()> {
+    let Ok((mut send, mut recv)) = conn.accept_bi().await else {
+        // It had nothing to say about them.
+        return Ok(());
+    };
+    ensure!(is_ours(account, conn.remote_id()), "it isn't ours");
+    let theirs: Edition = read(&mut recv).await?;
+    let wants = theirs.profile.is_none();
+    account.merge_page(theirs)?;
+    let copy = account.page_to_send().filter(|_| wants);
+    write(&mut send, &copy.unwrap_or_default()).await?;
+    send.finish()?;
+    // The other closes once it has read it.
+    conn.closed().await;
+    Ok(())
+}
+
+/// Swap all but pages. Returns what the other says it has of those.
+async fn dial(
+    account: &Account,
+    endpoint: &Endpoint,
+    id: DeviceId,
+    told: Told,
+) -> Result<(Connection, Option<Offered>)> {
     let conn = endpoint.connect(address(id), ALPN).await?;
     let (mut send, mut recv) = conn.open_bi().await?;
     write(&mut send, &told).await?;
     let theirs: Told = read(&mut recv).await?;
-    conn.close(0u32.into(), b"");
     if let Some(list) = &theirs.list {
         account.hear(id, list, theirs.friends.as_ref()).await;
     }
-    Ok(())
+    Ok((conn, theirs.page))
 }
 
 async fn answer(account: Account, endpoint: Endpoint) {
@@ -240,8 +307,15 @@ async fn answer(account: Account, endpoint: Endpoint) {
             let heard = if conn.alpn() == online::ALPN {
                 online::hold(&account, conn, false).await
             } else {
-                let swapped = timeout(EXCHANGE, answer_one(&account, conn)).await;
-                swapped.unwrap_or_else(|e| Err(e.into()))
+                match timeout(EXCHANGE, answer_one(&account, &conn)).await {
+                    Ok(Ok(())) => {
+                        let pages = answer_with_page(&account, &conn);
+                        let pages = timeout(online::PAGE, pages).await;
+                        pages.unwrap_or_else(|e| Err(e.into()))
+                    }
+                    Ok(Err(e)) => Err(e),
+                    Err(e) => Err(e.into()),
+                }
             };
             if let Err(e) = heard {
                 log::debug!("hearing from a device: {e:#}");
@@ -250,24 +324,31 @@ async fn answer(account: Account, endpoint: Endpoint) {
     }
 }
 
-async fn answer_one(account: &Account, conn: Connection) -> Result<()> {
+async fn answer_one(account: &Account, conn: &Connection) -> Result<()> {
     let from = conn.remote_id();
     let (mut send, mut recv) = conn.accept_bi().await?;
-    let Told { list, friends } = read(&mut recv).await?;
+    let Told { list, friends, .. } = read(&mut recv).await?;
     let theirs = list.context("it said nothing")?;
     let ours = account.hear(from, &theirs, friends.as_ref()).await;
-    let friends = ours.as_ref().filter(|o| o.list.contains(from));
-    let friends = friends.map(|o| o.friends.clone());
+    let on_list = ours.as_ref().filter(|o| o.list.contains(from));
+    let friends = on_list.map(|o| o.friends.clone());
+    let page = on_list.map(|o| o.page.clone());
     let list = ours.and_then(|ours| {
         let told = ours.list.for_device(from);
         // It was on an older list, and has missed a recovery.
         let missed = || theirs.contains(from) && ours.list.supersedes(&theirs);
         told.or_else(|| missed().then(|| ours.list.only_start()))
     });
-    write(&mut send, &Told { list, friends }).await?;
+    write(
+        &mut send,
+        &Told {
+            list,
+            friends,
+            page,
+        },
+    )
+    .await?;
     send.finish()?;
-    // The other closes once it has read it.
-    conn.closed().await;
     Ok(())
 }
 
@@ -482,6 +563,67 @@ mod tests {
         laptop.0.unfriend(&person).unwrap();
         ana.until(|v| v.friends.len() == 1 && !online(v)).await;
         assert!(laptop.0.view().friends.is_empty());
+    }
+
+    fn saying(status: &str) -> crate::Profile {
+        crate::Profile {
+            status: status.into(),
+            ..Default::default()
+        }
+    }
+
+    /// The status on the only friend's page.
+    fn sees(app: &App) -> Option<String> {
+        let friend = app.0.view().friends.first()?.person.clone();
+        app.0.page_of(&friend).ok().map(|p| p.status)
+    }
+
+    #[tokio::test]
+    async fn a_page_reaches_friends_and_our_other_devices() {
+        let (z, _) = devices(&["laptop", "phone"]);
+        let (a, _) = devices(&["ana"]);
+        befriend(z[0].0.path(), a[0].0.path());
+        let ana = App::open(a[0].0.path());
+        let laptop = App::open(z[0].0.path());
+        // As big as they come.
+        let mut page = saying("hello");
+        page.page = "<p>\"é\"</p>".repeat(150_000);
+        laptop.0.set_page(page.clone()).unwrap();
+        let has_page = |v: &AccountView| v.friends.iter().any(|f| f.page.is_some());
+        ana.until(has_page).await;
+        assert_eq!(sees(&ana).as_deref(), Some("hello"));
+        let friend = ana.0.view().friends[0].person.clone();
+        assert_eq!(ana.0.page_of(&friend).unwrap(), page);
+        assert!(!has_page(&laptop.0.view()));
+
+        let phone = App::open(z[1].0.path());
+        let first = laptop.0.view().page;
+        phone.until(|v| v.page == first).await;
+        // Changed on the phone, with the laptop closed.
+        laptop.0.close().await;
+        drop(laptop);
+        phone.0.set_page(saying("from my phone")).unwrap();
+        let second = phone.0.view().page;
+        ana.until(|v| v.friends[0].page.as_ref() == Some(&second))
+            .await;
+        assert_eq!(sees(&ana).as_deref(), Some("from my phone"));
+        // It hears of that once it's back.
+        let laptop = App::open(z[0].0.path());
+        laptop.until(|v| v.page == second).await;
+
+        // Only for ourselves again, and then not friends at all.
+        let mut hidden = saying("just me");
+        hidden.shown_to = crate::profile::Audience::Me;
+        laptop.0.set_page(hidden).unwrap();
+        ana.until(|v| v.friends[0].page.is_none()).await;
+        assert_eq!(sees(&ana), None);
+        phone.until(|v| v.page == laptop.0.view().page).await;
+        laptop.0.set_page(saying("back")).unwrap();
+        ana.until(has_page).await;
+        ana.0.unfriend(&friend).unwrap();
+        assert!(ana.0.page_of(&friend).is_err());
+        let left = a[0].0.path().join("profiles");
+        assert!(!left.join(format!("{friend}.json")).exists());
     }
 
     #[tokio::test]

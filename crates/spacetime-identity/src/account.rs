@@ -8,6 +8,7 @@ use crate::knock::{self, Visit};
 use crate::link::{Joining, LinkCode, Linking};
 use crate::list::{DeviceId, DeviceList, PersonId};
 use crate::online::Card;
+use crate::profile::{Edition, Mine, Offered, Profile, Theirs};
 use crate::qr::{self, Drawing};
 use crate::sync;
 use crate::wake::{self, Address, Push, Wake};
@@ -37,6 +38,8 @@ pub struct AccountView {
     pub linking: Option<LinkView>,
     /// By name.
     pub friends: Vec<FriendView>,
+    /// Changes whenever this person's own page does.
+    pub page: String,
     /// Who we're calling.
     pub calling: Option<CallingView>,
     /// Friends who are calling us.
@@ -72,6 +75,8 @@ pub struct FriendView {
     pub online: bool,
     /// Has a phone that rings even while Spacetime is closed.
     pub rings: bool,
+    /// There's a page of theirs to see, and this changes whenever it does.
+    pub page: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -143,6 +148,10 @@ struct Inner {
     pushes: broadcast::Sender<Push>,
     /// Guests to let in, as they answered.
     coming: broadcast::Sender<String>,
+    /// This person's own page. `None` for nobody.
+    mine: Mutex<Option<Mine>>,
+    /// Friends'.
+    theirs: Mutex<Theirs>,
     /// What other devices reach this one at.
     endpoint: Mutex<Option<Endpoint>>,
 }
@@ -178,12 +187,15 @@ pub(crate) struct Known {
     pub key: SecretKey,
     pub list: DeviceList,
     pub friends: Friends,
+    /// This person's page, for whoever wants it.
+    pub page: Offered,
 }
 
 impl Known {
-    fn of(identity: &Identity, friends: Friends) -> Self {
+    fn of(identity: &Identity, friends: Friends, page: Offered) -> Self {
         Self {
             friends,
+            page,
             key: identity.key().clone(),
             list: identity.list().clone(),
         }
@@ -202,10 +214,13 @@ impl Account {
             view.problem = Some(format!("{e:#}"));
             None
         });
+        let mine = identity.as_ref().map(|me| Mine::open(&dir, me.person()));
+        let page = mine.as_ref().map(Mine::offer).unwrap_or_default();
+        view.page = page.stamp.hash.clone();
         let known = identity.as_ref().and_then(|me| {
             let friends = Friends::load(&dir, me.person());
             let friends = friends.inspect_err(|e| view.problem = Some(format!("{e:#}")));
-            Some(Known::of(me, friends.ok()?))
+            Some(Known::of(me, friends.ok()?, page))
         });
         if view.problem.is_none() {
             describe(&mut view, identity.as_ref());
@@ -219,6 +234,8 @@ impl Account {
             pushes: broadcast::Sender::new(64),
             coming: broadcast::Sender::new(16),
             endpoint: Mutex::default(),
+            mine: Mutex::new(mine),
+            theirs: Mutex::new(Theirs::open(&dir)),
             known,
             dir,
             local,
@@ -226,6 +243,7 @@ impl Account {
             running: Mutex::default(),
             view: watch::Sender::new(view),
         }));
+        account.forget_strangers();
         account.show_friends();
         account
     }
@@ -366,6 +384,85 @@ impl Account {
         self.edit_friends(|f| f.remove(person))
     }
 
+    /// Let go of the pages of those who aren't friends any more.
+    fn forget_strangers(&self) {
+        let known = self.0.known.borrow();
+        if let Some(known) = &*known
+            && let Err(e) = self.0.theirs.lock().unwrap().only(&known.friends)
+        {
+            log::warn!("letting go of a page: {e:#}");
+        }
+    }
+
+    /// This person's own page, as it is on this device.
+    pub fn page(&self) -> Result<Profile> {
+        let mine = self.0.mine.lock().unwrap();
+        Ok(mine.as_ref().context(NOBODY)?.profile().clone())
+    }
+
+    /// Change it, here and then everywhere.
+    pub fn set_page(&self, page: Profile) -> Result<()> {
+        self.edit_page(|mine| mine.save(page))
+    }
+
+    /// Take in changes made to its files in an editor.
+    pub fn refresh_page(&self) -> Result<()> {
+        self.edit_page(Mine::refresh)
+    }
+
+    /// The folder its files are in.
+    pub fn page_folder(&self) -> Result<PathBuf> {
+        let mine = self.0.mine.lock().unwrap();
+        Ok(mine.as_ref().context(NOBODY)?.folder().to_path_buf())
+    }
+
+    fn edit_page(&self, edit: impl FnOnce(&mut Mine) -> Result<()>) -> Result<()> {
+        let mut mine = self.0.mine.lock().unwrap();
+        let mine = mine.as_mut().context(NOBODY)?;
+        let done = edit(mine);
+        let page = mine.offer();
+        // While holding on to it, so that two changes are told in order.
+        self.0.known.send_if_modified(|known| match known {
+            Some(known) if known.page != page => {
+                known.page = page.clone();
+                true
+            }
+            _ => false,
+        });
+        self.0.view.send_if_modified(|v| {
+            let changed = v.page != page.stamp.hash;
+            v.page = page.stamp.hash;
+            changed
+        });
+        done
+    }
+
+    /// For another of this person's devices, or for a friend's.
+    pub(crate) fn page_to_send(&self) -> Option<Edition> {
+        self.0.mine.lock().unwrap().as_ref().map(Mine::edition)
+    }
+
+    pub(crate) fn merge_page(&self, theirs: Edition) -> Result<()> {
+        self.edit_page(|mine| mine.merge(theirs))
+    }
+
+    /// The page of a friend.
+    pub fn page_of(&self, person: &str) -> Result<Profile> {
+        let person = self.friend(person)?;
+        self.0.theirs.lock().unwrap().get(person)
+    }
+
+    pub(crate) fn wants_page(&self, person: PersonId, offer: &Offered) -> bool {
+        self.0.theirs.lock().unwrap().wants(person, offer)
+    }
+
+    pub(crate) fn keep_page(&self, person: PersonId, copy: Edition) -> Result<()> {
+        self.friend(&person.to_string())?;
+        self.0.theirs.lock().unwrap().keep(person, copy)?;
+        self.show_friends();
+        Ok(())
+    }
+
     /// The friend an interface means by `person`.
     fn friend(&self, person: &str) -> Result<PersonId> {
         let known = self.0.known.borrow();
@@ -435,6 +532,7 @@ impl Account {
             known.friends = friends;
             true
         });
+        self.forget_strangers();
         self.show_friends();
         out
     }
@@ -654,6 +752,7 @@ impl Account {
     fn show_friends(&self) {
         let known = self.0.known.borrow();
         let open = self.0.open.lock().unwrap();
+        let theirs = self.0.theirs.lock().unwrap();
         let friends = known.iter().flat_map(|k| k.friends.iter());
         let mut friends: Vec<_> = friends
             .map(|f| FriendView {
@@ -661,6 +760,7 @@ impl Account {
                 name: f.named.shown(),
                 online: open.values().any(|(p, _)| *p == f.person()),
                 rings: rings(f),
+                page: theirs.version(f.person()),
             })
             .collect();
         friends.sort_by_cached_key(|f| (f.name.to_lowercase(), f.person.clone()));
@@ -827,6 +927,12 @@ impl Account {
     }
 
     fn show(&self, identity: Option<&Identity>) {
+        let mut mine = self.0.mine.lock().unwrap();
+        if mine.as_ref().map(Mine::person) != identity.map(Identity::person) {
+            *mine = identity.map(|me| Mine::open(&self.0.dir, me.person()));
+        }
+        let page = mine.as_ref().map(Mine::offer).unwrap_or_default();
+        let version = page.stamp.hash.clone();
         let known = identity.and_then(|me| {
             let before = self.0.known.borrow().as_ref().map(|k| k.friends.clone());
             let friends = match before.filter(|f| f.person() == me.person()) {
@@ -834,10 +940,14 @@ impl Account {
                 None => Friends::load(&self.0.dir, me.person()),
             };
             let friends = friends.inspect_err(|e| log::error!("{e:#}"));
-            Some(Known::of(me, friends.ok()?))
+            Some(Known::of(me, friends.ok()?, page))
         });
         self.0.known.send_replace(known);
-        self.0.view.send_modify(|v| describe(v, identity));
+        drop(mine);
+        self.0.view.send_modify(|v| {
+            describe(v, identity);
+            v.page = version;
+        });
         self.show_friends();
     }
 }

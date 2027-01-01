@@ -205,6 +205,20 @@ pub fn install(path: &str) -> Result<()> {
     })
 }
 
+/// Open a link in the browser.
+pub fn open(url: &str) -> Result<()> {
+    with_java(|env, native| {
+        let url = env.new_string(url)?;
+        env.call_static_method(
+            native,
+            "open",
+            "(Ljava/lang/String;)V",
+            &[JValue::from(&url)],
+        )
+        .map(drop)
+    })
+}
+
 /// Put `text` on the clipboard.
 pub fn copy(text: &str) -> Result<()> {
     with_java(|env, native| {
