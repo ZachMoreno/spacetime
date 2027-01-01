@@ -8,14 +8,16 @@ interface Typed {
   relays: string
   lookup: string
   ring: string
+  directory: string
 }
 
-const NONE: Typed = { relays: '', lookup: '', ring: '' }
-const typed = (s: Servers): Typed => ({ relays: s.relays.join('\n'), lookup: s.lookup ?? '', ring: s.ring ?? '' })
+const NONE: Typed = { relays: '', lookup: '', ring: '', directory: '' }
+const typed = (s: Servers): Typed => ({ relays: s.relays.join('\n'), lookup: s.lookup ?? '', ring: s.ring ?? '', directory: s.directory ?? '' })
 const chosen = (t: Typed): Servers => ({
   relays: t.relays.split(/[\s,]+/).filter(Boolean),
   lookup: t.lookup.trim() || null,
   ring: t.ring.trim() || null,
+  directory: t.directory.trim() || null,
 })
 
 function Address({ label, hint, children }: {
@@ -132,6 +134,22 @@ function ServersForm() {
             value={now.ring}
             disabled={busy}
             onChange={(e) => edit({ ring: e.target.value })}
+          />
+        )}
+      </Address>
+      <Address
+        label="Handles"
+        hint="Looks after handles and passes on friend requests. You and whoever you ask have to use the same one."
+      >
+        {(ids) => (
+          <input
+            {...ids}
+            {...plain}
+            className="field font-mono text-sm"
+            placeholder="https://directory.example.com"
+            value={now.directory}
+            disabled={busy}
+            onChange={(e) => edit({ directory: e.target.value })}
           />
         )}
       </Address>

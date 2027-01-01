@@ -10,11 +10,15 @@ use spacetime_wormhole::servers::{Servers, server};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 const FILE: &str = "servers.json";
 /// What passes rings on to phones. See `relay/`.
 const RING_URL: &str = "https://us-central1-spacetime-da5c3.cloudfunctions.net/ring";
+/// What looks after handles. See `relay/`.
+const DIRECTORY_URL: &str = "https://us-central1-spacetime-da5c3.cloudfunctions.net/directory";
+/// For the directory to answer, which may have to start first.
+const DIRECTORY_PATIENCE: Duration = Duration::from_secs(20);
 /// For a server to show that it's there.
 const PATIENCE: Duration = Duration::from_secs(6);
 
@@ -25,6 +29,7 @@ pub struct Chosen {
     relays: Vec<String>,
     lookup: Option<String>,
     ring: Option<String>,
+    directory: Option<String>,
 }
 
 impl Chosen {
@@ -41,10 +46,22 @@ impl Chosen {
             ensure!(url.scheme() == "https", "Ringing needs an https address.");
             Ok(url.to_string())
         });
+        let directory = self.directory.filter(|d| !d.trim().is_empty());
+        let directory = directory.map(|d| {
+            let url = server(&d)?;
+            // It sees who asks whom. On this computer there's nobody in between.
+            let here = matches!(url.host_str(), Some("127.0.0.1" | "localhost"));
+            ensure!(
+                url.scheme() == "https" || here,
+                "Handles need an https address."
+            );
+            Ok(url.to_string())
+        });
         Ok(Self {
             relays: relays.iter().map(|r| r.to_string()).collect(),
             lookup: lookup.map(|l| l.to_string()),
             ring: ring.transpose()?,
+            directory: directory.transpose()?,
         })
     }
 
@@ -66,7 +83,10 @@ impl Chosen {
                 server(relay)?.host_str().unwrap_or_default()
             );
         }
-        for other in self.lookup.iter().chain(&self.ring) {
+        for other in [&self.lookup, &self.ring, &self.directory]
+            .into_iter()
+            .flatten()
+        {
             ask(other, "").await?;
         }
         Ok(())
@@ -106,6 +126,11 @@ impl ServerChoice {
         chosen.unwrap_or_else(|| RING_URL.into())
     }
 
+    fn directory(&self) -> String {
+        let chosen = self.now.lock().unwrap().directory.clone();
+        chosen.unwrap_or_else(|| DIRECTORY_URL.into())
+    }
+
     fn choose(&self, chosen: Chosen) -> Result<()> {
         let network = chosen.network()?;
         let keep = || {
@@ -120,6 +145,19 @@ impl ServerChoice {
         network.choose();
         Ok(())
     }
+}
+
+/// Sends what the account asks to whichever directory is chosen by then.
+pub fn directory(app: AppHandle) -> spacetime_identity::Directory {
+    std::sync::Arc::new(move |body| {
+        let url = app.state::<ServerChoice>().directory();
+        Box::pin(async move {
+            let client = web::client_for(DIRECTORY_PATIENCE, true)?;
+            let asked = client.post(url).header("content-type", "application/json");
+            let answer = asked.body(body).timeout(DIRECTORY_PATIENCE).send().await?;
+            Ok((answer.status().as_u16(), answer.text().await?))
+        })
+    })
 }
 
 #[tauri::command]
@@ -159,10 +197,12 @@ mod tests {
             relays: vec!["relay.example.com".into()],
             lookup: Some(" ".into()),
             ring: Some("ring.example.com/ring".into()),
+            directory: Some("http://127.0.0.1:8493".into()),
         };
         choice.choose(typed.tidy().unwrap()).unwrap();
         let again = ServerChoice::open(&config);
         assert_eq!(again.ring(), "https://ring.example.com/ring");
+        assert_eq!(again.directory(), "http://127.0.0.1:8493/");
         let now = again.now.lock().unwrap().clone();
         assert_eq!(now.relays, ["https://relay.example.com/"]);
         assert_eq!(now.lookup, None);
@@ -175,11 +215,15 @@ mod tests {
 
     #[test]
     fn phones_are_only_named_in_private() {
-        let ring = Some("http://ring.example.com".into());
-        let chosen = Chosen {
-            ring,
+        let plain = || Some("http://ring.example.com".into());
+        let ring = Chosen {
+            ring: plain(),
             ..Default::default()
         };
-        assert!(chosen.tidy().is_err());
+        let directory = Chosen {
+            directory: plain(),
+            ..Default::default()
+        };
+        assert!(ring.tidy().is_err() && directory.tidy().is_err());
     }
 }

@@ -288,8 +288,13 @@ async fn new_words() -> Reply<Vec<&'static str>> {
 }
 
 #[tauri::command]
-async fn become_person(words: String, device: String, account: State<'_, Account>) -> Reply {
-    reply(account.become_person(&words, &device).await)
+async fn become_person(
+    words: String,
+    device: String,
+    new: bool,
+    account: State<'_, Account>,
+) -> Reply {
+    reply(account.become_person(&words, &device, new).await)
 }
 
 #[tauri::command]
@@ -339,6 +344,44 @@ async fn show_friend_code(name: String, account: State<'_, Account>) -> Reply {
 #[tauri::command]
 async fn add_friend(code: String, name: String, account: State<'_, Account>) -> Reply {
     reply(account.ask_friendship(&code, &name).await)
+}
+
+#[tauri::command]
+async fn claim_handle(handle: String, name: String, account: State<'_, Account>) -> Reply {
+    reply(account.claim_handle(&handle, &name).await)
+}
+
+#[tauri::command]
+async fn release_handle(account: State<'_, Account>) -> Reply {
+    reply(account.release_handle().await)
+}
+
+/// Ask whoever has a handle to be friends, as `name`.
+#[tauri::command]
+async fn ask_handle(handle: String, name: String, account: State<'_, Account>) -> Reply {
+    reply(account.ask_handle(&handle, &name).await)
+}
+
+#[tauri::command]
+async fn forget_asking(handle: String, account: State<'_, Account>) -> Reply {
+    reply(account.forget_asking(&handle))
+}
+
+#[tauri::command]
+async fn answer_ask(
+    id: String,
+    how: spacetime_identity::Reply,
+    name: String,
+    account: State<'_, Account>,
+) -> Reply {
+    reply(account.answer_ask(&id, how, &name))
+}
+
+/// Someone may be waiting for an answer, or us for theirs.
+#[tauri::command]
+async fn look_for_asks(account: State<'_, Account>) -> Reply {
+    account.look_soon();
+    Ok(())
 }
 
 #[tauri::command]
@@ -579,6 +622,12 @@ pub fn run() {
         account,
         new_words,
         become_person,
+        claim_handle,
+        release_handle,
+        ask_handle,
+        forget_asking,
+        answer_ask,
+        look_for_asks,
         remove_device,
         show_link_code,
         link_device,
@@ -628,6 +677,11 @@ pub fn run() {
         follow_account(app.handle().clone(), studio.clone(), &account);
         let_friends_in(studio.clone(), &account);
         pass_on_rings(app.handle().clone(), &account);
+        account.use_directory(servers::directory(app.handle().clone()));
+        tauri::async_runtime::spawn({
+            let account = account.clone();
+            async move { account.keep_looking().await }
+        });
         #[cfg(target_os = "android")]
         tauri::async_runtime::spawn(phone::follow_calls(studio.clone(), account.clone()));
         tauri::async_runtime::spawn({

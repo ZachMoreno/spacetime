@@ -85,7 +85,7 @@ function Recover({ device, onDevice, onBack }: { device: string; onDevice: (name
       className="contents"
       onSubmit={(e) => {
         e.preventDefault()
-        attempt(() => account.become(words, device))
+        attempt(() => account.recover(words, device))
       }}
     >
       <Step title="Use your recovery words" onBack={onBack}>

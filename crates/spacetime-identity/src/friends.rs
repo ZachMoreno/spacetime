@@ -3,6 +3,7 @@
 //! Every part says when it last changed, so two copies combine into the same one
 //! whichever way round they meet. Only a person's own devices share these.
 
+use crate::handle::Handles;
 use crate::identity::write_private;
 use crate::list::{DeviceId, DeviceList, PersonId, now};
 use crate::wake::{self, Wakes};
@@ -106,6 +107,8 @@ pub(crate) struct Friends {
     pub listed: Listed,
     /// How friends can ring our own.
     pub wakes: Wakes,
+    #[serde(default)]
+    pub handles: Handles,
     /// By person, and including those that are gone.
     all: Vec<Friend>,
 }
@@ -123,6 +126,7 @@ impl Friends {
             me: Named::default(),
             listed: Listed::default(),
             wakes: Wakes::new(),
+            handles: Handles::default(),
             all: Vec::new(),
         };
         let path = dir.join(FILE);
@@ -201,6 +205,7 @@ impl Friends {
         self.me = self.me.clone().max(other.me.clone());
         self.listed = self.listed.max(other.listed);
         wake::merge(&mut self.wakes, &other.wakes, |_| true);
+        self.handles.merge(&other.handles);
         for theirs in &other.all {
             if theirs.person() == self.person {
                 continue;

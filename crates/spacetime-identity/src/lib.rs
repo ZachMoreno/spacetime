@@ -5,6 +5,7 @@
 //! - [`identity`]: what one device keeps, and what it can do with it.
 //! - [`link`]: making another device yours.
 //! - [`friends`], [`befriend`] and [`online`]: other people.
+//! - [`handle`]: being found by name, without anyone learning which names exist.
 //! - [`knock`]: being recognized at a friend's door, and nowhere else.
 //! - [`wake`]: ringing a phone on which Spacetime isn't open.
 //! - [`profile`]: a page of your own, for friends.
@@ -15,6 +16,7 @@
 pub mod account;
 mod befriend;
 mod friends;
+mod handle;
 pub mod identity;
 mod knock;
 pub mod link;
@@ -27,6 +29,7 @@ mod wake;
 pub mod words;
 
 pub use account::{Account, AccountView, CallState, CallingView, FriendView, RingView};
+pub use handle::{AskView, Directory, HandleView, Reply};
 pub use identity::Identity;
 pub use link::{Asked, Joining, LinkCode, Linking};
 pub use list::{Device, DeviceId, DeviceList, PersonId};

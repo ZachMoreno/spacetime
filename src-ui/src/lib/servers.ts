@@ -7,6 +7,7 @@ export interface Servers {
   relays: string[]
   lookup: string | null
   ring: string | null
+  directory: string | null
 }
 
 export const servers = {
