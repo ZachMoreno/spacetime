@@ -61,7 +61,7 @@ export function Lobby({ snapshot, account, updates, waiting, devices, onReopened
   }
 
   if (panel === 'page' && account?.current && !waiting) return (
-    <YourPage version={account.page} name={name} onClose={() => setPanel('friends')} />
+    <YourPage account={account} name={name} onClose={() => setPanel('friends')} />
   )
 
   return (

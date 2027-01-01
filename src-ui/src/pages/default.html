@@ -18,7 +18,18 @@
   .links a:hover { color: var(--live); }
   .links a:focus-visible { outline: 2px solid var(--live); }
   :empty:is(p, nav) { display: none; }
-  @media (max-width: 640px) { main { grid-template-columns: minmax(0, 1fr); } .me { aspect-ratio: 1; } }
+  .friends { grid-column: 1 / -1; }
+  .friends:not(:has(ol)) { display: none; }
+  h2 { font: 700 26px/1 Bricolage, system-ui; letter-spacing: -.02em; }
+  .friends ol { list-style: none; padding: 0; margin-top: 16px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
+  .friends img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; }
+  .friends a { display: block; border-radius: 10px; color: inherit; text-decoration: none; }
+  .friends [role=link]:is(:hover, :focus-visible) { color: var(--live); outline: 2px solid; outline-offset: 3px; }
+  .friends span { display: block; margin-top: 6px; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 640px) {
+    main { grid-template-columns: minmax(0, 1fr); } .me { aspect-ratio: 1; }
+    .friends ol { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
 </style>
 <main>
   <img class="me" src="{{picture}}" alt="">
@@ -28,5 +39,6 @@
     <p class="about">{{about}}</p>
     <nav class="links">{{links}}</nav>
   </div>
+  <section class="friends"><h2>Top 8</h2>{{top8}}</section>
 </main>
 </html>

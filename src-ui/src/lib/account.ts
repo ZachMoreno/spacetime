@@ -19,6 +19,8 @@ export interface Friend {
   rings: boolean
   /** There's a page of theirs to see, and this changes whenever it does. */
   page: string | null
+  /** May be on our Top 8, or null if they've yet to say. */
+  listed: boolean | null
 }
 
 export interface Calling {
@@ -62,6 +64,8 @@ export interface Account {
   friends: Friend[]
   /** Changes whenever this person's own page does. */
   page: string
+  /** May be on friends' Top 8s. */
+  listed: boolean
   calling: Calling | null
   ringing: Ring[]
 }

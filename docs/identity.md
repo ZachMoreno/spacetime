@@ -115,14 +115,14 @@ log it. Google sees the network address of whoever claims or asks.
 
 ## Your profile is a page
 
-Built, except for Top 8. It's under Friends, as Your page. A profile is two files on
+Built. It's under Friends, as Your page. A profile is two files on
 your devices, in `identity/page` where the app keeps its data:
 
-- **`profile.json`**: picture, status, a few words about you, links, and who sees it.
-  Top 8 will be in it too. Your name is the one friends already know.
+- **`profile.json`**: picture, status, a few words about you, links, your Top 8, and
+  who sees it. Your name is the one friends already know.
 - **`profile.html`**: how your page looks. It's yours to change however you like,
-  with HTML and CSS. `{{name}}`, `{{picture}}`, `{{status}}`, `{{about}}` and
-  `{{links}}` are filled in, and so will be `{{top8}}`. Until you choose something
+  with HTML and CSS. `{{name}}`, `{{picture}}`, `{{status}}`, `{{about}}`,
+  `{{links}}` and `{{top8}}` are filled in. Until you choose something
   else there is no such file, and everyone sees the page that comes with the app.
 
 Everyone starts with a good-looking page and never has to see the HTML. Two other
@@ -157,15 +157,23 @@ never stored in the directory.
 | Friends (to begin with) | People you've approved. |
 | Friends and people I ask (with handles) | Also whoever you send a friend request to, so they know who's asking. |
 
-Top 8 and online status will each have their own switch: friends, or only me. Both
-begin as friends.
+Your Top 8 has its own switch: friends, or only me. It begins as friends. Online status
+will have one too.
 
 There is no "everyone". A profile anyone could open would show which handles exist.
 
 Being in someone's Top 8 shows their friends your name, so you can choose not to
-appear in other people's. The setting follows you to all your devices. Making it
-stricter stops new copies at once. Friends' apps let go of theirs the next time they
-hear from you, but that can't take back what a friend has seen.
+appear in other people's. The setting follows you to all your devices, and friends'
+apps take you off the next time they hear from you. Friends on a version that can't
+ask you yet aren't shown either.
+
+A Top 8 is sent as names, each with a code made from who the two people are. Your
+friends' apps recognize the people they know by it, and show them with the picture
+and page they already have. To anyone else it's a name and nothing more, so nobody's
+picture or identity goes further than they sent it themself.
+
+Making a setting stricter stops new copies at once. Friends' apps let go of theirs the
+next time they hear from you, but that can't take back what a friend has seen.
 
 ## Recovering with only the twelve words
 

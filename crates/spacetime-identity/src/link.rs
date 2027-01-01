@@ -23,7 +23,9 @@
 use crate::identity::{Identity, ensure_joinable};
 use crate::list::{DeviceId, DeviceList, PersonId, device_name};
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream};
+use iroh::endpoint::{
+    ConnectError, ConnectWithOptsError, Connection, Incoming, RecvStream, SendStream,
+};
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey, Signature};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -33,7 +35,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep, timeout};
 
 const LINK_ALPN: &[u8] = b"spacetime/link/1";
 
@@ -41,6 +43,9 @@ const LINK_ALPN: &[u8] = b"spacetime/link/1";
 pub const CODE_LASTS: Duration = Duration::from_secs(10 * 60);
 /// For a device to be found.
 pub(crate) const DIAL: Duration = Duration::from_secs(30);
+/// For a code that nobody seems to be showing to turn up. Where its device is gets
+/// known a few seconds after it's shown, and it can be typed in sooner than that.
+const TURNS_UP: Duration = Duration::from_secs(12);
 /// For the other app to answer.
 pub(crate) const ANSWER: Duration = Duration::from_secs(10);
 /// For the other person to compare digits.
@@ -213,6 +218,28 @@ impl Drop for Live {
             runtime.spawn(async move { endpoint.close().await });
         }
     }
+}
+
+/// Connect to whoever shows a code, looking again for a while if they aren't known
+/// of yet.
+pub(crate) async fn reach(
+    endpoint: &Endpoint,
+    addr: EndpointAddr,
+    alpn: &[u8],
+) -> Result<Connection> {
+    let from = Instant::now();
+    let found = timeout(DIAL, async {
+        loop {
+            match endpoint.connect(addr.clone(), alpn).await {
+                Err(ConnectError::Connect {
+                    source: ConnectWithOptsError::NoAddress { .. },
+                    ..
+                }) if from.elapsed() < TURNS_UP => sleep(Duration::from_secs(1)).await,
+                done => return done,
+            }
+        }
+    });
+    Ok(found.await.map_err(|_| anyhow!("it took too long"))??)
 }
 
 /// The new device, waiting to be found.
@@ -409,10 +436,8 @@ impl Linking {
         addr: EndpointAddr,
         endpoint: &Endpoint,
     ) -> Result<(Pipe, Reply, String)> {
-        let conn = timeout(DIAL, endpoint.connect(addr, LINK_ALPN))
+        let conn = reach(endpoint, addr, LINK_ALPN)
             .await
-            .map_err(|_| anyhow!("it took too long"))
-            .and_then(|c| Ok(c?))
             .context("can't find a device showing that code")?;
         let (send, recv) = conn.open_bi().await?;
         let mut pipe = Pipe { conn, send, recv };
@@ -575,6 +600,29 @@ mod tests {
         assert!("ABCD".parse::<LinkCode>().is_err());
         assert!("ABCD-EFGH-JKMU".parse::<LinkCode>().is_err());
         assert!("ABCD-EFGH-JKMé".parse::<LinkCode>().is_err());
+    }
+
+    /// As when it's typed in before the other device is known of.
+    #[tokio::test]
+    async fn a_code_used_at_once_is_looked_for_again() {
+        let code = LinkCode::generate().unwrap();
+        let shown = bind_endpoint_as(code.key(), vec![LINK_ALPN.to_vec()], true);
+        let shown = shown.await.unwrap();
+        let addr = dialable(&shown, true).await.unwrap();
+        let known = iroh::address_lookup::memory::MemoryLookup::new();
+        let asker = bind_endpoint(true).await.unwrap();
+        asker.address_lookup().unwrap().add(known.clone());
+
+        let (found, (), came) = tokio::join!(
+            reach(&asker, code.key().public().into(), LINK_ALPN),
+            async {
+                sleep(Duration::from_millis(1500)).await;
+                known.add_endpoint_info(addr);
+            },
+            async { shown.accept().await.unwrap().await },
+        );
+        assert_eq!(found.unwrap().remote_id(), code.key().public());
+        came.unwrap();
     }
 
     /// Someone who has the code sits in between, playing each side to the other.

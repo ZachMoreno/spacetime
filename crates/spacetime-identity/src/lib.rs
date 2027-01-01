@@ -30,6 +30,6 @@ pub use account::{Account, AccountView, CallState, CallingView, FriendView, Ring
 pub use identity::Identity;
 pub use link::{Asked, Joining, LinkCode, Linking};
 pub use list::{Device, DeviceId, DeviceList, PersonId};
-pub use profile::Profile;
+pub use profile::{Profile, Shown, Topped};
 pub use wake::{Address, Push, Rung, read_ring};
 pub use words::RecoveryWords;

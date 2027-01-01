@@ -3,7 +3,7 @@
 use crate::{Reply, reply};
 use anyhow::{Result, ensure};
 use reqwest::Url;
-use spacetime_identity::{Account, Profile};
+use spacetime_identity::{Account, Profile, Shown};
 use tauri::State;
 
 #[tauri::command]
@@ -23,8 +23,14 @@ pub async fn refresh_page(account: State<'_, Account>) -> Reply {
 }
 
 #[tauri::command]
-pub async fn friends_page(person: String, account: State<'_, Account>) -> Reply<Profile> {
+pub async fn friends_page(person: String, account: State<'_, Account>) -> Reply<Shown> {
     reply(account.page_of(&person))
+}
+
+/// Whether we may be on friends' Top 8s.
+#[tauri::command]
+pub async fn set_listed(yes: bool, account: State<'_, Account>) -> Reply {
+    reply(account.set_listed(yes))
 }
 
 /// Show the files of our own page, to open in any editor.

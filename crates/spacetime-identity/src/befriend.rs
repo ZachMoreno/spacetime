@@ -11,7 +11,7 @@
 //! ```
 
 use crate::friends::{Friend, Named};
-use crate::link::{ANSWER, CODE_LASTS, COMPARE, DIAL, Done, LinkCode, Live, Pipe, hash};
+use crate::link::{ANSWER, CODE_LASTS, COMPARE, Done, LinkCode, Live, Pipe, hash, reach};
 use crate::list::DeviceList;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use iroh::endpoint::Incoming;
@@ -174,10 +174,8 @@ pub(crate) async fn ask(
 ) -> Result<String> {
     let endpoint = Live(bind_endpoint(addr.is_some()).await?);
     let addr = addr.unwrap_or_else(|| code.key().public().into());
-    let conn = timeout(DIAL, endpoint.connect(addr, ALPN))
+    let conn = reach(&endpoint, addr, ALPN)
         .await
-        .map_err(|_| anyhow!("it took too long"))
-        .and_then(|c| Ok(c?))
         .context("can't find anyone showing that code")?;
     let (send, recv) = conn.open_bi().await?;
     let mut pipe = Pipe { conn, send, recv };

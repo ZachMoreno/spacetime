@@ -32,6 +32,13 @@
   .ticker:has(p:empty), .box:has(> :empty) { display: none; }
   h1, .about, .links a { overflow-wrap: anywhere; }
   .links ul { padding: 0; list-style: none; } .links li::before { content: "★ "; color: #ff2fa0; }
+  .count { font-weight: bold; margin-bottom: 8px; } .count b { color: #c00; }
+  .box:has(> .friends):not(:has(ol)) { display: none; }
+  .friends ol { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 8px; text-align: center; }
+  .friends a { display: flex; flex-direction: column-reverse; gap: 3px; text-decoration: none; }
+  .friends img { width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid #999; } .friends li:hover img { animation: wobble .3s infinite; }
+  .friends span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .friends [role=link] span { text-decoration: underline; }
+  @keyframes wobble { 25% { transform: rotate(-4deg) } 75% { transform: rotate(4deg) } }
   a { color: #0033cc; font-weight: bold; }
   @media (max-width: 640px) { .cols { grid-template-columns: minmax(0, 1fr); } }
   @media (prefers-reduced-motion: reduce) { *, body { animation: none !important; } .ticker p { padding: 0 8px; white-space: normal; } }
@@ -47,6 +54,7 @@
     </div>
     <div>
       <div class="box hot"><h2>About me:</h2><div class="about">{{about}}</div></div>
+      <div class="box hot"><h2>Friend Space</h2><div class="friends"><p class="count">My Top <b>8</b> (dont be mad)</p>{{top8}}</div></div>
       <div class="box hot"><h2>Guestbook</h2><div>pls sign it!! (there is no guestbook)</div></div>
     </div>
   </div>

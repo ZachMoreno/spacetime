@@ -575,7 +575,69 @@ mod tests {
     /// The status on the only friend's page.
     fn sees(app: &App) -> Option<String> {
         let friend = app.0.view().friends.first()?.person.clone();
-        app.0.page_of(&friend).ok().map(|p| p.status)
+        app.0.page_of(&friend).ok().map(|p| p.profile.status)
+    }
+
+    /// The names on the Top 8 of the friend called `who`.
+    fn top(app: &App, who: &str) -> Option<Vec<String>> {
+        let friends = app.0.view().friends;
+        let friend = friends.into_iter().find(|f| f.name == who)?;
+        let page = app.0.page_of(&friend.person).ok()?;
+        Some(page.top8.into_iter().map(|t| t.name).collect())
+    }
+
+    #[tokio::test]
+    async fn a_top_8_shows_only_those_who_may_be_on_it() {
+        let person = |name| devices(&[name]).0.remove(0).0;
+        let [zach, ana, ben, cleo] = ["zach", "ana", "ben", "cleo"].map(person);
+        for friend in [&ana, &ben, &cleo] {
+            befriend(zach.path(), friend.path());
+        }
+        befriend(ana.path(), ben.path());
+        let (zach, ana, ben) = (
+            App::open(zach.path()),
+            App::open(ana.path()),
+            App::open(ben.path()),
+        );
+        let may = |v: &AccountView| v.friends.iter().filter(|f| f.listed == Some(true)).count();
+        zach.until(|v| may(v) == 2).await;
+        let id = |app: &App, name: &str| {
+            let friends = app.0.view().friends;
+            friends.into_iter().find(|f| f.name == name).unwrap().person
+        };
+        let ids = ["cleo", "ben", "ana"].map(|n| id(&zach, n).parse::<DeviceId>().unwrap());
+        let mut page = saying("hi");
+        page.top = ids.map(crate::PersonId).to_vec();
+        zach.0.set_page(page.clone()).unwrap();
+
+        // Cleo's version has yet to say that she may be on it.
+        let names = |app: &App| top(app, "zach").unwrap_or_default();
+        ana.until(|_| names(&ana) == ["ben", "ana"]).await;
+        let shown = ana.0.page_of(&id(&ana, "zach")).unwrap();
+        // Who's who stays between us.
+        assert!(shown.profile.top.is_empty());
+        let sent = serde_json::to_string(&zach.0.page_to_show().unwrap()).unwrap();
+        assert!(ids.iter().all(|id| !sent.contains(&id.to_string())));
+
+        // Ana knows Ben, so she can go on to his page once there is one.
+        assert_eq!(shown.top8[0].person, None);
+        ben.0.set_page(saying("ben")).unwrap();
+        let on = |app: &App| app.0.page_of(&id(app, "zach")).unwrap().top8;
+        ana.until(|_| on(&ana)[0].person == Some(id(&ana, "ben")))
+            .await;
+
+        ben.0.set_listed(false).unwrap();
+        ana.until(|_| names(&ana) == ["ana"]).await;
+        zach.until(|v| v.friends.iter().any(|f| f.listed == Some(false)))
+            .await;
+        ben.0.set_listed(true).unwrap();
+        ana.until(|_| names(&ana).len() == 2).await;
+        zach.0.unfriend(&ids[1].to_string()).unwrap();
+        ana.until(|_| names(&ana) == ["ana"]).await;
+
+        page.top_shown_to = crate::profile::Audience::Me;
+        zach.0.set_page(page).unwrap();
+        ana.until(|_| top(&ana, "zach") == Some(vec![])).await;
     }
 
     #[tokio::test]
@@ -593,7 +655,7 @@ mod tests {
         ana.until(has_page).await;
         assert_eq!(sees(&ana).as_deref(), Some("hello"));
         let friend = ana.0.view().friends[0].person.clone();
-        assert_eq!(ana.0.page_of(&friend).unwrap(), page);
+        assert_eq!(ana.0.page_of(&friend).unwrap().profile, page);
         assert!(!has_page(&laptop.0.view()));
 
         let phone = App::open(z[1].0.path());

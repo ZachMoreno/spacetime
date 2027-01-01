@@ -8,7 +8,7 @@ use crate::knock::{self, Visit};
 use crate::link::{Joining, LinkCode, Linking};
 use crate::list::{DeviceId, DeviceList, PersonId};
 use crate::online::Card;
-use crate::profile::{Edition, Mine, Offered, Profile, Theirs};
+use crate::profile::{Edition, Mine, Offered, Place, Profile, Shown, Theirs, Topped};
 use crate::qr::{self, Drawing};
 use crate::sync;
 use crate::wake::{self, Address, Push, Wake};
@@ -40,6 +40,8 @@ pub struct AccountView {
     pub friends: Vec<FriendView>,
     /// Changes whenever this person's own page does.
     pub page: String,
+    /// Whether this person may be on friends' Top 8s.
+    pub listed: bool,
     /// Who we're calling.
     pub calling: Option<CallingView>,
     /// Friends who are calling us.
@@ -77,6 +79,8 @@ pub struct FriendView {
     pub rings: bool,
     /// There's a page of theirs to see, and this changes whenever it does.
     pub page: Option<String>,
+    /// Whether they may be on our Top 8, or `None` if they've yet to say.
+    pub listed: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -189,13 +193,16 @@ pub(crate) struct Known {
     pub friends: Friends,
     /// This person's page, for whoever wants it.
     pub page: Offered,
+    /// Who friends see on it.
+    pub top: Vec<Place>,
 }
 
 impl Known {
-    fn of(identity: &Identity, friends: Friends, page: Offered) -> Self {
+    fn of(identity: &Identity, friends: Friends, mine: Option<&Mine>) -> Self {
         Self {
+            page: mine.map(Mine::offer).unwrap_or_default(),
+            top: mine.map(|m| m.top(&friends)).unwrap_or_default(),
             friends,
-            page,
             key: identity.key().clone(),
             list: identity.list().clone(),
         }
@@ -220,7 +227,7 @@ impl Account {
         let known = identity.as_ref().and_then(|me| {
             let friends = Friends::load(&dir, me.person());
             let friends = friends.inspect_err(|e| view.problem = Some(format!("{e:#}")));
-            Some(Known::of(me, friends.ok()?, page))
+            Some(Known::of(me, friends.ok()?, mine.as_ref()))
         });
         if view.problem.is_none() {
             describe(&mut view, identity.as_ref());
@@ -420,24 +427,43 @@ impl Account {
         let mut mine = self.0.mine.lock().unwrap();
         let mine = mine.as_mut().context(NOBODY)?;
         let done = edit(mine);
-        let page = mine.offer();
         // While holding on to it, so that two changes are told in order.
-        self.0.known.send_if_modified(|known| match known {
-            Some(known) if known.page != page => {
-                known.page = page.clone();
-                true
-            }
-            _ => false,
-        });
+        self.tell_page(mine);
+        let page = mine.offer().stamp.hash;
         self.0.view.send_if_modified(|v| {
-            let changed = v.page != page.stamp.hash;
-            v.page = page.stamp.hash;
+            let changed = v.page != page;
+            v.page = page;
             changed
         });
         done
     }
 
-    /// For another of this person's devices, or for a friend's.
+    /// What friends see of our page, which depends on who they are too.
+    fn tell_page(&self, mine: &Mine) {
+        self.0.known.send_if_modified(|known| {
+            let Some(known) = known else { return false };
+            let now = (mine.offer(), mine.top(&known.friends));
+            let changed = (&known.page, &known.top) != (&now.0, &now.1);
+            (known.page, known.top) = now;
+            changed
+        });
+    }
+
+    /// Whether this person may be on friends' Top 8s, where those friends'
+    /// friends see their name.
+    pub fn set_listed(&self, yes: bool) -> Result<()> {
+        self.edit_friends(|f| {
+            f.set_listed(yes);
+            Ok(())
+        })
+    }
+
+    /// For a friend, if there's anything to see.
+    pub(crate) fn page_to_show(&self) -> Option<Edition> {
+        self.0.mine.lock().unwrap().as_ref()?.for_friends()
+    }
+
+    /// For another of this person's devices.
     pub(crate) fn page_to_send(&self) -> Option<Edition> {
         self.0.mine.lock().unwrap().as_ref().map(Mine::edition)
     }
@@ -447,9 +473,34 @@ impl Account {
     }
 
     /// The page of a friend.
-    pub fn page_of(&self, person: &str) -> Result<Profile> {
-        let person = self.friend(person)?;
-        self.0.theirs.lock().unwrap().get(person)
+    pub fn page_of(&self, person: &str) -> Result<Shown> {
+        let owner = self.friend(person)?;
+        let mine = self.0.mine.lock().unwrap();
+        let known = self.0.known.borrow();
+        let friends = &known.as_ref().context(NOBODY)?.friends;
+        let theirs = self.0.theirs.lock().unwrap();
+        let profile = theirs.get(owner)?;
+        // Those we know are shown as we know them.
+        let top8 = theirs.top(owner).iter().map(|place| {
+            let is = |person| Place::who(owner, person) == place.who;
+            if let Some(friend) = friends.iter().find(|f| is(f.person())) {
+                let person = friend.person();
+                let page = theirs.version(person);
+                return Topped {
+                    name: friend.named.shown(),
+                    picture: theirs.picture(person),
+                    person: page.map(|_| person.to_string()),
+                };
+            }
+            let us = mine.as_ref().filter(|m| is(m.person()));
+            Topped {
+                name: place.name.clone(),
+                picture: us.map(|m| m.profile().picture.clone()).unwrap_or_default(),
+                person: None,
+            }
+        });
+        let top8 = top8.collect();
+        Ok(Shown { profile, top8 })
     }
 
     pub(crate) fn wants_page(&self, person: PersonId, offer: &Offered) -> bool {
@@ -532,17 +583,37 @@ impl Account {
             known.friends = friends;
             true
         });
+        if let Some(mine) = &*self.0.mine.lock().unwrap() {
+            self.tell_page(mine);
+        }
         self.forget_strangers();
         self.show_friends();
         out
     }
 
     pub(crate) fn heard_from_friend(&self, from: DeviceId, card: &Card) -> Option<PersonId> {
-        let heard = self.edit_friends(|f| Ok(f.heard(from, &card.named, &card.list, &card.wakes)));
-        heard.unwrap_or_else(|e| {
+        let heard = self.edit_friends(|f| {
+            let person = f.heard(from, &card.named, &card.list, &card.wakes);
+            if let Some(person) = person {
+                f.heard_listed(person, card.listed);
+            }
+            Ok(person)
+        });
+        let person = heard.unwrap_or_else(|e| {
             log::warn!("keeping what a friend said: {e:#}");
             None
-        })
+        })?;
+        if let Some(offer) = &card.page {
+            let mut theirs = self.0.theirs.lock().unwrap();
+            let heard = theirs.hear(person, offer, &card.top);
+            drop(theirs);
+            match heard {
+                Ok(true) => self.show_friends(),
+                Ok(false) => {}
+                Err(e) => log::warn!("keeping a friend's Top 8: {e:#}"),
+            }
+        }
+        Some(person)
     }
 
     pub(crate) fn is_open(&self, device: DeviceId) -> bool {
@@ -761,6 +832,7 @@ impl Account {
                 online: open.values().any(|(p, _)| *p == f.person()),
                 rings: rings(f),
                 page: theirs.version(f.person()),
+                listed: f.listed.map(|l| l.yes),
             })
             .collect();
         friends.sort_by_cached_key(|f| (f.name.to_lowercase(), f.person.clone()));
@@ -785,10 +857,12 @@ impl Account {
                 })
             })
             .collect();
+        let listed = known.as_ref().is_some_and(|k| k.friends.listed.yes);
         self.0.view.send_if_modified(|v| {
-            let now = (friends, calling, ringing);
-            let changed = (&v.friends, &v.calling, &v.ringing) != (&now.0, &now.1, &now.2);
-            (v.friends, v.calling, v.ringing) = now;
+            let now = (friends, calling, ringing, listed);
+            let changed =
+                (&v.friends, &v.calling, &v.ringing, v.listed) != (&now.0, &now.1, &now.2, now.3);
+            (v.friends, v.calling, v.ringing, v.listed) = now;
             changed
         });
     }
@@ -940,7 +1014,7 @@ impl Account {
                 None => Friends::load(&self.0.dir, me.person()),
             };
             let friends = friends.inspect_err(|e| log::error!("{e:#}"));
-            Some(Known::of(me, friends.ok()?, page))
+            Some(Known::of(me, friends.ok()?, mine.as_ref()))
         });
         self.0.known.send_replace(known);
         drop(mine);
