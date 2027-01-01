@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from 'react'
 
 /** Buttons at the window's edge. What's behind the one pointed at follows the pointer. */
-export function Rail({ label, children }: { label: string; children: ReactNode }) {
+export function Rail({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
   // It fades in where the pointer arrives, and only slides from there on.
   const [spot, setSpot] = useState({ top: 0, shown: false, slides: false })
   const hide = () => setSpot((s) => (s.shown ? { ...s, shown: false } : s))
   return (
     <div
-      className="rail"
+      className={`rail ${className}`}
       role="toolbar"
       aria-orientation="vertical"
       aria-label={label}

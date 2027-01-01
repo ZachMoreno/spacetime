@@ -23,6 +23,9 @@ export function Sidebar({
   account,
   session,
   editing,
+  over,
+  open,
+  onOpen,
   onEdit,
 }: {
   snapshot: Snapshot
@@ -30,11 +33,14 @@ export function Sidebar({
   session: Session
   /** Which recording is open in the editor. */
   editing: number | null
+  /** The rail is on top of everyone, rather than beside them. */
+  over: boolean
+  open: boolean
+  onOpen: (open: boolean) => void
   onEdit: (take: number) => void
 }) {
   const { files, hosted, saved } = snapshot
   const waiting = session.knocks.length
-  const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>('recordings')
   const [error, setError] = useState<string | null>(null)
   const recording = files.some((f) => f.state === 'recording')
@@ -49,7 +55,7 @@ export function Sidebar({
 
   const show = (which: Panel) => {
     setPanel(which)
-    setOpen(true)
+    onOpen(true)
   }
   const count = unread > 0 && (
     <span className="unread">
@@ -79,9 +85,12 @@ export function Sidebar({
 
   if (!open) {
     return (
-      <div className="flex flex-col justify-center shrink-0 pr-3" data-tauri-drag-region>
+      <div
+        className={`flex flex-col items-center justify-center gap-2 ${over ? 'absolute right-6 inset-y-0 z-20 pointer-events-none *:pointer-events-auto' : 'shrink-0 pr-3'}`}
+        data-tauri-drag-region={over ? undefined : true}
+      >
         {announced}
-        <Rail label="Session">
+        <Rail label="Session" className={over ? 'hud over-pictures' : ''}>
           <button
             className="rail-btn"
             aria-label={waiting ? `Invite, ${waiting} waiting to join` : 'Invite'}
@@ -112,8 +121,8 @@ export function Sidebar({
             <MessageCircle size={18} />
             {count && <span className="absolute right-0 top-0.5 flex">{count}</span>}
           </button>
-          <Leave snapshot={snapshot} session={session} />
         </Rail>
+        <Leave snapshot={snapshot} session={session} className={over ? 'hud over-pictures' : ''} />
       </div>
     )
   }
@@ -135,7 +144,9 @@ export function Sidebar({
             { id: 'chat', label: 'Chat', extra: count },
           ]}
         />
-        <button className="p-2 cursor-pointer" aria-label="Close the sidebar" title="Close" onClick={() => setOpen(false)}>
+        {/* Over the call on a phone, so there's no other way to leave. */}
+        <Leave snapshot={snapshot} session={session} place="panel" className="sm:hidden" />
+        <button className="p-2 cursor-pointer" aria-label="Close the sidebar" title="Close" onClick={() => onOpen(false)}>
           <X size={18} />
         </button>
       </div>

@@ -37,13 +37,9 @@ export function UploadBanner({ snapshot }: { snapshot: Snapshot }) {
 export function SaveStatus({ snapshot }: { snapshot: Snapshot }) {
   const { saved, recording, recording_problems } = snapshot
   const problems = recording ? recording_problems : (saved?.problems ?? [])
-  return (
-    <div className="flex flex-col gap-1 text-sm text-left text-(--text)" aria-live="polite">
-      {problems.map((p) => (
-        <p key={p} className="text-red-500">
-          {p}
-        </p>
-      ))}
-    </div>
-  )
+  return problems.map((p) => (
+    <p key={p} className="text-sm text-left text-red-500">
+      {p}
+    </p>
+  ))
 }
