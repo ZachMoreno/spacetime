@@ -1,7 +1,7 @@
 import { Crown, MicOff } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Devices } from '../hooks/useDevices'
-import { clock, initials, isPlaying, loudness, ME, studio, unfinished, type Link, type Person, type Session, type Snapshot } from '../lib/studio'
+import { clock, initials, isPlaying, ME, studio, unfinished, type Link, type Person, type Session, type Snapshot } from '../lib/studio'
 import { Avatar } from './Avatar'
 import { DeviceControls, DeviceProblems } from './DeviceControls'
 import { Leave } from './Leave'
@@ -90,11 +90,10 @@ interface TileProps {
 
 function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, person, link, className = '' }: TileProps) {
   const away = person !== undefined && !person.connected
-  const talking = !muted && loudness(level) > 0.4
   const mic = person?.devices.find((d) => d.kind === 'audio')?.name
   return (
     <div
-      className={`tile tile-cell ${talking ? 'tile-talking' : ''} ${className}`}
+      className={`tile tile-cell ${className}`}
       style={{ viewTransitionName: `person-${id}` }}
     >
       {away ? (
@@ -195,7 +194,7 @@ export function Room({
   devices: Devices
   /** Takes the place of the call, which goes on in a row of avatars. */
   editor: ReactNode
-  /** The panels are open, so there's no rail to leave from. */
+  /** The panels are open, so there's no rail to leave below. */
   aside: boolean
 }) {
   const [busy, setBusy] = useState(false)

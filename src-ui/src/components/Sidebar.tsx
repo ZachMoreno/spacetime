@@ -86,7 +86,7 @@ export function Sidebar({
   if (!open) {
     return (
       <div
-        className={`flex flex-col justify-center ${over ? 'absolute right-6 inset-y-0 z-20 pointer-events-none *:pointer-events-auto' : 'shrink-0 pr-3'}`}
+        className={`flex flex-col items-center justify-center gap-2 ${over ? 'absolute right-6 inset-y-0 z-20 pointer-events-none *:pointer-events-auto' : 'shrink-0 pr-3'}`}
         data-tauri-drag-region={over ? undefined : true}
       >
         {announced}
@@ -121,8 +121,8 @@ export function Sidebar({
             <MessageCircle size={18} />
             {count && <span className="absolute right-0 top-0.5 flex">{count}</span>}
           </button>
-          <Leave snapshot={snapshot} session={session} />
         </Rail>
+        <Leave snapshot={snapshot} session={session} className={over ? 'hud over-pictures' : ''} />
       </div>
     )
   }

@@ -4,11 +4,12 @@ import { useDismiss } from '../hooks/useDismiss'
 import { studio, unfinished, type Session, type Snapshot } from '../lib/studio'
 
 /** Leaves the session. A host who'd lose guests' files by it is asked first. */
-export function Leave({ snapshot, session, below = false }: {
+export function Leave({ snapshot, session, below = false, className = '' }: {
   snapshot: Snapshot
   session: Session
-  /** In the row below everyone, rather than in the rail. */
+  /** In the row below everyone, rather than under the rail. */
   below?: boolean
+  className?: string
 }) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -39,9 +40,9 @@ export function Leave({ snapshot, session, below = false }: {
   }
   const name = hosting ? 'End session' : 'Leave'
   return (
-    <div ref={all} className="relative shrink-0">
+    <div ref={all} className={`relative shrink-0 ${className}`}>
       <button
-        className={below ? 'btn size-10 p-0! text-red-500!' : 'rail-btn text-red-500!'}
+        className={`btn p-0! rounded-full! text-red-500! ${below ? 'size-10' : 'size-[54px]'}`}
         aria-label={name}
         title={name}
         disabled={busy}

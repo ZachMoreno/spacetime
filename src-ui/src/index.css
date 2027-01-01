@@ -161,29 +161,22 @@ code {
     max-width: 100%;
   }
 
-  /* Pairs of buttons side by side, as one pill with no lines in it. */
+  /* Pairs of buttons side by side, as one pill with no lines in it. The pill is
+     drawn here, as buttons of their own would show a seam wherever they meet. */
   .joined {
     display: flex;
+    border-radius: var(--round);
+    background: var(--code-bg);
+    box-shadow: inset 0 0 0 1px var(--border);
 
-    > * > .btn:first-of-type { border-right: 0; }
-    > :not(:last-child) > .btn:last-of-type {
-      border-right: 0;
-      border-top-right-radius: 0;
-      border-bottom-right-radius: 0;
-    }
-    > :not(:first-child) > .btn:first-of-type {
-      border-left: 0;
-      border-top-left-radius: 0;
-      border-bottom-left-radius: 0;
-    }
-    /* One outline, whichever is pointed at or can't be used now. */
-    > * > .btn,
-    > * > .btn:hover:not(:disabled) { border-color: var(--border); }
-    > * > .btn:hover:not(:disabled) { color: var(--accent); }
-    > * > .btn:disabled {
-      opacity: 1;
+    > * > .btn {
+      border-color: transparent !important;
+      background: none !important;
+      backdrop-filter: none !important;
 
-      > svg { opacity: 0.45; }
+      &:hover:not(:disabled) { color: var(--accent); }
+      &:disabled { opacity: 1; }
+      &:disabled > svg { opacity: 0.45; }
     }
   }
 
@@ -218,17 +211,18 @@ code {
     color: var(--hud);
 
     &.rail,
+    .joined,
     .btn:not(.btn-rec, .btn-danger) {
       background: var(--hud-glass);
       backdrop-filter: blur(6px);
-      box-shadow: none;
     }
+    &.rail { box-shadow: none; }
     .btn-rec {
       background: #e8eef1;
       color: #0b1013;
     }
-    .btn-rec,
-    .btn-danger {
+    .controls > .btn-rec,
+    .controls > .btn-danger {
       font-family: var(--mono);
       font-size: 13px;
       letter-spacing: 0.06em;
@@ -595,8 +589,9 @@ code {
     }
   }
 
-  .tile-talking {
-    box-shadow: 0 0 0 3px #22c55e;
+  .mark { animation: mark-in 400ms ease-out; }
+  @keyframes mark-in {
+    from { opacity: 0; }
   }
 
   .avatar {
