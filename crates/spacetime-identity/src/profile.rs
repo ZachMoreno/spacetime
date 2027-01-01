@@ -5,13 +5,14 @@
 //! their devices. Friends' come straight from one of theirs, over the connection
 //! [`online`](crate::online) keeps, and are kept to look at while they're away.
 
-use crate::friends::Friends;
+use crate::friends::{Friend, Friends};
 use crate::identity::write_private;
 use crate::link::hash;
 use crate::list::{PersonId, now};
 use anyhow::{Context, Result, ensure};
 use data_encoding::{BASE64, HEXLOWER};
 use serde::{Deserialize, Serialize};
+use spacetime_wormhole::clean_name;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
@@ -34,6 +35,7 @@ const MAX_ABOUT: usize = 2000;
 const MAX_LINKS: usize = 20;
 const MAX_LABEL: usize = 80;
 const MAX_URL: usize = 2000;
+const MAX_TOP: usize = 8;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -42,6 +44,12 @@ pub enum Audience {
     Friends,
     /// Only the person's own devices.
     Me,
+}
+
+impl Audience {
+    fn is_usual(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +68,12 @@ pub struct Profile {
     pub links: Vec<Link>,
     /// As a `data:` URL, or empty.
     pub picture: String,
+    /// Friends, in the order they're shown. Never sent to any of them: what they
+    /// see of it is made of [`Place`]s.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub top: Vec<PersonId>,
+    #[serde(skip_serializing_if = "Audience::is_usual")]
+    pub top_shown_to: Audience,
     /// The HTML, or empty for the one that comes with the app.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub page: String,
@@ -91,6 +105,9 @@ impl Profile {
             });
             ensure!(web, "a link has to start with https://");
         }
+        ensure!(self.top.len() <= MAX_TOP, "a Top 8 has at most {MAX_TOP}");
+        let twice = (self.top.iter().enumerate()).any(|(i, p)| self.top[..i].contains(p));
+        ensure!(!twice, "someone is on your Top 8 twice");
         ensure!(self.page.len() <= MAX_PAGE, "the page can be at most 2 MB");
         self.check_picture()
     }
@@ -128,6 +145,47 @@ impl Profile {
     }
 }
 
+/// Someone on a Top 8, as its owner's friends hear of them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Place {
+    pub name: String,
+    /// Tells whoever knows them too that it's them, and nobody else anything.
+    pub who: String,
+}
+
+impl Place {
+    /// `person`, on the Top 8 of `owner`.
+    pub fn who(owner: PersonId, person: PersonId) -> String {
+        let (owner, person) = (owner.0.as_bytes(), person.0.as_bytes());
+        HEXLOWER.encode(&hash("spacetime 2027-01 top 8 v1", &[owner, person])[..16])
+    }
+
+    fn of(owner: PersonId, friend: &Friend) -> Self {
+        Self {
+            name: friend.named.shown(),
+            who: Self::who(owner, friend.person()),
+        }
+    }
+}
+
+/// Someone on a friend's Top 8, as an interface shows them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Topped {
+    pub name: String,
+    /// A `data:` URL, or empty for someone this person doesn't know.
+    pub picture: String,
+    /// If they're a friend of this person's too, with a page to see.
+    pub person: Option<String>,
+}
+
+/// A friend's page, as an interface shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Shown {
+    #[serde(flatten)]
+    pub profile: Profile,
+    pub top8: Vec<Topped>,
+}
+
 /// Which one of someone's profiles this is.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) struct Stamp {
@@ -149,14 +207,6 @@ pub(crate) struct Offered {
 pub(crate) struct Edition {
     pub stamp: Stamp,
     pub profile: Option<Profile>,
-}
-
-impl Edition {
-    /// Whether friends may have it.
-    pub fn is_shown(&self) -> bool {
-        let profile = self.profile.as_ref();
-        profile.is_some_and(|p| p.shown_to == Audience::Friends)
-    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -223,6 +273,31 @@ impl Mine {
             stamp: self.stamp.clone(),
             profile: Some(self.profile.clone()),
         }
+    }
+
+    /// What friends may have of it, if anything.
+    pub fn for_friends(&self) -> Option<Edition> {
+        let profile = Profile {
+            top: Vec::new(),
+            top_shown_to: Audience::default(),
+            ..self.profile.clone()
+        };
+        self.offer().shown.then_some(Edition {
+            stamp: self.stamp.clone(),
+            profile: Some(profile),
+        })
+    }
+
+    /// The Top 8 that friends may see: only those who still are, and have said
+    /// that they may be on it.
+    pub fn top(&self, friends: &Friends) -> Vec<Place> {
+        if !self.offer().shown || self.profile.top_shown_to != Audience::Friends {
+            return Vec::new();
+        }
+        let all = self.profile.top.iter().filter_map(|p| friends.get(*p));
+        all.filter(|f| f.listed.is_some_and(|l| l.yes))
+            .map(|f| Place::of(self.person, f))
+            .collect()
     }
 
     fn look(&self) -> Seen {
@@ -321,11 +396,20 @@ impl Mine {
     }
 }
 
+/// What a friend has shown.
+#[derive(Default, Serialize, Deserialize)]
+struct Heard {
+    /// The page that's kept, or that there is none to see, and since when.
+    page: Offered,
+    top: Vec<Place>,
+    /// Which page they had when they last said who is on it.
+    at: Stamp,
+}
+
 /// Friends' pages, as last seen.
 pub(crate) struct Theirs {
     dir: PathBuf,
-    /// Kept for those with nothing to see too, to know since when.
-    index: BTreeMap<PersonId, Offered>,
+    index: BTreeMap<PersonId, Heard>,
 }
 
 impl Theirs {
@@ -344,14 +428,51 @@ impl Theirs {
 
     /// Something that changes with what there is to see of `person`.
     pub fn version(&self, person: PersonId) -> Option<String> {
-        let offer = self.index.get(&person).filter(|o| o.shown)?;
-        Some(offer.stamp.hash.clone())
+        let heard = self.index.get(&person).filter(|h| h.page.shown)?;
+        let mut version = heard.page.stamp.hash.clone();
+        for place in &heard.top {
+            version += &format!(" {} {}", place.who, place.name);
+        }
+        Some(version)
+    }
+
+    /// Take in who is on `person`'s Top 8. Whether that changed anything.
+    pub fn hear(&mut self, person: PersonId, offer: &Offered, top: &[Place]) -> Result<bool> {
+        // Another of their devices may not know of their latest.
+        if self.index.get(&person).is_some_and(|h| h.at > offer.stamp) {
+            return Ok(false);
+        }
+        let sound = |p: &&Place| p.who.len() <= 64;
+        let top = top.iter().filter(sound).take(MAX_TOP);
+        let top = top.map(|p| Place {
+            name: clean_name(&p.name),
+            who: p.who.clone(),
+        });
+        let top: Vec<_> = top.collect();
+        let known = self.index.get(&person);
+        let (now, at) = known.map_or((&[][..], None), |h| (&h.top, Some(&h.at)));
+        let changed = now != top;
+        if changed || at.is_some_and(|at| *at != offer.stamp) {
+            let heard = self.index.entry(person).or_default();
+            (heard.top, heard.at) = (top, offer.stamp.clone());
+            self.save()?;
+        }
+        Ok(changed)
+    }
+
+    pub fn top(&self, person: PersonId) -> &[Place] {
+        self.index.get(&person).map_or(&[], |h| &h.top)
+    }
+
+    /// Only the picture on someone's page, or nothing.
+    pub fn picture(&self, person: PersonId) -> String {
+        self.get(person).map(|p| p.picture).unwrap_or_default()
     }
 
     /// Whether to ask for what `person` offers.
     pub fn wants(&self, person: PersonId, offer: &Offered) -> bool {
         let known = self.index.get(&person);
-        known.is_none_or(|k| offer.stamp > k.stamp) && *offer != Offered::default()
+        known.is_none_or(|k| offer.stamp > k.page.stamp) && *offer != Offered::default()
     }
 
     pub fn get(&self, person: PersonId) -> Result<Profile> {
@@ -377,7 +498,7 @@ impl Theirs {
             }
             None => remove(&self.path(person))?,
         }
-        self.index.insert(person, offer);
+        self.index.entry(person).or_default().page = offer;
         self.save()
     }
 
@@ -554,6 +675,9 @@ mod tests {
         assert!(!ok(&|p| p.page = " ".repeat(MAX_PAGE + 1)));
         assert!(!ok(&|p| p.status = "é".repeat(MAX_STATUS + 1)));
         assert!(ok(&|p| p.status = "é".repeat(MAX_STATUS)));
+        let (ana, ben) = (person(), person());
+        assert!(ok(&|p| p.top = vec![ana, ben]) && !ok(&|p| p.top = vec![ana, ben, ana]));
+        assert!(!ok(&|p| p.top = (0..9).map(|_| person()).collect()));
     }
 
     #[test]
@@ -582,6 +706,22 @@ mod tests {
         assert_eq!(theirs.version(ana), None);
 
         theirs.keep(ana, copy(4, Some(says("back")))).unwrap();
+        // Nobody can make a Top 8 of more, or of what isn't a name.
+        let offer = |at| Offered {
+            stamp: copy(at, None).stamp,
+            shown: true,
+        };
+        let place = |name: &str| Place {
+            name: name.into(),
+            who: "x".into(),
+        };
+        let many = vec![place(&"é\n".repeat(500)); 20];
+        assert!(theirs.hear(ana, &offer(4), &many).unwrap());
+        assert!(!theirs.hear(ana, &offer(4), &many).unwrap());
+        assert!(!theirs.hear(ana, &offer(3), &[]).unwrap());
+        let kept = Theirs::open(dir.path());
+        assert_eq!(kept.top(ana), vec![place(&"é".repeat(64)); MAX_TOP]);
+        assert_ne!(kept.version(ana), Some("4".into()));
         let nobody = Friends::load(dir.path(), person()).unwrap();
         theirs.only(&nobody).unwrap();
         assert!(!theirs.path(ana).exists());

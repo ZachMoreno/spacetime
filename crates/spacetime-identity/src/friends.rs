@@ -38,6 +38,21 @@ impl Named {
     }
 }
 
+/// Whether someone may be on their friends' Top 8s, where those friends' friends
+/// see their name, and when they decided that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub(crate) struct Listed {
+    // First, so that the latest is the greatest.
+    at: u64,
+    pub yes: bool,
+}
+
+impl Default for Listed {
+    fn default() -> Self {
+        Self { at: 0, yes: true }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Friend {
     pub named: Named,
@@ -45,6 +60,9 @@ pub(crate) struct Friend {
     pub list: DeviceList,
     /// How to ring those that aren't open.
     pub wakes: Wakes,
+    /// `None` until a version that can ask them has said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listed: Option<Listed>,
     /// When they were added or removed, whichever was last.
     at: u64,
     /// Kept, so that a device that missed it doesn't bring them back.
@@ -57,6 +75,7 @@ impl Friend {
             named,
             list,
             wakes: Wakes::new(),
+            listed: None,
             at: now(),
             gone: false,
         }
@@ -71,6 +90,7 @@ impl Friend {
         let list = &self.list;
         wake::merge(&mut self.wakes, &other.wakes, |id| list.contains(id));
         self.named = self.named.clone().max(other.named.clone());
+        self.listed = self.listed.max(other.listed);
         (self.at, self.gone) = (self.at, self.gone).max((other.at, other.gone));
         Ok(())
     }
@@ -82,6 +102,8 @@ pub(crate) struct Friends {
     /// Whose these are.
     person: PersonId,
     pub me: Named,
+    #[serde(default)]
+    pub listed: Listed,
     /// How friends can ring our own.
     pub wakes: Wakes,
     /// By person, and including those that are gone.
@@ -99,6 +121,7 @@ impl Friends {
             version: VERSION,
             person,
             me: Named::default(),
+            listed: Listed::default(),
             wakes: Wakes::new(),
             all: Vec::new(),
         };
@@ -176,6 +199,7 @@ impl Friends {
             "those are someone else's friends"
         );
         self.me = self.me.clone().max(other.me.clone());
+        self.listed = self.listed.max(other.listed);
         wake::merge(&mut self.wakes, &other.wakes, |_| true);
         for theirs in &other.all {
             if theirs.person() == self.person {
@@ -191,6 +215,21 @@ impl Friends {
             }
         }
         Ok(())
+    }
+
+    /// Whether this person may be on their friends' Top 8s.
+    pub fn set_listed(&mut self, yes: bool) {
+        if self.listed.yes != yes {
+            let at = now().max(self.listed.at.saturating_add(1));
+            self.listed = Listed { at, yes };
+        }
+    }
+
+    /// What `person` says about being on ours.
+    pub fn heard_listed(&mut self, person: PersonId, listed: Option<Listed>) {
+        if let Some(friend) = self.all.iter_mut().find(|f| f.person() == person) {
+            friend.listed = friend.listed.max(listed);
+        }
     }
 
     /// Take in what a friend says of themself, on a device that has shown it is
@@ -253,12 +292,17 @@ mod tests {
         phone.add(ben.clone()).unwrap();
         laptop.remove(ana.person()).unwrap();
         laptop.me = Named::new("Zach");
+        laptop.set_listed(false);
+        phone.heard_listed(ben.person(), Some(Listed { at: 2, yes: false }));
+        phone.heard_listed(ben.person(), Some(Listed { at: 1, yes: true }));
+        phone.heard_listed(ben.person(), None);
         let (mut a, mut b) = (laptop.clone(), phone.clone());
         a.merge(&phone).unwrap();
         b.merge(&laptop).unwrap();
         assert_eq!(a, b);
         assert_eq!(names(&a), ["Ben"]);
         assert_eq!(a.me.shown(), "Zach");
+        assert!(!b.listed.yes && !a.get(ben.person()).unwrap().listed.unwrap().yes);
 
         // And friends again, after all.
         b.add(ana).unwrap();

@@ -23,7 +23,18 @@
   h1, .about, .links a { overflow-wrap: anywhere; }
   .links ul { list-style: none; padding: 0; margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px 20px; }
   .links a { color: var(--glow); text-underline-offset: 4px; }
+  .presets { margin-top: 34px; }
+  .presets:not(:has(ol)) { display: none; }
+  h2 { font: 700 20px/1 Bricolage; color: var(--dim); }
+  .presets ol { counter-reset: n; list-style: none; padding: 0; margin-top: 12px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+  .presets li { counter-increment: n; }
+  .presets a { display: block; height: 100%; padding: 8px 8px 9px; text-align: center; text-decoration: none; font-size: 13px; border-radius: 9px; background: linear-gradient(#efe2c8, #cdbb98); color: #2b2214; box-shadow: 0 4px #7d6d4e, 0 8px 12px #0008; transition: transform .1s, box-shadow .1s; }
+  .presets [role=link]:is(:hover, :focus-visible) { transform: translateY(3px); box-shadow: 0 1px #7d6d4e, 0 2px 4px #0008; outline: 2px solid var(--glow); }
+  .presets a::before { content: counter(n); font: 800 22px/1 Bricolage; font-stretch: 75%; display: block; margin-bottom: 6px; }
+  .presets img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; display: block; filter: grayscale(1) sepia(.5) contrast(1.05); }
+  .presets span { display: block; margin-top: 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 640px) {
+    .presets ol { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 8px; }
     .set { grid-template-columns: minmax(0, 1fr); } .me { width: 170px; }
     .marks :nth-child(even) { display: none; }
   }
@@ -43,5 +54,6 @@
       <nav class="links">{{links}}</nav>
     </div>
   </div>
+  <section class="presets"><h2>Top 8, on preset</h2>{{top8}}</section>
 </main>
 </html>

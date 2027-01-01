@@ -7,9 +7,9 @@
 //! each other's network address by it.
 
 use crate::account::{Account, Answer, CallState, Calling, Known};
-use crate::friends::Named;
+use crate::friends::{Listed, Named};
 use crate::list::{DeviceId, DeviceList, PersonId};
-use crate::profile::{Edition, Offered};
+use crate::profile::{Edition, Offered, Place};
 use crate::sync::{AGAIN, EXCHANGE, address, read, write};
 use crate::wake::Wakes;
 use anyhow::{Context, Result, bail};
@@ -35,6 +35,13 @@ pub(crate) struct Card {
     /// Their page. Versions without any don't say.
     #[serde(default)]
     pub page: Option<Offered>,
+    /// Whether they may be on our Top 8. Versions that can't ask don't say.
+    #[serde(default)]
+    pub listed: Option<Listed>,
+    /// Theirs, which isn't in the page as it changes by itself, such as when
+    /// someone on it would rather not be.
+    #[serde(default)]
+    pub top: Vec<Place>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -186,7 +193,7 @@ async fn answer_for_page<T>(account: &Account, conn: &Connection, person: Person
             let friend = k.friends.get(person);
             k.page.shown && friend.is_some_and(|f| f.list.contains(conn.remote_id()))
         });
-        let Some(page) = account.page_to_send().filter(|p| shown && p.is_shown()) else {
+        let Some(page) = account.page_to_show().filter(|_| shown) else {
             continue;
         };
         let sent = async {
@@ -255,10 +262,12 @@ async fn greet(conn: &Connection, known: Option<Known>, said: &mut Option<Card>)
     let mut wakes = known.friends.wakes;
     wakes.retain(|id, _| on_list(id));
     let now = Card {
+        listed: Some(known.friends.listed),
         named: known.friends.me,
         list: known.list,
         wakes,
         page: Some(known.page),
+        top: known.top,
     };
     if said.as_ref() != Some(&now) {
         say(conn, &Message::Greeting(Box::new(now.clone()))).await?;

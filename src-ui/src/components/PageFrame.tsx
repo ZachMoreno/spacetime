@@ -1,6 +1,6 @@
 import { ExternalLink } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { GOES, pages, render, RULES, type Page } from '../lib/page'
+import { GOES, pages, render, RULES, TO_FRIEND, type Page, type Topped } from '../lib/page'
 import { useTry } from '../hooks/useTry'
 
 /**
@@ -8,10 +8,13 @@ import { useTry } from '../hooks/useTry'
  * rules that stop scripts: with the sandbox doing it, Safari's engine doesn't let
  * us see which link was pressed either.
  */
-export function PageFrame({ html, name, page, onEscape }: {
+export function PageFrame({ html, name, page, top, onFriend, onEscape }: {
   html: string
   name: string
   page: Page
+  top: Topped[]
+  /** Someone on the Top 8 was pressed, who has a page too. */
+  onFriend?: (person: string) => void
   /** Pressed while the page has the keyboard. */
   onEscape?: () => void
 }) {
@@ -20,19 +23,19 @@ export function PageFrame({ html, name, page, onEscape }: {
   const [ready, setReady] = useState(false)
   const [leaving, setLeaving] = useState<string | null>(null)
   const { busy, problem, attempt } = useTry()
-  const escape = useRef(onEscape)
+  const latest = useRef({ top, onFriend, onEscape })
   useEffect(() => {
-    escape.current = onEscape
+    latest.current = { top, onFriend, onEscape }
   })
 
   useEffect(() => {
     const inside = frame.current?.contentDocument
     if (!ready || !inside) return
     const at = inside.scrollingElement?.scrollTop ?? 0
-    const made = render(html, name, page)
+    const made = render(html, name, page, top)
     inside.replaceChild(inside.importNode(made.documentElement, true), inside.documentElement)
     inside.scrollingElement?.scrollTo(0, at)
-  }, [ready, html, name, page])
+  }, [ready, html, name, page, top])
 
   const listen = () => {
     const inside = frame.current?.contentDocument
@@ -43,6 +46,12 @@ export function PageFrame({ html, name, page, onEscape }: {
       e.preventDefault()
       const goes = link.getAttribute(GOES)!
       if (!goes.startsWith('#')) return setLeaving(goes)
+      if (goes.startsWith(TO_FRIEND)) {
+        const { top, onFriend } = latest.current
+        const person = top[Number(goes.slice(TO_FRIEND.length))]?.person
+        if (person) onFriend?.(person)
+        return
+      }
       const id = goes.slice(1)
       if (id) inside.getElementById(id)?.scrollIntoView()
       else inside.scrollingElement?.scrollTo(0, 0)
@@ -50,7 +59,7 @@ export function PageFrame({ html, name, page, onEscape }: {
     inside.addEventListener('click', follow)
     inside.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') follow(e)
-      if (e.key === 'Escape') escape.current?.()
+      if (e.key === 'Escape') latest.current.onEscape?.()
     })
     setReady(true)
   }

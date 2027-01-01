@@ -78,7 +78,7 @@ export function Online({ friend }: { friend: Friend }) {
   )
 }
 
-function FriendRow({ friend, name, trier }: { friend: Friend; name: string; trier: Trier }) {
+function FriendRow({ friend, friends, name, trier }: { friend: Friend; friends: Friend[]; name: string; trier: Trier }) {
   const [asking, setAsking] = useState(false)
   const [looking, setLooking] = useState(false)
   return (
@@ -110,7 +110,7 @@ function FriendRow({ friend, name, trier }: { friend: Friend; name: string; trie
           </>
         )}
       </div>
-      {looking && <FriendsPage friend={friend} onClose={() => setLooking(false)} />}
+      {looking && <FriendsPage friend={friend} friends={friends} onClose={() => setLooking(false)} />}
       {asking && (
         <div role="alertdialog" aria-label={`Remove ${friend.name}`} className="flex flex-col gap-2">
           <p className="text-sm">
@@ -185,7 +185,7 @@ export function Friends({ view, name, cameraOn, onDevices, onPage, onClose }: {
       <Step key="friends" title="Friends">
         {friends.length > 0 ? (
           <ul className="divide-y divide-(--border) border-y border-(--border)">
-            {friends.map((f) => <FriendRow key={f.person} friend={f} name={name} trier={trier} />)}
+            {friends.map((f) => <FriendRow friends={view.friends} key={f.person} friend={f} name={name} trier={trier} />)}
           </ul>
         ) : (
           <p className="text-sm">

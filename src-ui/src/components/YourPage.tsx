@@ -1,9 +1,11 @@
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTry } from '../hooks/useTry'
-import { htmlOf, pageOf, pages, pictureFrom, STARTS, webAddress, type Link, type Page } from '../lib/page'
+import type { Account } from '../lib/account'
+import { htmlOf, pageOf, pages, pictureFrom, STARTS, webAddress, type Link, type Page, type Topped } from '../lib/page'
 import { sentence } from '../lib/steps'
 import { PageFrame } from './PageFrame'
+import { TopEight } from './TopEight'
 
 const PHONE = /iPhone|iPad|Android/.test(navigator.userAgent)
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b)
@@ -14,6 +16,8 @@ const tidy = (p: Page): Page => ({
   about: p.about,
   links: p.links.map(({ label, url }) => ({ label, url })),
   picture: p.picture,
+  ...(p.top?.length && { top: p.top }),
+  ...(p.top_shown_to === 'me' && { top_shown_to: p.top_shown_to }),
   ...(p.page && { page: p.page }),
 })
 
@@ -26,14 +30,15 @@ function whole(link: Link): Link {
 const written = ({ label, url }: Link) => label.trim() !== '' || url.trim() !== ''
 
 /** Your own page, and everything on it, beside how friends see it. */
-export function YourPage({ version, name, onClose }: {
-  /** Changes whenever the page does, on this device or another. */
-  version: string
+export function YourPage({ account, name, onClose }: {
+  account: Account
   name: string
   onClose: () => void
 }) {
   const [saved, setSaved] = useState<Page | null>(null)
   const [draft, setDraft] = useState<Page | null>(null)
+  /** Whether they may be on friends' Top 8s, once that's saved. */
+  const [listing, setListing] = useState<boolean | null>(null)
   const [asCode, setAsCode] = useState(false)
   /** A starting point that would replace HTML of their own. */
   const [replacing, setReplacing] = useState<string | null>(null)
@@ -42,7 +47,9 @@ export function YourPage({ version, name, onClose }: {
   const { busy, problem, attempt } = useTry()
   const file = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  const changed = saved !== null && draft !== null && !same(saved, draft)
+  const { page: version, friends } = account
+  const listed = listing ?? account.listed
+  const changed = saved !== null && draft !== null && (!same(saved, draft) || listed !== account.listed)
   const latest = useRef({ saved, draft })
   useEffect(() => {
     latest.current = { saved, draft }
@@ -73,11 +80,30 @@ export function YourPage({ version, name, onClose }: {
     return () => clearInterval(often)
   }, [])
 
+  // By who they are and which page they have, as those are what it's on.
+  const wanted = (draft?.top ?? []).flatMap((id) => friends.find((f) => f.person === id && f.listed) ?? [])
+  const names = JSON.stringify(wanted.map((f) => [f.person, f.name, f.page]))
+  const [faces, setFaces] = useState<Record<string, string>>({})
+  useEffect(() => {
+    let stopped = false
+    for (const [person, , page] of JSON.parse(names) as [string, string, string | null][]) {
+      if (page) pages.of(person).then(({ picture }) => !stopped && setFaces((f) => ({ ...f, [person]: picture })), () => {})
+    }
+    return () => {
+      stopped = true
+    }
+  }, [names])
+  const hidden = draft?.top_shown_to === 'me'
+  const top = useMemo<Topped[]>(
+    () => (hidden ? [] : (JSON.parse(names) as [string, string][]).map(([id, name]) => ({ name, picture: faces[id] ?? '', person: null }))),
+    [names, faces, hidden],
+  )
+
   const html = draft ? htmlOf(draft) : ''
   const shown = name.trim() || 'Your name'
   const preview = useMemo(
-    () => draft && <PageFrame html={html} name={shown} page={{ ...draft, links: draft.links.map(whole) }} />,
-    [draft, html, shown],
+    () => draft && <PageFrame html={html} name={shown} page={{ ...draft, links: draft.links.map(whole) }} top={top} />,
+    [draft, html, shown, top],
   )
   if (!draft) return (
     <main className="flex-1 min-h-0 p-3 flex flex-col items-start gap-3 text-left">
@@ -100,7 +126,10 @@ export function YourPage({ version, name, onClose }: {
     const links = page.links.filter(written).map(whole)
     const wrong = links.find((l) => !webAddress(l.url))
     if (wrong) throw `“${wrong.url || wrong.label}” needs a web address, such as https://example.com`
-    const now = tidy({ ...page, links })
+    // Whoever isn't a friend any more would take up a place that can't be seen.
+    const top = page.top?.filter((id) => friends.some((f) => f.person === id))
+    const now = tidy({ ...page, links, top })
+    if (listed !== account.listed) await pages.setListed(listed)
     await pages.save(now)
     setSaved(now)
     setDraft(now)
@@ -192,6 +221,15 @@ export function YourPage({ version, name, onClose }: {
           )}
         </fieldset>
 
+        <TopEight
+          friends={friends}
+          top={draft.top ?? []}
+          onTop={(top) => edit({ top: top.length ? top : undefined })}
+          hidden={hidden}
+          onHidden={(hidden) => edit({ top_shown_to: hidden ? 'me' : undefined })}
+          missing={!html.includes('{{top8}}')}
+        />
+
         <fieldset className="flex flex-col gap-2">
           <legend className="text-xs mb-1">Look</legend>
           <div className="flex gap-2">
@@ -229,7 +267,7 @@ export function YourPage({ version, name, onClose }: {
                 onChange={(e) => setHtml(e.target.value)}
               />
               <p className="text-xs">
-                HTML and CSS, without scripts. {'{{name}}'}, {'{{picture}}'}, {'{{status}}'}, {'{{about}}'} and {'{{links}}'} are
+                HTML and CSS, without scripts. {'{{name}}'}, {'{{picture}}'}, {'{{status}}'}, {'{{about}}'}, {'{{links}}'} and {'{{top8}}'} are
                 filled in. Put pictures inside the file as data: addresses, as pages can’t load anything.
               </p>
               {!PHONE && (
@@ -257,8 +295,19 @@ export function YourPage({ version, name, onClose }: {
             onChange={(e) => edit({ shown_to: e.target.checked ? 'friends' : 'me' })}
           />
           <span className="flex flex-col">
-            <span className="font-medium text-(--text-h)">Show it to my friends</span>
+            <span className="font-medium text-(--text-h)">Show my page to friends</span>
             <span className="text-xs">It goes straight from your devices to theirs. Nobody else can see it.</span>
+          </span>
+        </label>
+
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-1 accent-(--accent)" checked={listed} onChange={(e) => {
+            setListing(e.target.checked)
+            setClosing(false)
+          }} />
+          <span className="flex flex-col">
+            <span className="font-medium text-(--text-h)">Let friends put me in their Top 8</span>
+            <span className="text-xs">Their friends see your name, and only your own friends see your picture.</span>
           </span>
         </label>
 

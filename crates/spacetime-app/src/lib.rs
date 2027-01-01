@@ -592,6 +592,7 @@ pub fn run() {
         pages::save_page,
         pages::refresh_page,
         pages::friends_page,
+        pages::set_listed,
         pages::show_page_files,
         pages::open_link,
         call_friend,
