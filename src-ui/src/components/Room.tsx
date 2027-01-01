@@ -44,7 +44,7 @@ function OwnName({ name }: { name: string }) {
   if (draft === null) {
     return (
       <button
-        className="truncate max-w-48 cursor-pointer uppercase"
+        className="truncate max-w-48 cursor-pointer"
         aria-label="Change your name"
         title="Change your name"
         onClick={() => setDraft(name)}
@@ -111,11 +111,10 @@ function Tile({ id, name, level, muted, cameraOn, recording, timed, mirrored, pe
           Reconnecting…
         </div>
       )}
-      <div className="hud-frame" aria-hidden />
       {/* At the top, as the controls are over the bottom and the right. */}
-      <div className="hud absolute left-4 top-4 max-w-[calc(100%-32px)] flex flex-wrap gap-1.5">
+      <div className="hud absolute left-3 top-3 max-w-[calc(100%-24px)] flex flex-wrap gap-1.5">
         <div className="hud-tag" title={mic}>
-          <span className="min-w-0 uppercase">
+          <span className="min-w-0 font-sans text-sm tracking-normal">
             {muted && <MicOff size={13} className="shrink-0 text-red-400" aria-label="Muted" />}
             {person?.is_host && <Crown size={13} className="shrink-0" aria-label="Host" />}
             {person ? <span className="truncate max-w-48">{name}</span> : <OwnName name={name} />}

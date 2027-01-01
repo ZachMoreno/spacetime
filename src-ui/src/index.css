@@ -212,24 +212,6 @@ code {
     }
   }
 
-  /* Brackets at the corners of a picture. */
-  .hud-frame {
-    --b: rgb(223 233 238 / 0.75);
-    position: absolute;
-    inset: 8px;
-    pointer-events: none;
-    background:
-      linear-gradient(var(--b) 0 0) 0 0 / 18px 1px,
-      linear-gradient(var(--b) 0 0) 0 0 / 1px 18px,
-      linear-gradient(var(--b) 0 0) 100% 0 / 18px 1px,
-      linear-gradient(var(--b) 0 0) 100% 0 / 1px 18px,
-      linear-gradient(var(--b) 0 0) 0 100% / 18px 1px,
-      linear-gradient(var(--b) 0 0) 0 100% / 1px 18px,
-      linear-gradient(var(--b) 0 0) 100% 100% / 18px 1px,
-      linear-gradient(var(--b) 0 0) 100% 100% / 1px 18px;
-    background-repeat: no-repeat;
-  }
-
   /* Who it is, and how well they come through. */
   .hud-tag {
     display: flex;
