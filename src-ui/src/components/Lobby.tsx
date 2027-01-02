@@ -151,7 +151,11 @@ export function Lobby({ snapshot, account, updates, waiting, devices, onReopened
           <div className="flex gap-2">
             <button type="button" className="btn flex-1" disabled={!account} onClick={() => setPanel('friends')}>
               Friends
-              {online > 0 && <span className="font-normal tabular-nums text-(--text)">{online} online</span>}
+              {account && account.asks.length > 0 ? (
+                <span className="font-normal tabular-nums text-(--accent)">
+                  {account.asks.length} {account.asks.length === 1 ? 'request' : 'requests'}
+                </span>
+              ) : online > 0 && <span className="font-normal tabular-nums text-(--text)">{online} online</span>}
             </button>
             <button type="button" className="btn flex-1" disabled={!account} onClick={() => setPanel('devices')}>
               Your devices

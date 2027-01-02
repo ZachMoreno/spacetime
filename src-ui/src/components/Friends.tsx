@@ -3,6 +3,7 @@ import { account, type Account, type Friend, type Linking } from '../lib/account
 import { useTry, type Trier } from '../hooks/useTry'
 import { Close, sentence } from '../lib/steps'
 import { FriendsPage } from './FriendsPage'
+import { Asks, AskByHandle, YourHandle } from './Handles'
 import { CodeToShow, Finder, Step } from './Steps'
 
 /** The two of them, from finding each other to being friends. */
@@ -114,7 +115,7 @@ function FriendRow({ friend, friends, name, trier }: { friend: Friend; friends: 
       {asking && (
         <div role="alertdialog" aria-label={`Remove ${friend.name}`} className="flex flex-col gap-2">
           <p className="text-sm">
-            They aren’t told, but they’ll see you as offline and can’t call you. To be friends again you’d need a new code.
+            They aren’t told, but they’ll see you as offline and can’t call you. To be friends again, one of you has to ask.
           </p>
           <div className="flex gap-2">
             <button type="button" autoFocus className="btn flex-1" onClick={() => setAsking(false)}>Keep</button>
@@ -145,6 +146,7 @@ export function Friends({ view, name, cameraOn, onDevices, onPage, onClose }: {
   onClose: () => void
 }) {
   const [finding, setFinding] = useState(false)
+  const [page, setPage] = useState<'ask' | 'handle' | null>(null)
   const trier = useTry()
   const { person, current, friends, linking, problem } = view
   // Nothing goes on out of sight.
@@ -170,6 +172,8 @@ export function Friends({ view, name, cameraOn, onDevices, onPage, onClose }: {
       </Step>
     )
     if (linking) return <AddingSteps linking={linking} onDone={done} />
+    if (page === 'ask') return <AskByHandle name={name} onBack={() => setPage(null)} />
+    if (page === 'handle') return <YourHandle handle={view.handle} name={name} onBack={() => setPage(null)} />
     if (finding) return (
       <Finder
         title="Enter a friend’s code"
@@ -183,14 +187,15 @@ export function Friends({ view, name, cameraOn, onDevices, onPage, onClose }: {
     )
     return (
       <Step key="friends" title="Friends">
+        <Asks view={view} name={name} trier={trier} />
         {friends.length > 0 ? (
           <ul className="divide-y divide-(--border) border-y border-(--border)">
             {friends.map((f) => <FriendRow friends={view.friends} key={f.person} friend={f} name={name} trier={trier} />)}
           </ul>
         ) : (
           <p className="text-sm">
-            See when your friends have Spacetime open, and call them without sending an invite code. To add one, you both need it
-            open.
+            See when your friends have Spacetime open, and call them without sending an invite code. Add one with a
+            code while you both have it open, or by their handle at any time.
           </p>
         )}
         {trier.problem}
@@ -206,7 +211,15 @@ export function Friends({ view, name, cameraOn, onDevices, onPage, onClose }: {
         <button type="button" className="btn" disabled={!name.trim()} onClick={() => setFinding(true)}>
           Enter a friend’s code
         </button>
-        <button type="button" className="btn" onClick={onPage}>Your page</button>
+        <button type="button" className="btn" disabled={!name.trim()} onClick={() => setPage('ask')}>
+          Ask by handle
+        </button>
+        <div className="flex gap-2">
+          <button type="button" className="btn flex-1 min-w-0" onClick={onPage}>Your page</button>
+          <button type="button" className="btn flex-1 min-w-0" disabled={!view.handle && !name.trim()} onClick={() => setPage('handle')}>
+            <span className="truncate">{view.handle ? `@${view.handle.name}` : 'Get a handle'}</span>
+          </button>
+        </div>
       </Step>
     )
   }

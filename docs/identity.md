@@ -86,32 +86,47 @@ Recordings stay on the device that made them.
 
 ## Handles
 
-The directory is a Firebase project: one record per handle in Firestore, reached
-only through a Cloud Function. The app needs no Firebase login or SDK. A record is
-the handle, your permanent id, your signed device list and your signature. The
-directory has no key, so it can't forge one.
+Built. They're under Friends. The directory is a Firebase project: one record per
+handle in Firestore, reached only through a Cloud Function (`relay/directory.js`).
+The app needs no Firebase login or SDK, and Settings can point it at another one.
+
+A record isn't about you, as far as the directory can tell. It has the handle and two
+public keys made for it alone, whose other halves are on all your devices: one proves
+that it's yours, and requests are sealed to the other. It also has a code made from a
+key that your recovery words make, which is how they bring it back. When you remove a
+device, the rest make new keys, so the removed one can't collect anything.
 
 **Nobody can test which handles exist.** There is no lookup. All you can do with
 someone's handle is send a friend request to it:
 
-1. You enter `@zach`. The app always says the same thing: "If that's someone's
-   handle, they'll get your request." The function answers alike, and takes as
-   long, whether or not the handle exists.
-2. The request waits in the directory, sealed so only Zach's devices can read it.
-   It is deleted once collected, or after 30 days.
-3. Only if Zach accepts do you get their id and devices. If they decline or ignore
-   it, you hear nothing, which is also what you'd hear if there were no Zach.
+1. You enter `@zach`. The app always says the same thing: "If @zach is someone's
+   handle, they'll get your request." The function answers alike, having done the same
+   work, whether or not the handle exists.
+2. The function seals the request so only Zach's devices can read it, and keeps it
+   until they collect it, or for 30 days. They look every quarter of an hour, and
+   whenever Friends is opened.
+3. Only if Zach accepts do you get their id and devices, sealed so only you can read
+   them. If they decline or ignore it, you hear nothing, which is also what you'd hear
+   if there were no Zach.
 
 **What can't be hidden:** claiming a handle has to say when it is taken. So
-claiming is made a poor way to test: one handle per identity, a few attempts a day
-per network address, and the same "not available" for taken, reserved and blocked
-names. Someone patient can still learn about a handful.
+claiming is made a poor way to test: one handle per identity (which the app sees to),
+five attempts a day per network address, and the same "not available" for names that
+are taken, reserved, or were given up in the last 30 days. Someone patient can still learn about a handful.
 
-Requests are limited per sender and per network address, and can be blocked.
+**Passing for someone else.** `@pau1` can't be had while there's a `@paul`: names that
+look alike count as one. Names that sound like us or like someone in charge are
+reserved. Anyone can still call themself anything, so the app says to be sure it's
+them, and a code remains the way to be certain.
+
+Requests are limited to 20 a day per network address and 30 waiting per handle, and
+whoever sends one can be blocked, which they aren't told.
 Friends can also skip handles altogether, with a QR code or link you give them.
 
-The function does see who asks whom at the moment a request is sent. It shouldn't
-log it. Google sees the network address of whoever claims or asks.
+The function does see who asks whom at the moment a request is sent. It doesn't keep
+or log it. For its limits it keeps a code made from the network address, with a secret
+that changes daily. Whoever runs the directory could hand a handle to someone else, or
+read requests as they arrive, so it has to be trusted that far. Google sees the network address of whoever claims or asks.
 
 ## Your profile is a page
 
@@ -153,9 +168,9 @@ never stored in the directory.
 
 | Setting | Who sees it |
 | --- | --- |
-| Only me | Nobody else. Friends see your name and handle. |
+| Only me | Nobody else. Friends see your name. |
 | Friends (to begin with) | People you've approved. |
-| Friends and people I ask (with handles) | Also whoever you send a friend request to, so they know who's asking. |
+| Friends and people I ask (not built) | Also whoever you send a friend request to, so they know who's asking. |
 
 Your Top 8 has its own switch: friends, or only me. It begins as friends. Online status
 will have one too.
@@ -177,10 +192,14 @@ next time they hear from you, but that can't take back what a friend has seen.
 
 ## Recovering with only the twelve words
 
-You get back your id and handle, but not your friends list, which lived on the
-lost devices. Friends can find your new device again, by asking the directory for
-the latest device list of your permanent id. That id can't be guessed, and only
-friends have it. Without a handle, friends have to be added again.
+You get back your id and handle, but not your friends list, which lived on the lost
+devices. Friends have to be added again, for which your handle helps: they can ask by
+it, or you by theirs. An identity made before there were handles can have one, but its
+words can't bring it back.
+
+Friends' apps could find your new device by themselves, by asking the directory for the
+latest device list of your permanent id. That isn't built, as the directory would have
+to be told who everyone is.
 
 ## To check before building
 

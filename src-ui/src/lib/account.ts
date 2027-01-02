@@ -35,6 +35,19 @@ export interface Ring {
   name: string
 }
 
+export interface Handle {
+  name: string
+  /** The directory no longer takes this device's word for it. */
+  lost: boolean
+  recoverable: boolean
+}
+
+/** Someone who asked to be friends by our handle. */
+export interface Ask {
+  id: string
+  name: string
+}
+
 export interface Code {
   code: string
   qr: { size: number; path: string }
@@ -66,6 +79,10 @@ export interface Account {
   page: string
   /** May be on friends' Top 8s. */
   listed: boolean
+  handle: Handle | null
+  asks: Ask[]
+  /** Handles we asked. There may be nobody there. */
+  asked: string[]
   calling: Calling | null
   ringing: Ring[]
 }
@@ -74,7 +91,9 @@ export const account = {
   view: () => invoke<Account>('account'),
   /** For someone new, who isn't anyone until `become`. */
   newWords: () => invoke<string[]>('new_words'),
-  become: (words: string, device: string) => invoke<void>('become_person', { words, device }),
+  become: (words: string, device: string) => invoke<void>('become_person', { words, device, new: true }),
+  /** With words from before, and whatever was theirs. */
+  recover: (words: string, device: string) => invoke<void>('become_person', { words, device, new: false }),
   remove: (id: string) => invoke<void>('remove_device', { id }),
   /** For another device to link this one. */
   showCode: (device: string) => invoke<void>('show_link_code', { device }),
@@ -88,6 +107,16 @@ export const account = {
   showFriendCode: (name: string) => invoke<void>('show_friend_code', { name }),
   addFriend: (code: string, name: string) => invoke<void>('add_friend', { code, name }),
   removeFriend: (person: string) => invoke<void>('remove_friend', { person }),
+  /** For friends who will know us as `name`. */
+  claimHandle: (handle: string, name: string) => invoke<void>('claim_handle', { handle, name }),
+  releaseHandle: () => invoke<void>('release_handle'),
+  /** To be friends, as `name`. Says nothing of whether there's such a handle. */
+  askHandle: (handle: string, name: string) => invoke<void>('ask_handle', { handle, name }),
+  forgetAsking: (handle: string) => invoke<void>('forget_asking', { handle }),
+  /** They're only told if it's a yes, and then they know us as `name`. */
+  answerAsk: (id: string, how: 'accept' | 'ignore' | 'block', name: string) => invoke<void>('answer_ask', { id, how, name }),
+  /** Sooner than it would by itself. */
+  lookForAsks: () => invoke<void>('look_for_asks'),
   /** To the session we're hosting, or a new one. */
   call: (person: string, name: string) => invoke<void>('call_friend', { person, name }),
   stopCalling: () => invoke<void>('stop_calling'),

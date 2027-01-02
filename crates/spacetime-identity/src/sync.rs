@@ -488,7 +488,11 @@ mod tests {
         // Long enough to have started.
         tokio::time::sleep(Duration::from_millis(50)).await;
         let words = words.words().collect::<Vec<_>>().join(" ");
-        laptop.0.become_person(&words, "laptop").await.unwrap();
+        laptop
+            .0
+            .become_person(&words, "laptop", true)
+            .await
+            .unwrap();
         phone.until(|v| !v.current).await;
         laptop.until(|v| v.current && v.devices.len() == 1).await;
         // Strangers hear nothing, whoever they say they are.

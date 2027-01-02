@@ -3,6 +3,7 @@
 
 use crate::befriend::{self, Me, Offer};
 use crate::friends::{Friend, Friends, Named};
+use crate::handle::{self, AskView, Directory, HandleView, Reply, Talk};
 use crate::identity::Identity;
 use crate::knock::{self, Visit};
 use crate::link::{Joining, LinkCode, Linking};
@@ -19,6 +20,7 @@ use serde::Serialize;
 use spacetime_wormhole::Vouch;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::{MutexGuard, broadcast, oneshot, watch};
@@ -42,6 +44,12 @@ pub struct AccountView {
     pub page: String,
     /// Whether this person may be on friends' Top 8s.
     pub listed: bool,
+    /// What others can ask for this person by.
+    pub handle: Option<HandleView>,
+    /// Who would like to be friends, having asked by it.
+    pub asks: Vec<AskView>,
+    /// Handles we asked, and have yet to hear from. There may be nobody there.
+    pub asked: Vec<String>,
     /// Who we're calling.
     pub calling: Option<CallingView>,
     /// Friends who are calling us.
@@ -156,6 +164,14 @@ struct Inner {
     mine: Mutex<Option<Mine>>,
     /// Friends'.
     theirs: Mutex<Theirs>,
+    /// Where handles are looked after.
+    directory: Mutex<Option<Directory>>,
+    /// One at a time, as each goes by what the last one left.
+    talking: tokio::sync::Mutex<()>,
+    /// To look again sooner.
+    nudge: tokio::sync::Notify,
+    /// The directory no longer takes our word for our handle.
+    lost: AtomicBool,
     /// What other devices reach this one at.
     endpoint: Mutex<Option<Endpoint>>,
 }
@@ -241,6 +257,10 @@ impl Account {
             pushes: broadcast::Sender::new(64),
             coming: broadcast::Sender::new(16),
             endpoint: Mutex::default(),
+            directory: Mutex::default(),
+            talking: Default::default(),
+            nudge: Default::default(),
+            lost: AtomicBool::new(false),
             mine: Mutex::new(mine),
             theirs: Mutex::new(Theirs::open(&dir)),
             known,
@@ -264,12 +284,15 @@ impl Account {
     }
 
     /// Become whoever `words` belong to, with this as their only device. For
-    /// someone new they come from [`RecoveryWords::generate`].
-    pub async fn become_person(&self, words: &str, device: &str) -> Result<()> {
+    /// someone new they come from [`RecoveryWords::generate`]. Otherwise they may
+    /// have had a handle, which [`look`](Self::look) gets back.
+    pub async fn become_person(&self, words: &str, device: &str, new: bool) -> Result<()> {
         let words = RecoveryWords::parse(words)?;
         let mut identity = self.edit().await?;
         *identity = Some(Identity::recover(&self.0.dir, &words, device)?);
         self.show(identity.as_ref());
+        self.edit_friends(|f| handle::remember(f, &words, new))?;
+        self.look_soon();
         Ok(())
     }
 
@@ -558,8 +581,90 @@ impl Account {
         })
     }
 
+    /// Who we are, as friends know us.
+    pub(crate) fn me(&self) -> Result<Me> {
+        let name = self.0.known.borrow().as_ref().map(|k| k.friends.me.shown());
+        self.introduce(&name.context(NOBODY)?)
+    }
+
+    /// What sends things to the directory. Without one, there are no handles.
+    pub fn use_directory(&self, directory: Directory) {
+        *self.0.directory.lock().unwrap() = Some(directory);
+    }
+
+    fn talk(&self) -> Result<Talk<'_>> {
+        let directory = self.0.directory.lock().unwrap().clone();
+        Ok(Talk {
+            account: self,
+            directory: directory.context("there's no directory")?,
+        })
+    }
+
+    /// Keep looking for requests and answers.
+    pub async fn keep_looking(&self) {
+        handle::run(self.clone()).await;
+    }
+
+    pub(crate) async fn nudged(&self) {
+        self.0.nudge.notified().await;
+    }
+
+    /// Look for requests and answers sooner than it would by itself.
+    pub fn look_soon(&self) {
+        self.0.nudge.notify_one();
+    }
+
+    pub(crate) async fn look(&self) -> Result<()> {
+        let _one = self.0.talking.lock().await;
+        let ours = self.talk()?.look().await?;
+        self.0.lost.store(!ours, Ordering::Relaxed);
+        self.show_friends();
+        Ok(())
+    }
+
+    /// Be found as `@handle` from now on, by friends who'll know us as `name`.
+    pub async fn claim_handle(&self, handle: &str, name: &str) -> Result<()> {
+        let _one = self.0.talking.lock().await;
+        self.introduce(name)?;
+        self.talk()?.claim(handle).await?;
+        self.0.lost.store(false, Ordering::Relaxed);
+        self.show_friends();
+        Ok(())
+    }
+
+    /// Give it up. Nobody can have it for a while.
+    pub async fn release_handle(&self) -> Result<()> {
+        let _one = self.0.talking.lock().await;
+        self.talk()?.release().await
+    }
+
+    /// Ask whoever has a handle to be friends, as `name`.
+    pub async fn ask_handle(&self, handle: &str, name: &str) -> Result<()> {
+        let _one = self.0.talking.lock().await;
+        let me = self.introduce(name)?;
+        self.talk()?.ask(handle, me).await
+    }
+
+    /// Stop waiting to hear from a handle we asked.
+    pub fn forget_asking(&self, handle: &str) -> Result<()> {
+        self.edit_friends(|f| {
+            handle::forget(f, handle);
+            Ok(())
+        })
+    }
+
+    /// Answer whoever asked by our handle. If it's a yes, they'll know us as `name`.
+    pub fn answer_ask(&self, id: &str, reply: Reply, name: &str) -> Result<()> {
+        if reply == Reply::Accept {
+            self.introduce(name)?;
+        }
+        self.edit_friends(|f| handle::reply(f, id, reply))?;
+        self.look_soon();
+        Ok(())
+    }
+
     /// Change our friends and save them, or do neither.
-    fn edit_friends<T>(&self, f: impl FnOnce(&mut Friends) -> Result<T>) -> Result<T> {
+    pub(crate) fn edit_friends<T>(&self, f: impl FnOnce(&mut Friends) -> Result<T>) -> Result<T> {
         let mut out = Err(anyhow::anyhow!(NOBODY));
         self.0.known.send_if_modified(|known| {
             let Some(known) = known else {
@@ -858,11 +963,22 @@ impl Account {
             })
             .collect();
         let listed = known.as_ref().is_some_and(|k| k.friends.listed.yes);
+        let lost = self.0.lost.load(Ordering::Relaxed);
+        let handles = known.as_ref().map(|k| k.friends.handles.view(lost));
+        let (handle, asks, asked) = handles.unwrap_or_default();
         self.0.view.send_if_modified(|v| {
-            let now = (friends, calling, ringing, listed);
-            let changed =
-                (&v.friends, &v.calling, &v.ringing, v.listed) != (&now.0, &now.1, &now.2, now.3);
-            (v.friends, v.calling, v.ringing, v.listed) = now;
+            let now = AccountView {
+                friends,
+                calling,
+                ringing,
+                listed,
+                handle,
+                asks,
+                asked,
+                ..v.clone()
+            };
+            let changed = *v != now;
+            *v = now;
             changed
         });
     }
@@ -1140,7 +1256,7 @@ mod tests {
         assert_eq!(account.view().person, None);
         let words: Vec<_> = RecoveryWords::generate().unwrap().words().collect();
         let words = words.join(" ");
-        account.become_person(&words, "laptop").await.unwrap();
+        account.become_person(&words, "laptop", true).await.unwrap();
         (dir, account)
     }
 
@@ -1343,7 +1459,12 @@ mod tests {
         assert!(account.view().problem.is_some());
         assert!(account.show_code("phone").await.is_err());
         let words: Vec<_> = RecoveryWords::generate().unwrap().words().collect();
-        assert!(account.become_person(&words.join(" "), "x").await.is_err());
+        assert!(
+            account
+                .become_person(&words.join(" "), "x", false)
+                .await
+                .is_err()
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{");
     }
 }
